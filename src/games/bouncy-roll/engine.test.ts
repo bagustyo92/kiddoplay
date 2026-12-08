@@ -14,6 +14,7 @@ describe('Bouncy Roll 6-World Catalog & Star Rules', () => {
     for (const lvl of ROLL_LEVELS) {
       const finishSeg = lvl.segments.find((s) => s.kind === 'finish');
       expect(finishSeg).toBeDefined();
+      expect(lvl.finishZ).toBeGreaterThanOrEqual(320);
       expect(lvl.pinCount).toBeGreaterThanOrEqual(10);
       expect(lvl.coins.filter((c) => c.isGiantStar).length).toBe(3);
 
@@ -21,8 +22,11 @@ describe('Bouncy Roll 6-World Catalog & Star Rules', () => {
       // Regular pins + 1 Golden King Pin
       expect(engine.state.bowlingPins.length).toBe(lvl.pinCount + 1);
       expect(engine.state.bowlingPins.filter((p) => p.isKingPin).length).toBe(1);
-      expect(engine.state.totalPossibleCoins).toBeGreaterThanOrEqual(55);
+      expect(engine.state.totalPossibleCoins).toBeGreaterThanOrEqual(90);
     }
+
+    // Later grand finale stages stretch over 550m+ for an epic ride!
+    expect(ROLL_LEVELS[23].finishZ).toBeGreaterThanOrEqual(550);
   });
 
   it('awards 1 star on finish, 2 stars at 55%+, and 3 stars at 80%+', () => {
@@ -58,25 +62,27 @@ describe('BouncyRollEngine Controls, Terrains & Hazards', () => {
     expect(brakeEngine.state.ball.vz).toBeGreaterThan(6);
   });
 
-  it('keeps World 1 toddler-safe with guardrails and completes Stage 1 on auto-roll', () => {
+  it('keeps World 1 toddler-safe with guardrails and completes the longer Stage 1 on auto-roll', () => {
     const engine = new BouncyRollEngine(1);
     const events: RollEngineEvent[] = [];
 
-    for (let i = 0; i < 1800 && !engine.state.completed; i++) {
+    for (let i = 0; i < 3600 && !engine.state.completed; i++) {
       events.push(...engine.step(1 / 60, { steerX: 0, speedInput: 0 }));
     }
 
     expect(engine.state.failed).toBe(false);
     expect(engine.state.completed).toBe(true);
+    expect(engine.state.time).toBeGreaterThanOrEqual(24);
     expect(engine.state.starsEarned).toBeGreaterThanOrEqual(1);
     expect(events.some((e) => e.type === 'finish')).toBe(true);
   });
 
   it('fails in one-try mode when falling off an open edge in World 2+', () => {
-    const engine = new BouncyRollEngine(5); // Candy Kingdom Stage 5 has open edge around z=80
-    engine.state.ball.z = 82;
-    engine.state.ball.x = 0;
-    engine.state.ball.y = 2.2 + 0.65;
+    const engine = new BouncyRollEngine(5);
+    const openSeg = engine.state.level.segments.find((s) => !s.guardRight && s.kind === 'normal')!;
+    engine.state.ball.z = openSeg.zStart + 10;
+    engine.state.ball.x = openSeg.xStart;
+    engine.state.ball.y = openSeg.yStart + 0.65;
 
     const events: RollEngineEvent[] = [];
     for (let i = 0; i < 360; i++) {
@@ -153,9 +159,9 @@ describe('BouncyRollEngine Controls, Terrains & Hazards', () => {
 
   it('supports elevated split tiers so ball rolls on lower deck without falling through (Stage 14)', () => {
     const engine = new BouncyRollEngine(14);
-    // Split tier 1 spans z=38..94 with upper tier at y=3.4 and lower tier at y=0
-    engine.state.ball.z = 52;
-    engine.state.ball.x = 0;
+    const upperBeam = engine.state.level.segments.find((s) => s.kind === 'beam' && s.yStart > 2)!;
+    engine.state.ball.z = upperBeam.zStart + 10;
+    engine.state.ball.x = upperBeam.xStart;
     engine.state.ball.y = 0.65;
     engine.state.ball.grounded = true;
 
@@ -270,9 +276,10 @@ describe('BouncyRollEngine Controls, Terrains & Hazards', () => {
   it('enforces level geometry invariants: icy balance beams, no coins inside static spikes, no boost pads on crumbling bridges', () => {
     // World 5 icy balance beam on Stage 19 engages ice physics!
     const icyBeamEngine = new BouncyRollEngine(19);
-    icyBeamEngine.state.ball.z = 52; // Inside Beam 1 (z=42..72)
-    icyBeamEngine.state.ball.x = 0;
-    icyBeamEngine.state.ball.y = 0.65;
+    const icyBeam = icyBeamEngine.state.level.segments.find((s) => s.kind === 'beam' && s.icy)!;
+    icyBeamEngine.state.ball.z = icyBeam.zStart + 10;
+    icyBeamEngine.state.ball.x = icyBeam.xStart;
+    icyBeamEngine.state.ball.y = icyBeam.yStart + 0.65;
     icyBeamEngine.step(1 / 60, { steerX: 0, speedInput: 0 });
     expect(icyBeamEngine.state.ball.onIce).toBe(true);
 
@@ -294,7 +301,10 @@ describe('BouncyRollEngine Controls, Terrains & Hazards', () => {
           const inX = Math.abs(c.x - sp.x) <= sp.width * 0.5;
           const inZ = Math.abs(c.z - sp.z) <= sp.length * 0.5;
           const lowY = c.baseY <= sp.groundY + 1.4;
-          expect(inX && inZ && lowY).toBe(false);
+          expect(
+            inX && inZ && lowY,
+            `Stage ${lvl.id} coin ${c.id} (${c.x.toFixed(1)},${c.z.toFixed(1)}) overlaps spike ${sp.id}`
+          ).toBe(false);
         }
       }
     }

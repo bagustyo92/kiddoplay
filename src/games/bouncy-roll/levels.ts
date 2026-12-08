@@ -138,10 +138,16 @@ export function getRollWorldTheme(worldId: RollWorldId): RollWorldTheme {
 }
 
 // ---------------------------------------------------------------------------
-// Clean Course Builder supporting all 5 new terrains & 4 new hazard types
+// Cursor-Anchored Course Builder (guarantees exact placement across long tracks!)
 // ---------------------------------------------------------------------------
 
 const FOAM_COLORS = ['#FF6B6B', '#FFD93D', '#6BCB77', '#4D96FF', '#FF8FAB', '#C77DFF'];
+
+interface ZSpan {
+  z0: number;
+  z1: number;
+  mid: number;
+}
 
 class CourseBuilder {
   segments: TrackSegment[] = [];
@@ -161,17 +167,23 @@ class CourseBuilder {
   private curY = 0;
   private seq = 0;
 
+  get z(): number {
+    return this.curZ;
+  }
+
   private uid(prefix: string): string {
     this.seq += 1;
     return `${prefix}_${this.seq}`;
   }
 
-  start(length = 14, width = 9.4, guard = true): this {
+  start(length = 14, width = 9.4, guard = true): ZSpan {
+    const z0 = 0;
+    const z1 = length;
     this.segments.push({
       id: this.uid('seg'),
       kind: 'start',
-      zStart: 0,
-      zEnd: length,
+      zStart: z0,
+      zEnd: z1,
       xStart: 0,
       xEnd: 0,
       yStart: 0,
@@ -182,10 +194,10 @@ class CourseBuilder {
       guardLeft: guard,
       guardRight: guard,
     });
-    this.curZ = length;
+    this.curZ = z1;
     this.curX = 0;
     this.curY = 0;
-    return this;
+    return { z0, z1, mid: (z0 + z1) * 0.5 };
   }
 
   seg(opts: {
@@ -200,14 +212,14 @@ class CourseBuilder {
     pipeDepth?: number;
     tiltSlope?: number;
     icy?: boolean;
-  }): this {
+  }): ZSpan {
     const z0 = this.curZ;
     const z1 = z0 + opts.len;
     const x0 = this.curX;
     const x1 = x0 + (opts.dx ?? 0);
     const y0 = this.curY;
     const y1 = y0 + (opts.dy ?? 0);
-    const w0 = opts.w ?? (opts.kind === 'beam' ? 2.75 : 8.0);
+    const w0 = opts.w ?? (opts.kind === 'beam' ? 2.75 : 8.2);
     const w1 = opts.wEnd ?? w0;
     const guardMode = opts.guard ?? (opts.kind === 'beam' || opts.kind === 'crumble' ? 'none' : true);
     const guardLeft = guardMode === true || guardMode === 'left';
@@ -235,11 +247,10 @@ class CourseBuilder {
     this.curZ = z1;
     this.curX = x1;
     this.curY = y1;
-    return this;
+    return { z0, z1, mid: (z0 + z1) * 0.5 };
   }
 
-  /** Narrow open balance beam! */
-  beam(len: number, opts?: { dx?: number; dy?: number; w?: number; icy?: boolean }): this {
+  beam(len: number, opts?: { dx?: number; dy?: number; w?: number; icy?: boolean }): ZSpan {
     return this.seg({
       len,
       dx: opts?.dx,
@@ -251,8 +262,10 @@ class CourseBuilder {
     });
   }
 
-  /** Slippery ice stretch (can also be tilted!) */
-  ice(len: number, opts?: { dx?: number; dy?: number; w?: number; guard?: boolean | 'none'; tiltSlope?: number }): this {
+  ice(
+    len: number,
+    opts?: { dx?: number; dy?: number; w?: number; guard?: boolean | 'none'; tiltSlope?: number }
+  ): ZSpan {
     return this.seg({
       len,
       dx: opts?.dx,
@@ -264,8 +277,7 @@ class CourseBuilder {
     });
   }
 
-  /** Crumbling tile bridge that shakes & falls shortly after stepped on! */
-  crumble(len: number, opts?: { w?: number; dy?: number }): this {
+  crumble(len: number, opts?: { w?: number; dy?: number }): ZSpan {
     return this.seg({
       len,
       dy: opts?.dy,
@@ -275,14 +287,23 @@ class CourseBuilder {
     });
   }
 
-  gap(len: number, dy = 0, dx = 0): this {
-    this.curZ += len;
+  gap(len: number, dy = -0.7, dx = 0): ZSpan {
+    const z0 = this.curZ;
+    const z1 = z0 + len;
+    this.curZ = z1;
     this.curY += dy;
     this.curX += dx;
-    return this;
+    return { z0, z1, mid: (z0 + z1) * 0.5 };
   }
 
-  /** Side-by-side split bridges (can give left & right different widths!) */
+  /** Safe boost-assisted sky gap: automatically places launch boost strip right on the takeoff lip! */
+  boostJump(opts: { gapLen?: number; dy?: number; boostSpeed?: number; launchVy?: number; width?: number }): ZSpan {
+    const gapLen = opts.gapLen ?? 6.0;
+    const takeoffZ = this.curZ - 3.3;
+    this.boost(takeoffZ, 0, opts.boostSpeed ?? 22.0, opts.launchVy ?? 9.7, opts.width ?? 4.2);
+    return this.gap(gapLen, opts.dy ?? -0.7);
+  }
+
   splitBridges(opts: {
     len: number;
     spread: number;
@@ -294,7 +315,7 @@ class CourseBuilder {
     rightKind?: 'normal' | 'beam' | 'ice';
     leftIcy?: boolean;
     rightIcy?: boolean;
-  }): this {
+  }): ZSpan {
     const z0 = this.curZ;
     const z1 = z0 + opts.len;
     const y0 = this.curY;
@@ -371,13 +392,9 @@ class CourseBuilder {
 
     this.curZ = z1;
     this.curY = y1;
-    return this;
+    return { z0, z1, mid: (z0 + z1) * 0.5 };
   }
 
-  /**
-   * Elevated Split Tiers: a safer wider lower deck + a rewarding narrow upper sky deck
-   * reached via a mushroom bounce pad placed right before z0!
-   */
   splitTiers(opts: {
     len: number;
     lowerWidth?: number;
@@ -385,14 +402,13 @@ class CourseBuilder {
     upperHeight?: number;
     upperKind?: 'normal' | 'beam';
     lowerGuard?: boolean;
-  }): { zStart: number; zEnd: number; upperY: number; lowerY: number } {
+  }): ZSpan & { upperY: number; lowerY: number } {
     const z0 = this.curZ;
     const z1 = z0 + opts.len;
     const y0 = this.curY;
-    const upperY = y0 + (opts.upperHeight ?? 3.4);
+    const upperY = y0 + (opts.upperHeight ?? 3.5);
     const baseX = this.curX;
 
-    // Lower deck
     this.segments.push({
       id: this.uid('seg'),
       kind: 'normal',
@@ -409,7 +425,6 @@ class CourseBuilder {
       guardRight: opts.lowerGuard ?? false,
     });
 
-    // Upper sky tier (starts slightly after bounce takeoff, ends slightly before landing)
     this.segments.push({
       id: this.uid('seg'),
       kind: opts.upperKind ?? 'beam',
@@ -419,15 +434,15 @@ class CourseBuilder {
       xEnd: baseX,
       yStart: upperY,
       yEnd: upperY,
-      widthStart: opts.upperWidth ?? 3.6,
-      widthEnd: opts.upperWidth ?? 3.6,
+      widthStart: opts.upperWidth ?? 3.4,
+      widthEnd: opts.upperWidth ?? 3.4,
       curveType: 'linear',
       guardLeft: false,
       guardRight: false,
     });
 
     this.curZ = z1;
-    return { zStart: z0, zEnd: z1, upperY, lowerY: y0 };
+    return { z0, z1, mid: (z0 + z1) * 0.5, upperY, lowerY: y0 };
   }
 
   movingBridge(opts: {
@@ -436,7 +451,7 @@ class CourseBuilder {
     amp?: number;
     speed?: number;
     phase?: number;
-  }): this {
+  }): ZSpan {
     const z0 = this.curZ;
     const z1 = z0 + opts.len;
     this.segments.push({
@@ -458,11 +473,12 @@ class CourseBuilder {
       movePhase: opts.phase ?? 0,
     });
     this.curZ = z1;
-    return this;
+    return { z0, z1, mid: (z0 + z1) * 0.5 };
   }
 
-  /** Extra-long wide bowling alley finish deck to fit up to 28 pins + Golden King Pin! */
-  finishDeck(len = 32, width = 11.4): number {
+  /** Wide bowling alley finish deck with optional final turbo strip placed safely before the finish line */
+  finishDeck(len = 34, width = 11.8, finalBoostSpeed = 23.0): number {
+    this.boost(this.curZ - 6, 0, finalBoostSpeed);
     const z0 = this.curZ;
     const z1 = z0 + len;
     this.segments.push({
@@ -547,9 +563,9 @@ class CourseBuilder {
       id: this.uid('ham'),
       x: this.sampleCenterXAt(z) + (opts?.xOffset ?? 0),
       z,
-      width: opts?.width ?? 4.2,
+      width: opts?.width ?? 4.4,
       length: opts?.length ?? 2.8,
-      period: opts?.period ?? 3.2,
+      period: opts?.period ?? 3.1,
       phase: opts?.phase ?? 0,
       color: opts?.color ?? '#FF595E',
       yHint: opts?.yHint,
@@ -591,7 +607,7 @@ class CourseBuilder {
       id: this.uid('swp'),
       x: this.sampleCenterXAt(z) + (opts?.xOffset ?? 0),
       z,
-      radius: opts?.radius ?? 3.6,
+      radius: opts?.radius ?? 3.7,
       speed: opts?.speed ?? 1.55,
       phase: opts?.phase ?? 0,
       color: opts?.color ?? '#FFD93D',
@@ -615,7 +631,7 @@ class CourseBuilder {
       z,
       width: opts?.width ?? 2.8,
       depth: opts?.depth ?? 2.6,
-      extendDist: opts?.extendDist ?? 3.8,
+      extendDist: opts?.extendDist ?? 3.7,
       speed: opts?.speed ?? 1.8,
       phase: opts?.phase ?? 0,
       color: opts?.color ?? '#FF9F1C',
@@ -675,8 +691,7 @@ class CourseBuilder {
     return this;
   }
 
-  /** High-value Gem (+3) cluster placed in risky edge / hazard spots */
-  gem(z: number, xOffset = 0, yOffset = 1.05, yHint?: number): this {
+  gem(z: number, xOffset = 0, yOffset = 1.0, yHint?: number): this {
     this.coins.push({
       id: this.uid('gem'),
       x: this.sampleCenterXAt(z) + xOffset,
@@ -690,7 +705,6 @@ class CourseBuilder {
     return this;
   }
 
-  /** Parallel double-row coin ribbon for satisfying sweeping collections */
   coinDoubleRow(zStart: number, zEnd: number, pairs: number, spread = 2.4, yOffset = 0.85): this {
     this.coinLine(zStart, zEnd, pairs, -spread, 0, yOffset);
     this.coinLine(zStart, zEnd, pairs, spread, 0, yOffset);
@@ -795,7 +809,7 @@ function makeLevel(
 }
 
 // ===========================================================================
-// WORLD 1: SKY PLAYGROUND (Stages 1–4) — Safe, cheerful warm-up playground
+// WORLD 1: SKY PLAYGROUND (Stages 1–4) — Safe 350–430m playgrounds (~30–40s)
 // ===========================================================================
 
 const STAGE_1 = makeLevel(
@@ -803,32 +817,35 @@ const STAGE_1 = makeLevel(
   'Sunny Roll',
   'sky',
   1,
-  { cruiseSpeed: 9.6, maxSpeed: 18.0, magnetRadius: 1.95, oneTryEnabled: false, pinCount: 10 },
+  { cruiseSpeed: 9.8, maxSpeed: 18.2, magnetRadius: 1.95, oneTryEnabled: false, pinCount: 10 },
   (b) => {
-    b.start(14, 9.6, true)
-      .seg({ len: 30, w: 9.2, guard: true })
-      .seg({ len: 28, dx: 4.5, dy: -2.2, w: 9.0, curve: 'smooth', guard: true })
-      .seg({ len: 30, dy: 2.0, w: 9.0, guard: true })
-      .seg({ len: 30, dx: -4.5, w: 9.0, curve: 'smooth', guard: true })
-      .seg({ len: 28, w: 9.2, guard: true });
-    const fz = b.finishDeck(32, 11.2);
+    b.start(14, 9.6, true);
 
-    b.bonusGate(72, 3)
-      .boost(40, 0, 19.0)
-      .boost(108, 0, 19.5)
-      .boost(152, 0, 21.5) // Optional final bowling turbo!
-      .blockWall(130, 4, 2)
-      .coinLine(16, 38, 8, 0, 1.8)
-      .gem(34, -3.2)
-      .gem(34, 3.2)
-      .coinDoubleRow(48, 66, 5, 2.5)
-      .giantStar(58, 0)
-      .coinLine(76, 102, 9, 0, -2.4)
-      .gem(92, 3.1)
-      .giantStar(114, -1.8)
-      .coinDoubleRow(134, 150, 4, 2.4)
-      .giantStar(146, 0);
-    return fz;
+    // Act 1: Gentle warm-up & sweeping bend
+    const a1 = b.seg({ len: 42, w: 9.4, guard: true });
+    b.coinLine(a1.z0 + 4, a1.z1 - 4, 10, 0, 2.0).gem(a1.mid, -3.2).gem(a1.mid, 3.2);
+
+    const a2 = b.seg({ len: 42, dx: 5.5, dy: -2.4, w: 9.2, curve: 'smooth', guard: true });
+    b.boost(a2.z0 + 6, 0, 19.0).coinDoubleRow(a2.z0 + 10, a2.z1 - 6, 6, 2.5).giantStar(a2.mid, 0);
+
+    // Act 2: Cheerful hill climb, foam block fort & bonus gate
+    const a3 = b.seg({ len: 44, dy: 2.6, w: 9.2, guard: true });
+    b.bonusGate(a3.z0 + 4, 3).coinLine(a3.z0 + 10, a3.z1 - 6, 10, 0, -2.4).blockWall(a3.mid + 4, 4, 2);
+
+    const a4 = b.seg({ len: 46, dx: -6.0, dy: -2.0, w: 9.2, curve: 'smooth', guard: true });
+    b.boost(a4.z0 + 8, 0, 19.5).coinDoubleRow(a4.z0 + 10, a4.z1 - 8, 6, 2.6).gem(a4.mid, 3.2).giantStar(a4.mid, -2.2);
+
+    // Act 3: Rolling toy park wave & final block party
+    const a5 = b.seg({ len: 46, dx: 4.5, dy: 2.2, w: 9.2, curve: 'smooth', guard: true });
+    b.bonusGate(a5.z0 + 4, 3).coinLine(a5.z0 + 8, a5.z1 - 6, 10, 0, 2.5).blockWall(a5.z1 - 12, 5, 2);
+
+    const a6 = b.seg({ len: 46, dy: -2.4, w: 9.4, guard: true });
+    b.boost(a6.z0 + 10, 0, 20.0).coinDoubleRow(a6.z0 + 12, a6.z1 - 6, 7, 2.5).gem(a6.mid, -3.2).gem(a6.mid, 3.2);
+
+    const a7 = b.seg({ len: 42, w: 9.4, guard: true });
+    b.coinLine(a7.z0 + 6, a7.z1 - 12, 8, 0, -2.0).blockWall(a7.mid, 5, 2).giantStar(a7.z1 - 14, 0);
+
+    return b.finishDeck(34, 11.4, 22.0);
   }
 );
 
@@ -837,35 +854,35 @@ const STAGE_2 = makeLevel(
   'Rainbow Ramps',
   'sky',
   2,
-  { cruiseSpeed: 10.0, maxSpeed: 18.5, magnetRadius: 1.9, oneTryEnabled: false, pinCount: 11 },
+  { cruiseSpeed: 10.2, maxSpeed: 18.8, magnetRadius: 1.9, oneTryEnabled: false, pinCount: 11 },
   (b) => {
-    b.start(14, 9.2, true)
-      .seg({ len: 28, dy: 3.0, w: 8.8, guard: true })
-      .seg({ len: 26, dy: -4.8, w: 8.8, guard: true })
-      .seg({ len: 30, dx: -5.5, w: 8.8, curve: 'smooth', guard: true })
-      .seg({ len: 28, dy: 3.2, w: 8.6, guard: true })
-      .seg({ len: 30, dx: 5.5, dy: -2.8, w: 8.8, curve: 'smooth', guard: true })
-      .seg({ len: 28, w: 9.0, guard: true });
-    const fz = b.finishDeck(32, 11.2);
+    b.start(14, 9.2, true);
 
-    b.bonusGate(68, 3)
-      .bonusGate(128, 3)
-      .boost(42, 0, 20.0)
-      .boost(122, 0, 20.0)
-      .boost(174, 0, 22.0)
-      .blockWall(88, 4, 2)
-      .blockWall(156, 5, 2)
-      .coinLine(16, 38, 8, 0, 2.2)
-      .gem(28, -3.1)
-      .gem(28, 3.1)
-      .giantStar(54, 0)
-      .coinDoubleRow(72, 96, 6, 2.6)
-      .giantStar(108, -2.6)
-      .coinLine(132, 154, 8, 0, -2.2)
-      .gem(144, 3.0)
-      .coinDoubleRow(160, 174, 4, 2.4)
-      .giantStar(166, 0);
-    return fz;
+    const r1 = b.seg({ len: 40, dy: 3.4, w: 9.0, guard: true });
+    b.coinLine(r1.z0 + 4, r1.z1 - 4, 9, 0, 2.2).gem(r1.mid, -3.1).gem(r1.mid, 3.1);
+
+    const r2 = b.seg({ len: 40, dy: -5.4, w: 9.0, guard: true });
+    b.boost(r2.z0 + 5, 0, 20.5).coinDoubleRow(r2.z0 + 8, r2.z1 - 6, 7, 2.6).giantStar(r2.mid, 0);
+
+    const r3 = b.seg({ len: 46, dx: -6.5, w: 9.0, curve: 'smooth', guard: true });
+    b.bonusGate(r3.z0 + 4, 3).blockWall(r3.mid, 4, 2).coinLine(r3.z0 + 8, r3.z1 - 6, 10, 0, -2.5);
+
+    const r4 = b.seg({ len: 44, dy: 4.0, w: 8.8, guard: true });
+    b.coinDoubleRow(r4.z0 + 6, r4.z1 - 6, 6, 2.5).gem(r4.mid, 3.0);
+
+    const r5 = b.seg({ len: 44, dx: 6.5, dy: -5.0, w: 9.0, curve: 'smooth', guard: true });
+    b.boost(r5.z0 + 6, 0, 21.0).coinLine(r5.z0 + 8, r5.z1 - 6, 11, 0, 2.6).giantStar(r5.mid, -2.5);
+
+    const r6 = b.seg({ len: 46, dy: 3.2, w: 9.0, guard: true });
+    b.bonusGate(r6.z0 + 4, 3).blockWall(r6.mid - 4, 5, 2).coinDoubleRow(r6.z0 + 10, r6.z1 - 6, 6, 2.6);
+
+    const r7 = b.seg({ len: 44, dy: -3.2, w: 9.2, guard: true });
+    b.boost(r7.z0 + 8, 0, 21.0).coinLine(r7.z0 + 10, r7.z1 - 8, 10, 0, -2.2).gem(r7.mid, -3.1).gem(r7.mid, 3.1);
+
+    const r8 = b.seg({ len: 40, w: 9.2, guard: true });
+    b.blockWall(r8.mid - 4, 5, 3).coinDoubleRow(r8.z0 + 6, r8.z1 - 10, 5, 2.4).giantStar(r8.z1 - 12, 0);
+
+    return b.finishDeck(34, 11.4, 22.5);
   }
 );
 
@@ -874,36 +891,40 @@ const STAGE_3 = makeLevel(
   'Half-Pipe Fun',
   'sky',
   3,
-  { cruiseSpeed: 10.3, maxSpeed: 19.0, magnetRadius: 1.88, oneTryEnabled: false, pinCount: 12 },
+  { cruiseSpeed: 10.4, maxSpeed: 19.2, magnetRadius: 1.88, oneTryEnabled: false, pinCount: 12 },
   (b) => {
-    b.start(14, 9.0, true)
-      .seg({ len: 28, dx: 5.5, w: 8.8, curve: 'smooth', guard: true })
-      .seg({ len: 44, dy: -3.8, w: 9.4, kind: 'halfpipe', pipeDepth: 1.65, guard: true })
-      .seg({ len: 28, dx: -6.0, w: 8.8, curve: 'smooth', guard: true })
-      .seg({ len: 30, dy: 2.4, w: 8.6, guard: true })
-      .seg({ len: 30, dx: 3.0, w: 8.8, curve: 'smooth', guard: true })
-      .seg({ len: 28, w: 9.0, guard: true });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 9.0, true);
 
-    b.bonusGate(86, 3)
-      .bonusGate(144, 3)
-      .boost(44, 0, 20.5)
-      .boost(118, 0, 20.0)
-      .boost(192, 0, 22.0)
-      .blockWall(30, 4, 2)
-      .blockWall(104, 5, 2)
-      .blockWall(174, 5, 3)
-      .coinLine(16, 40, 8, 0, 2.2)
-      .coinLine(48, 82, 9, -3.4, 0, 0.85) // High left half-pipe wall!
-      .coinLine(48, 82, 9, 3.4, 0, 0.85) // High right half-pipe wall!
-      .gem(64, -3.6, 1.0)
-      .gem(64, 3.6, 1.0)
-      .giantStar(66, 0, 1.35)
-      .coinLine(90, 114, 8, 0, -2.5)
-      .giantStar(132, 2.6)
-      .coinDoubleRow(148, 170, 5, 2.6)
-      .giantStar(184, 0);
-    return fz;
+    const s1 = b.seg({ len: 40, dx: 5.5, w: 8.8, curve: 'smooth', guard: true });
+    b.blockWall(s1.mid, 4, 2).coinLine(s1.z0 + 4, s1.z1 - 4, 9, 0, 2.2);
+
+    const hp1 = b.seg({ len: 56, dy: -4.2, w: 9.4, kind: 'halfpipe', pipeDepth: 1.7, guard: true });
+    b.boost(hp1.z0 + 5, 0, 21.0)
+      .coinLine(hp1.z0 + 8, hp1.z1 - 8, 11, -3.4)
+      .coinLine(hp1.z0 + 8, hp1.z1 - 8, 11, 3.4)
+      .gem(hp1.mid, -3.6)
+      .gem(hp1.mid, 3.6)
+      .giantStar(hp1.mid, 0);
+
+    const s2 = b.seg({ len: 46, dx: -6.5, dy: 2.6, w: 8.8, curve: 'smooth', guard: true });
+    b.bonusGate(s2.z0 + 4, 3).blockWall(s2.mid + 4, 5, 2).coinLine(s2.z0 + 8, s2.z1 - 6, 10, 0, -2.5);
+
+    const hp2 = b.seg({ len: 58, dy: -4.0, w: 9.4, kind: 'halfpipe', pipeDepth: 1.75, guard: true });
+    b.boost(hp2.z0 + 6, 0, 21.0)
+      .coinLine(hp2.z0 + 8, hp2.z1 - 8, 11, -3.5)
+      .coinLine(hp2.z0 + 8, hp2.z1 - 8, 11, 3.5)
+      .giantStar(hp2.mid, 3.2);
+
+    const s3 = b.seg({ len: 46, dx: 5.5, dy: 2.4, w: 8.8, curve: 'smooth', guard: true });
+    b.bonusGate(s3.z0 + 4, 3).coinDoubleRow(s3.z0 + 10, s3.z1 - 6, 7, 2.6).gem(s3.mid, -3.0);
+
+    const hp3 = b.seg({ len: 54, dy: -3.2, w: 9.4, kind: 'halfpipe', pipeDepth: 1.7, guard: true });
+    b.coinLine(hp3.z0 + 8, hp3.z1 - 8, 10, 0, 3.2).gem(hp3.mid, 3.5).gem(hp3.mid, -3.5);
+
+    const s4 = b.seg({ len: 44, w: 9.2, guard: true });
+    b.blockWall(s4.mid - 4, 5, 3).coinDoubleRow(s4.z0 + 6, s4.z1 - 10, 6, 2.5).giantStar(s4.z1 - 12, 0);
+
+    return b.finishDeck(34, 11.6, 22.5);
   }
 );
 
@@ -912,41 +933,40 @@ const STAGE_4 = makeLevel(
   'Sky Sprint',
   'sky',
   4,
-  { cruiseSpeed: 10.6, maxSpeed: 19.5, magnetRadius: 1.85, oneTryEnabled: false, pinCount: 13 },
+  { cruiseSpeed: 10.7, maxSpeed: 19.8, magnetRadius: 1.85, oneTryEnabled: false, pinCount: 13 },
   (b) => {
-    b.start(14, 9.0, true)
-      .seg({ len: 32, dy: -2.4, w: 9.0, tiltSlope: 0.12, guard: true })
-      .seg({ len: 38, dy: -3.2, w: 9.4, kind: 'halfpipe', pipeDepth: 1.6, guard: true })
-      .seg({ len: 32, dx: 6.0, dy: 2.2, w: 8.8, curve: 'smooth', guard: true })
-      .seg({ len: 32, dy: -2.0, w: 9.0, tiltSlope: -0.12, guard: true })
-      .seg({ len: 38, w: 9.4, kind: 'halfpipe', pipeDepth: 1.65, guard: true })
-      .seg({ len: 28, w: 9.2, guard: true });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 9.0, true);
 
-    b.bonusGate(84, 3)
-      .bonusGate(148, 3)
-      .boost(20, 0, 20.5)
-      .boost(98, 0, 21.0)
-      .boost(160, 0, 21.0)
-      .boost(204, 0, 22.5)
-      .blockWall(128, 5, 2)
-      .blockWall(194, 5, 3)
-      .coinLine(18, 44, 9, -2.4)
-      .gem(34, 3.0)
-      .coinDoubleRow(50, 80, 7, 3.2, 0.85)
-      .giantStar(66, 3.2, 1.25)
-      .coinLine(88, 114, 9, 0, 2.6)
-      .gem(132, -3.2)
-      .giantStar(136, 2.8)
-      .coinLine(154, 184, 10, 0, -2.8)
-      .gem(170, -3.4, 1.0)
-      .giantStar(200, 0);
-    return fz;
+    const s1 = b.seg({ len: 44, dy: -2.8, w: 9.0, tiltSlope: 0.12, guard: true });
+    b.boost(s1.z0 + 6, 0, 21.0).coinLine(s1.z0 + 8, s1.z1 - 6, 10, -2.5).gem(s1.mid, 3.0);
+
+    const hp1 = b.seg({ len: 54, dy: -3.6, w: 9.4, kind: 'halfpipe', pipeDepth: 1.65, guard: true });
+    b.coinDoubleRow(hp1.z0 + 8, hp1.z1 - 8, 9, 3.3).giantStar(hp1.mid, 3.2);
+
+    const s2 = b.seg({ len: 46, dx: 6.5, dy: 2.6, w: 8.8, curve: 'smooth', guard: true });
+    b.bonusGate(s2.z0 + 4, 3).blockWall(s2.mid, 5, 2).coinLine(s2.z0 + 10, s2.z1 - 6, 10, 0, 2.6);
+
+    const s3 = b.seg({ len: 46, dy: -2.4, w: 9.0, tiltSlope: -0.13, guard: true });
+    b.boost(s3.z0 + 8, 0, 21.5).coinLine(s3.z0 + 10, s3.z1 - 6, 10, 2.5).gem(s3.mid, -3.2).giantStar(s3.mid, 2.8);
+
+    const hp2 = b.seg({ len: 56, dy: -3.0, w: 9.4, kind: 'halfpipe', pipeDepth: 1.75, guard: true });
+    b.coinLine(hp2.z0 + 8, hp2.z1 - 8, 12, 0, -3.2).gem(hp2.mid, -3.5).gem(hp2.mid, 3.5);
+
+    const s4 = b.seg({ len: 48, dx: -6.5, dy: 2.8, w: 9.0, curve: 'smooth', guard: true });
+    b.bonusGate(s4.z0 + 4, 3).blockWall(s4.mid, 5, 2).coinDoubleRow(s4.z0 + 10, s4.z1 - 8, 7, 2.6);
+
+    const s5 = b.seg({ len: 48, dy: -3.2, w: 9.2, tiltSlope: 0.12, guard: true });
+    b.boost(s5.z0 + 8, 0, 22.0).coinDoubleRow(s5.z0 + 10, s5.z1 - 8, 7, 2.8);
+
+    const s6 = b.seg({ len: 44, w: 9.2, guard: true });
+    b.blockWall(s6.mid - 4, 6, 3).coinLine(s6.z0 + 6, s6.z1 - 12, 8, 0).giantStar(s6.z1 - 12, 0);
+
+    return b.finishDeck(34, 11.6, 23.0);
   }
 );
 
 // ===========================================================================
-// WORLD 2: CANDY KINGDOM (Stages 5–8) — One-Try begins! Open edges, hops, beams
+// WORLD 2: CANDY KINGDOM (Stages 5–8) — 420–470m courses (~38–46s)
 // ===========================================================================
 
 const STAGE_5 = makeLevel(
@@ -954,37 +974,35 @@ const STAGE_5 = makeLevel(
   'Mushroom Hop',
   'candy',
   1,
-  { cruiseSpeed: 10.6, maxSpeed: 19.5, magnetRadius: 1.7, oneTryEnabled: true, pinCount: 14 },
+  { cruiseSpeed: 10.6, maxSpeed: 19.6, magnetRadius: 1.7, oneTryEnabled: true, pinCount: 14 },
   (b) => {
-    b.start(14, 8.8, true)
-      .seg({ len: 30, w: 8.4, guard: true })
-      .seg({ len: 32, dy: 2.2, w: 8.0, guard: true })
-      .seg({ len: 34, dx: 5.5, w: 7.4, curve: 'smooth', guard: 'none' })
-      .seg({ len: 34, dy: -2.2, w: 8.0, guard: true })
-      .seg({ len: 34, dx: -5.5, w: 7.4, curve: 'smooth', guard: 'none' })
-      .seg({ len: 28, w: 8.6, guard: true });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 8.8, true);
 
-    b.bonusGate(76, 3)
-      .bonusGate(144, 3)
-      .bounce(34, 0, 12.2)
-      .bounce(126, 0, 12.6)
-      .boost(94, 0, 20.0)
-      .boost(196, 0, 22.5)
-      .blockWall(172, 5, 2)
-      .coinLine(16, 30, 6, 0)
-      .coinLine(36, 44, 4, 0, 0, 3.4) // High arc over mushroom!
-      .giantStar(40, 0, 3.8)
-      .coinDoubleRow(50, 72, 6, 2.6)
-      .coinLine(80, 108, 10, 0, 2.2)
-      .gem(94, 2.9) // Risky open-edge gem!
-      .gem(102, -2.9)
-      .giantStar(132, 0, 3.9)
-      .coinLine(148, 170, 8, -2.3)
-      .gem(162, 2.9)
-      .coinDoubleRow(178, 196, 5, 2.4)
-      .giantStar(188, 0);
-    return fz;
+    const s1 = b.seg({ len: 48, w: 8.4, guard: true });
+    b.bounce(s1.mid, 0, 12.4).coinLine(s1.z0 + 4, s1.mid - 4, 6, 0).coinLine(s1.mid + 2, s1.mid + 12, 4, 0, 0, 3.5).giantStar(s1.mid + 6, 0, 3.8);
+
+    const s2 = b.seg({ len: 48, dx: 6.0, w: 7.6, curve: 'smooth', guard: 'none' });
+    b.coinLine(s2.z0 + 6, s2.z1 - 6, 11, 0, 2.2).gem(s2.mid - 6, 3.0).gem(s2.mid + 6, -3.0);
+
+    const s3 = b.seg({ len: 50, dy: 2.4, w: 8.4, guard: true });
+    b.bonusGate(s3.z0 + 4, 3).bounce(s3.mid + 4, 0, 12.8).coinDoubleRow(s3.z0 + 8, s3.mid - 2, 6, 2.5).gem(s3.mid + 9, 0, 3.7);
+
+    const s4 = b.seg({ len: 52, dx: -6.5, dy: -2.2, w: 7.5, curve: 'smooth', guard: 'none' });
+    b.boost(s4.z0 + 8, 0, 20.5).coinLine(s4.z0 + 10, s4.z1 - 8, 12, 0, -2.2).giantStar(s4.mid, 2.8);
+
+    const s5 = b.seg({ len: 50, w: 8.4, guard: true });
+    b.bonusGate(s5.z0 + 4, 3).bounce(s5.mid - 6, -1.6, 12.6).bounce(s5.mid + 8, 1.6, 12.6).coinDoubleRow(s5.z0 + 10, s5.z1 - 6, 7, 2.4);
+
+    const s6 = b.seg({ len: 52, dx: 5.5, w: 7.4, curve: 'smooth', guard: 'none' });
+    b.coinLine(s6.z0 + 6, s6.z1 - 6, 12, 0, 2.3).gem(s6.mid, -2.9).gem(s6.mid, 2.9);
+
+    const s7 = b.seg({ len: 52, dy: -2.0, w: 8.6, guard: true });
+    b.blockWall(s7.mid - 4, 5, 2).bounce(s7.mid + 8, 0, 12.6).coinDoubleRow(s7.z0 + 6, s7.z1 - 10, 7, 2.5).giantStar(s7.mid + 14, 0, 3.8);
+
+    const s8 = b.seg({ len: 42, w: 8.8, guard: true });
+    b.blockWall(s8.mid - 6, 5, 3).coinLine(s8.z0 + 6, s8.z1 - 10, 8, 0);
+
+    return b.finishDeck(34, 11.6, 23.0);
   }
 );
 
@@ -995,38 +1013,39 @@ const STAGE_6 = makeLevel(
   2,
   { cruiseSpeed: 10.8, maxSpeed: 20.0, magnetRadius: 1.68, oneTryEnabled: true, pinCount: 15 },
   (b) => {
-    b.start(14, 8.8, true)
-      .seg({ len: 32, dy: 1.6, w: 8.2, guard: true })
-      .gap(5.6, -0.6)
-      .seg({ len: 34, w: 8.4, guard: true })
-      .seg({ len: 32, dx: -5.5, w: 7.2, curve: 'smooth', guard: 'none' })
-      .seg({ len: 28, dy: 2.0, w: 8.0, guard: true })
-      .gap(6.0, -0.8)
-      .seg({ len: 34, w: 8.4, guard: true })
-      .seg({ len: 28, dx: 4.5, w: 7.8, curve: 'smooth', guard: 'none' });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 8.8, true);
 
-    // Gap 1: 46..51.6, Gap 2: 145.6..151.6
-    b.bonusGate(58, 3)
-      .bonusGate(158, 3)
-      .boost(42.5, 0, 21.5, 9.4, 4.4)
-      .boost(142.0, 0, 22.0, 9.7, 4.4)
-      .boost(204, 0, 22.5)
-      .bounce(98, -1.8, 12.2)
-      .blockWall(182, 5, 2)
-      .coinLine(16, 38, 8, 0, 1.8)
-      .gem(48.8, -2.0, 2.6)
-      .gem(48.8, 2.0, 2.6)
-      .giantStar(48.8, 0, 3.0)
-      .coinDoubleRow(62, 86, 6, 2.6)
-      .coinLine(94, 114, 7, 2.2)
-      .gem(103, -1.8, 3.5) // High above bounce pad!
-      .coinLine(120, 138, 7, 0)
-      .giantStar(148.6, 0, 3.1)
-      .coinDoubleRow(162, 180, 5, 2.5)
-      .gem(196, -2.8)
-      .giantStar(198, 2.2);
-    return fz;
+    const s1 = b.seg({ len: 44, dy: 1.8, w: 8.4, guard: true });
+    b.coinLine(s1.z0 + 4, s1.z1 - 8, 9, 0, 2.0);
+    const g1 = b.boostJump({ gapLen: 5.8, boostSpeed: 21.5, launchVy: 9.5 });
+    b.giantStar(g1.mid, 0, 3.0).gem(g1.mid, -2.1, 2.6).gem(g1.mid, 2.1, 2.6);
+
+    const s2 = b.seg({ len: 48, w: 8.4, guard: true });
+    b.bonusGate(s2.z0 + 8, 3).coinDoubleRow(s2.z0 + 12, s2.z1 - 6, 7, 2.6).blockWall(s2.mid + 6, 4, 2);
+
+    const s3 = b.seg({ len: 50, dx: -6.0, w: 7.4, curve: 'smooth', guard: 'none' });
+    b.bounce(s3.mid, -1.5, 12.4).coinLine(s3.z0 + 6, s3.z1 - 6, 11, 2.0).gem(s3.mid + 5, -1.5, 3.5);
+
+    const s4 = b.seg({ len: 42, dy: 2.0, w: 8.2, guard: true });
+    b.coinLine(s4.z0 + 6, s4.z1 - 8, 8, 0);
+    const g2 = b.boostJump({ gapLen: 6.2, boostSpeed: 22.0, launchVy: 9.8 });
+    b.giantStar(g2.mid, 0, 3.1);
+
+    const s5 = b.seg({ len: 48, w: 8.4, guard: true });
+    b.bonusGate(s5.z0 + 8, 3).coinDoubleRow(s5.z0 + 10, s5.z1 - 6, 7, 2.6).blockWall(s5.mid, 5, 2);
+
+    const s6 = b.seg({ len: 52, dx: 6.5, dy: 1.8, w: 7.4, curve: 'smooth', guard: 'none' });
+    b.coinLine(s6.z0 + 6, s6.z1 - 10, 10, 0, -2.2).gem(s6.mid, 2.8);
+    const g3 = b.boostJump({ gapLen: 6.2, boostSpeed: 22.2, launchVy: 9.8 });
+    b.gem(g3.mid, -2.0, 2.8).gem(g3.mid, 2.0, 2.8);
+
+    const s7 = b.seg({ len: 50, w: 8.6, guard: true });
+    b.coinDoubleRow(s7.z0 + 8, s7.z1 - 8, 7, 2.5).blockWall(s7.mid + 4, 5, 3);
+
+    const s8 = b.seg({ len: 42, dx: -3.5, w: 8.2, curve: 'smooth', guard: 'none' });
+    b.coinLine(s8.z0 + 6, s8.z1 - 10, 8, 0).giantStar(s8.mid, 2.4);
+
+    return b.finishDeck(34, 11.6, 23.0);
   }
 );
 
@@ -1035,38 +1054,38 @@ const STAGE_7 = makeLevel(
   'Wafer Beam',
   'candy',
   3,
-  { cruiseSpeed: 10.8, maxSpeed: 20.0, magnetRadius: 1.65, oneTryEnabled: true, pinCount: 15 },
+  { cruiseSpeed: 10.8, maxSpeed: 20.2, magnetRadius: 1.65, oneTryEnabled: true, pinCount: 15 },
   (b) => {
-    b.start(14, 8.8, true)
-      .seg({ len: 26, w: 8.2, guard: true })
-      .beam(28, { w: 3.3 }) // First fun wide-ish Balance Beam!
-      .seg({ len: 30, w: 8.2, guard: true })
-      .seg({ len: 30, dx: 5.0, dy: -2.0, w: 7.4, curve: 'smooth', guard: 'none' })
-      .beam(30, { w: 3.0 }) // Second Balance Beam!
-      .seg({ len: 32, dy: 1.8, w: 8.2, guard: true })
-      .seg({ len: 26, w: 8.4, guard: true });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 8.8, true);
 
-    // Beam 1: 40..68, Beam 2: 128..158
-    b.bonusGate(72, 3)
-      .bonusGate(162, 3)
-      .bounce(84, 0, 12.2)
-      .boost(198, 0, 22.5)
-      .blockWall(178, 5, 2)
-      .coinLine(16, 36, 7, 0, 2.2)
-      .coinLine(42, 66, 9, 0) // Precision beam line!
-      .gem(54, -1.0)
-      .gem(62, 1.0)
-      .giantStar(54, 0, 1.45)
-      .coinDoubleRow(74, 96, 6, 2.8)
-      .giantStar(89, 0, 3.8)
-      .coinLine(102, 124, 8, 0, -2.4)
-      .coinLine(130, 156, 10, 0)
-      .gem(142, 0.9)
-      .gem(150, -0.9)
-      .coinDoubleRow(166, 194, 6, 2.5)
-      .giantStar(192, 0);
-    return fz;
+    const s1 = b.seg({ len: 38, w: 8.4, guard: true });
+    b.coinLine(s1.z0 + 4, s1.z1 - 6, 8, 0, 2.0);
+
+    const b1 = b.beam(38, { w: 3.3 });
+    b.coinLine(b1.z0 + 4, b1.z1 - 4, 10, 0).gem(b1.mid - 6, -1.0).gem(b1.mid + 6, 1.0).giantStar(b1.mid, 0, 1.45);
+
+    const s2 = b.seg({ len: 46, w: 8.4, guard: true });
+    b.bonusGate(s2.z0 + 6, 3).bounce(s2.mid, 0, 12.6).coinDoubleRow(s2.z0 + 10, s2.z1 - 6, 7, 2.6).gem(s2.mid + 6, 0, 3.7);
+
+    const s3 = b.seg({ len: 48, dx: 6.0, dy: -2.2, w: 7.4, curve: 'smooth', guard: 'none' });
+    b.coinLine(s3.z0 + 6, s3.z1 - 6, 10, 0, -2.4);
+
+    const b2 = b.beam(40, { w: 3.0 });
+    b.coinLine(b2.z0 + 4, b2.z1 - 4, 11, 0, 0, 0.9, 'gem').giantStar(b2.mid, 0, 1.45);
+
+    const s4 = b.seg({ len: 46, dy: 2.0, w: 8.4, guard: true });
+    b.bonusGate(s4.z0 + 6, 3).blockWall(s4.mid, 5, 2).coinDoubleRow(s4.z0 + 10, s4.z1 - 8, 6, 2.6);
+
+    const s5 = b.seg({ len: 44, dx: -5.5, w: 7.4, curve: 'smooth', guard: 'none' });
+    b.coinLine(s5.z0 + 6, s5.z1 - 6, 10, 0, 2.2);
+
+    const b3 = b.beam(38, { w: 2.95 });
+    b.coinLine(b3.z0 + 4, b3.z1 - 4, 10, 0).gem(b3.mid, 0);
+
+    const s6 = b.seg({ len: 46, w: 8.6, guard: true });
+    b.blockWall(s6.mid - 4, 5, 3).coinDoubleRow(s6.z0 + 6, s6.z1 - 10, 6, 2.5).giantStar(s6.z1 - 12, 0);
+
+    return b.finishDeck(34, 11.6, 23.0);
   }
 );
 
@@ -1077,42 +1096,43 @@ const STAGE_8 = makeLevel(
   4,
   { cruiseSpeed: 11.0, maxSpeed: 20.5, magnetRadius: 1.62, oneTryEnabled: true, pinCount: 16 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 32, dx: 6.5, w: 7.2, curve: 'smooth', guard: 'none' })
-      .seg({ len: 28, dy: -2.4, w: 8.2, guard: true })
-      .seg({ len: 34, dx: -7.0, w: 7.0, curve: 'smooth', guard: 'none' })
-      .seg({ len: 26, dy: 2.2, w: 8.0, guard: true })
-      .gap(6.0, -0.7)
-      .seg({ len: 38, w: 8.8, kind: 'halfpipe', pipeDepth: 1.65, guard: true })
-      .beam(24, { w: 3.1 })
-      .seg({ len: 24, w: 8.6, guard: true });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 8.6, true);
 
-    // Gap: 134..140; Halfpipe: 140..178; Beam: 178..202
-    b.bonusGate(76, 3)
-      .bonusGate(144, 3)
-      .boost(54, 0, 20.0)
-      .boost(130.5, 0, 22.0, 9.7, 4.4)
-      .boost(218, 0, 23.0)
-      .bounce(96, -1.6, 12.2)
-      .blockWall(210, 5, 2)
-      .coinLine(16, 44, 9, 0)
-      .gem(30, 2.9)
-      .gem(40, -2.9)
-      .giantStar(62, 0)
-      .coinDoubleRow(78, 104, 7, 2.6)
-      .giantStar(137, 0, 3.1)
-      .coinLine(146, 174, 9, -3.2, 0, 0.85)
-      .coinLine(146, 174, 9, 3.2, 0, 0.85)
-      .gem(160, 3.4, 1.0)
-      .coinLine(180, 200, 8, 0)
-      .giantStar(190, 0, 1.45);
-    return fz;
+    const s1 = b.seg({ len: 48, dx: 7.0, w: 7.3, curve: 'smooth', guard: 'none' });
+    b.coinLine(s1.z0 + 6, s1.z1 - 6, 11, 0).gem(s1.mid - 6, 2.8).gem(s1.mid + 6, -2.8);
+
+    const s2 = b.seg({ len: 44, dy: -2.6, w: 8.4, guard: true });
+    b.boost(s2.z0 + 8, 0, 20.5).coinDoubleRow(s2.z0 + 10, s2.z1 - 6, 7, 2.6).giantStar(s2.mid, 0);
+
+    const s3 = b.seg({ len: 50, dx: -7.5, w: 7.2, curve: 'smooth', guard: 'none' });
+    b.bonusGate(s3.z0 + 4, 3).bounce(s3.mid, -1.6, 12.6).coinLine(s3.z0 + 8, s3.z1 - 6, 11, 2.0).gem(s3.mid + 6, -1.6, 3.6);
+
+    const s4 = b.seg({ len: 38, dy: 2.2, w: 8.2, guard: true });
+    b.coinLine(s4.z0 + 6, s4.z1 - 8, 7, 0);
+    const g1 = b.boostJump({ gapLen: 6.2, boostSpeed: 22.0, launchVy: 9.8 });
+    b.giantStar(g1.mid, 0, 3.1);
+
+    const hp = b.seg({ len: 58, dy: -3.4, w: 9.0, kind: 'halfpipe', pipeDepth: 1.7, guard: true });
+    b.bonusGate(hp.z0 + 6, 3)
+      .coinLine(hp.z0 + 10, hp.z1 - 8, 12, -3.3)
+      .coinLine(hp.z0 + 10, hp.z1 - 8, 12, 3.3)
+      .gem(hp.mid, 3.4);
+
+    const s5 = b.seg({ len: 48, dx: 6.5, w: 7.2, curve: 'smooth', guard: 'none' });
+    b.coinLine(s5.z0 + 6, s5.z1 - 6, 11, 0, -2.0).gem(s5.mid, 2.8);
+
+    const b1 = b.beam(36, { w: 3.05 });
+    b.coinLine(b1.z0 + 4, b1.z1 - 4, 9, 0, 0, 0.9, 'gem').giantStar(b1.mid, 0, 1.45);
+
+    const s6 = b.seg({ len: 46, w: 8.6, guard: true });
+    b.blockWall(s6.mid - 4, 5, 3).coinDoubleRow(s6.z0 + 6, s6.z1 - 10, 6, 2.5);
+
+    return b.finishDeck(34, 11.6, 23.2);
   }
 );
 
 // ===========================================================================
-// WORLD 3: OCEAN BOARDWALK (Stages 9–12) — Split bridges, tilt, spikes, sweeper
+// WORLD 3: OCEAN BOARDWALK (Stages 9–12) — 460–520m courses (~42–50s)
 // ===========================================================================
 
 const STAGE_9 = makeLevel(
@@ -1120,38 +1140,49 @@ const STAGE_9 = makeLevel(
   'Twin Bridges',
   'ocean',
   1,
-  { cruiseSpeed: 11.0, maxSpeed: 20.5, magnetRadius: 1.5, oneTryEnabled: true, pinCount: 16 },
+  { cruiseSpeed: 11.0, maxSpeed: 20.6, magnetRadius: 1.5, oneTryEnabled: true, pinCount: 16 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 24, w: 8.2, guard: true })
-      .splitBridges({ len: 54, spread: 4.4, leftWidth: 4.8, rightWidth: 3.0, rightKind: 'beam', dy: -1.5 })
-      .seg({ len: 30, w: 8.2, guard: true })
-      .seg({ len: 32, dx: 5.5, dy: 2.0, w: 7.2, curve: 'smooth', guard: 'none' })
-      .splitBridges({ len: 54, spread: 4.4, leftWidth: 3.0, leftKind: 'beam', rightWidth: 4.8, dy: 0 })
-      .seg({ len: 28, w: 8.6, guard: true });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 8.6, true);
 
-    // Split 1: 38..92; Split 2: 154..208
-    b.bonusGate(96, 3)
-      .bonusGate(150, 3)
-      .pillow(108, { speed: 1.35, maxAngle: 0.58, color: '#FF7EB6' })
-      .boost(64, 4.4, 20.5) // Narrow beam bonus speed!
-      .blockWall(66, 3, 2, -4.4)
-      .bounce(118, 0, 12.2)
-      .boost(180, -4.4, 20.5)
-      .blockWall(182, 3, 2, 4.4)
-      .boost(228, 0, 23.0)
-      .coinLine(16, 34, 6, 0)
-      .coinLine(48, 84, 9, -4.4)
-      .coinLine(48, 84, 7, 4.4, 0, 0.9, 'gem') // Narrow right beam is pure GEMS!
-      .giantStar(66, 4.4)
-      .coinLine(122, 148, 8, 0, 2.2)
-      .giantStar(123, 0, 3.6)
-      .coinLine(164, 200, 7, -4.4, 0, 0.9, 'gem') // Narrow left beam is pure GEMS!
-      .coinLine(164, 200, 9, 4.4)
-      .giantStar(182, -4.4)
-      .coinDoubleRow(212, 228, 4, 2.5);
-    return fz;
+    const s1 = b.seg({ len: 36, w: 8.4, guard: true });
+    b.coinLine(s1.z0 + 4, s1.z1 - 6, 8, 0);
+
+    const sp1 = b.splitBridges({ len: 68, spread: 4.4, leftWidth: 4.8, rightWidth: 3.1, rightKind: 'beam', dy: -1.6 });
+    b.blockWall(sp1.mid, 3, 2, -4.4)
+      .boost(sp1.mid - 6, 4.4, 20.5)
+      .coinLine(sp1.z0 + 10, sp1.z1 - 10, 12, -4.4)
+      .coinLine(sp1.z0 + 10, sp1.z1 - 10, 9, 4.4, 0, 0.9, 'gem')
+      .giantStar(sp1.mid + 4, 4.4);
+
+    const s2 = b.seg({ len: 48, w: 8.4, guard: true });
+    b.bonusGate(s2.z0 + 6, 3)
+      .pillow(s2.mid - 6, { speed: 1.38, maxAngle: 0.58, color: '#FF7EB6' })
+      .bounce(s2.mid + 10, 0, 12.6)
+      .coinDoubleRow(s2.z0 + 10, s2.z1 - 6, 7, 2.6);
+
+    const s3 = b.seg({ len: 48, dx: 6.0, dy: 2.2, w: 7.4, curve: 'smooth', guard: 'none' });
+    b.coinLine(s3.z0 + 6, s3.z1 - 6, 11, 0, 2.2).giantStar(s3.z0 + 6, 0, 3.6);
+
+    const sp2 = b.splitBridges({ len: 68, spread: 4.4, leftWidth: 3.0, leftKind: 'beam', rightWidth: 4.8, dy: 0 });
+    b.boost(sp2.mid - 6, -4.4, 20.5)
+      .blockWall(sp2.mid, 3, 2, 4.4)
+      .coinLine(sp2.z0 + 10, sp2.z1 - 10, 9, -4.4, 0, 0.9, 'gem')
+      .coinLine(sp2.z0 + 10, sp2.z1 - 10, 12, 4.4)
+      .giantStar(sp2.mid + 4, -4.4);
+
+    const s4 = b.seg({ len: 52, w: 8.4, guard: true });
+    b.bonusGate(s4.z0 + 6, 3)
+      .pillow(s4.mid - 6, { speed: 1.45, maxAngle: 0.6, phase: 1.2, color: '#FFD93D' })
+      .pillow(s4.mid + 10, { speed: 1.45, maxAngle: 0.6, phase: 2.8, color: '#5AC8FA' })
+      .coinDoubleRow(s4.z0 + 10, s4.z1 - 6, 8, 2.6);
+
+    const sp3 = b.splitBridges({ len: 64, spread: 4.4, leftWidth: 4.4, rightWidth: 3.0, rightKind: 'beam', dy: -1.4 });
+    b.coinLine(sp3.z0 + 10, sp3.z1 - 10, 11, -4.4).coinLine(sp3.z0 + 10, sp3.z1 - 10, 8, 4.4, 0, 0.9, 'gem');
+
+    const s5 = b.seg({ len: 46, w: 8.6, guard: true });
+    b.blockWall(s5.mid - 4, 5, 3).coinDoubleRow(s5.z0 + 6, s5.z1 - 10, 6, 2.5);
+
+    return b.finishDeck(34, 11.6, 23.2);
   }
 );
 
@@ -1160,38 +1191,32 @@ const STAGE_10 = makeLevel(
   'Tilted Deck',
   'ocean',
   2,
-  { cruiseSpeed: 11.1, maxSpeed: 20.6, magnetRadius: 1.48, oneTryEnabled: true, pinCount: 17 },
+  { cruiseSpeed: 11.1, maxSpeed: 20.8, magnetRadius: 1.48, oneTryEnabled: true, pinCount: 17 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 38, w: 8.2, tiltSlope: 0.19, guard: 'none' }) // Tilts down toward left!
-      .seg({ len: 30, w: 8.4, guard: true })
-      .seg({ len: 38, w: 8.2, tiltSlope: -0.19, guard: 'none' }) // Tilts down toward right!
-      .seg({ len: 38, dy: -2.8, w: 9.0, kind: 'halfpipe', pipeDepth: 1.75, guard: true })
-      .seg({ len: 34, dx: -5.0, w: 7.4, tiltSlope: 0.16, curve: 'smooth', guard: 'none' })
-      .seg({ len: 28, w: 8.6, guard: true });
-    const fz = b.finishDeck(32, 11.4);
+    b.start(14, 8.6, true);
 
-    b.bonusGate(84, 3)
-      .bonusGate(158, 3)
-      .pillow(68, { speed: 1.4, maxAngle: 0.6, color: '#FFD93D' })
-      .pillow(176, { speed: 1.45, maxAngle: 0.6, phase: 1.2, color: '#5AC8FA' })
-      .boost(124, 0, 20.5)
-      .boost(210, 0, 23.0)
-      .blockWall(200, 5, 2)
-      .coinLine(18, 48, 10, 2.2) // Uphill safe-ish side
-      .gem(26, -3.0) // Risky downhill tilted edge!
-      .gem(38, -3.0)
-      .giantStar(34, -2.5)
-      .coinDoubleRow(56, 78, 5, 2.4)
-      .coinLine(88, 118, 10, -2.2)
-      .gem(98, 3.0) // Risky downhill right edge!
-      .gem(110, 3.0)
-      .giantStar(104, 2.5)
-      .coinLine(126, 154, 9, -3.4, 0, 0.85)
-      .coinLine(126, 154, 9, 3.4, 0, 0.85)
-      .coinLine(162, 188, 9, 1.8)
-      .giantStar(178, -2.2);
-    return fz;
+    const t1 = b.seg({ len: 56, w: 8.2, tiltSlope: 0.19, guard: 'none' });
+    b.coinLine(t1.z0 + 6, t1.z1 - 6, 13, 2.2).gem(t1.mid - 10, -3.0).gem(t1.mid + 10, -3.0).giantStar(t1.mid, -2.5);
+
+    const s1 = b.seg({ len: 46, w: 8.4, guard: true });
+    b.bonusGate(s1.z0 + 6, 3).pillow(s1.mid, { speed: 1.42, maxAngle: 0.6, color: '#FFD93D' }).coinDoubleRow(s1.z0 + 10, s1.z1 - 6, 7, 2.5);
+
+    const t2 = b.seg({ len: 58, w: 8.2, tiltSlope: -0.19, guard: 'none' });
+    b.coinLine(t2.z0 + 6, t2.z1 - 6, 13, -2.2).gem(t2.mid - 10, 3.0).gem(t2.mid + 10, 3.0).giantStar(t2.mid, 2.5);
+
+    const hp = b.seg({ len: 62, dy: -3.4, w: 9.0, kind: 'halfpipe', pipeDepth: 1.75, guard: true });
+    b.boost(hp.z0 + 6, 0, 21.0).coinLine(hp.z0 + 10, hp.z1 - 8, 13, -3.4).coinLine(hp.z0 + 10, hp.z1 - 8, 13, 3.4);
+
+    const t3 = b.seg({ len: 56, dx: -6.0, w: 7.6, tiltSlope: 0.17, curve: 'smooth', guard: 'none' });
+    b.bonusGate(t3.z0 + 4, 3).pillow(t3.mid, { speed: 1.45, maxAngle: 0.58, phase: 1.2, color: '#5AC8FA' }).coinLine(t3.z0 + 10, t3.z1 - 6, 12, 1.8).gem(t3.mid + 12, -2.6);
+
+    const t4 = b.seg({ len: 54, dx: 5.5, w: 7.6, tiltSlope: -0.18, curve: 'smooth', guard: 'none' });
+    b.coinLine(t4.z0 + 6, t4.z1 - 6, 12, -1.8).gem(t4.mid - 8, 2.7).giantStar(t4.mid + 6, 2.4);
+
+    const s2 = b.seg({ len: 48, w: 8.6, guard: true });
+    b.blockWall(s2.mid - 4, 5, 3).coinDoubleRow(s2.z0 + 6, s2.z1 - 10, 7, 2.5);
+
+    return b.finishDeck(34, 11.6, 23.2);
   }
 );
 
@@ -1200,41 +1225,56 @@ const STAGE_11 = makeLevel(
   'Spike Reef',
   'ocean',
   3,
-  { cruiseSpeed: 11.2, maxSpeed: 20.8, magnetRadius: 1.45, oneTryEnabled: true, pinCount: 18 },
+  { cruiseSpeed: 11.2, maxSpeed: 21.0, magnetRadius: 1.45, oneTryEnabled: true, pinCount: 18 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 42, w: 8.6, guard: true })
-      .seg({ len: 36, dx: 5.5, w: 7.6, curve: 'smooth', guard: 'none' })
-      .seg({ len: 42, w: 8.6, guard: true })
-      .gap(6.0, -0.7)
-      .seg({ len: 44, dy: -3.2, w: 9.2, kind: 'halfpipe', pipeDepth: 1.75, guard: true })
-      .seg({ len: 32, w: 8.6, guard: true });
-    const fz = b.finishDeck(32, 11.5);
+    b.start(14, 8.6, true);
 
-    // Gap: 134..140
-    b.bonusGate(94, 3)
-      .bonusGate(144, 3)
-      .spikeStrip(32, { xOffset: -2.0, width: 3.4, length: 1.8, popup: false })
-      .spikeStrip(46, { xOffset: 2.0, width: 3.4, length: 1.8, popup: false })
-      .spikeStrip(74, { xOffset: 0, width: 3.0, length: 1.8, popup: false })
-      .bounce(106, 0, 12.6)
-      .spikeStrip(112, { xOffset: 0, width: 5.6, length: 2.0, popup: false }) // Jump right over with mushroom!
-      .boost(130.5, 0, 22.0, 9.8, 4.4)
-      .spikeStrip(196, { xOffset: -2.2, width: 3.0, length: 1.8, popup: false })
-      .spikeStrip(196, { xOffset: 2.2, width: 3.0, length: 1.8, popup: false })
-      .boost(208, 0, 23.0)
-      .coinLine(18, 28, 4, 2.2)
-      .gem(32, 2.6) // Safe lane beside spikes
-      .gem(46, -2.6)
-      .coinLine(58, 86, 8, -2.6)
-      .coinLine(58, 86, 8, 2.6)
-      .giantStar(74, -2.6)
-      .giantStar(112, 0, 3.6) // Floating directly above the jumped spikes!
-      .coinLine(148, 178, 10, 0, 2.6)
-      .gem(162, -3.5, 1.0)
-      .gem(162, 3.5, 1.0)
-      .giantStar(196, 0);
-    return fz;
+    const s1 = b.seg({ len: 62, w: 8.6, guard: true });
+    b.spikeStrip(s1.z0 + 18, { xOffset: -2.0, width: 3.4, length: 1.8, popup: false })
+      .spikeStrip(s1.z0 + 36, { xOffset: 2.0, width: 3.4, length: 1.8, popup: false })
+      .spikeStrip(s1.z0 + 52, { xOffset: -2.0, width: 3.4, length: 1.8, popup: false })
+      .coinLine(s1.z0 + 6, s1.z0 + 26, 6, 2.4)
+      .gem(s1.z0 + 18, 2.6)
+      .coinLine(s1.z0 + 30, s1.z0 + 44, 5, -2.4)
+      .gem(s1.z0 + 36, -2.6)
+      .gem(s1.z0 + 52, 2.6);
+
+    const s2 = b.seg({ len: 54, dx: 6.0, w: 7.6, curve: 'smooth', guard: 'none' });
+    b.spikeStrip(s2.mid, { xOffset: 0, width: 3.0, length: 1.8, popup: false })
+      .coinLine(s2.z0 + 6, s2.z1 - 6, 11, -2.6)
+      .coinLine(s2.z0 + 6, s2.z1 - 6, 11, 2.6)
+      .giantStar(s2.mid, -2.6);
+
+    const s3 = b.seg({ len: 62, w: 8.6, guard: true });
+    b.bonusGate(s3.z0 + 6, 3)
+      .bounce(s3.mid - 8, 0, 12.8)
+      .spikeStrip(s3.mid - 2, { xOffset: 0, width: 5.8, length: 2.0, popup: false })
+      .giantStar(s3.mid - 2, 0, 3.6)
+      .coinLine(s3.mid + 8, s3.z1 - 10, 6, 0);
+    const g1 = b.boostJump({ gapLen: 6.2, boostSpeed: 22.2, launchVy: 9.8 });
+    b.gem(g1.mid, -2.0, 2.9).gem(g1.mid, 2.0, 2.9);
+
+    const hp = b.seg({ len: 62, dy: -3.6, w: 9.2, kind: 'halfpipe', pipeDepth: 1.75, guard: true });
+    b.bonusGate(hp.z0 + 6, 3)
+      .coinLine(hp.z0 + 10, hp.z1 - 8, 12, 0, 2.8)
+      .gem(hp.mid, -3.5)
+      .gem(hp.mid, 3.5);
+
+    const s4 = b.seg({ len: 56, dx: -5.5, w: 7.8, curve: 'smooth', guard: 'none' });
+    b.spikeStrip(s4.z0 + 18, { xOffset: 2.0, width: 3.2, length: 1.8, popup: false })
+      .spikeStrip(s4.z0 + 38, { xOffset: -2.0, width: 3.2, length: 1.8, popup: false })
+      .coinLine(s4.z0 + 6, s4.z0 + 28, 7, -2.2)
+      .coinLine(s4.z0 + 30, s4.z1 - 6, 7, 2.2)
+      .gem(s4.z0 + 38, 2.4);
+
+    const s5 = b.seg({ len: 54, w: 8.6, guard: true });
+    b.spikeStrip(s5.mid - 6, { xOffset: -2.3, width: 3.0, length: 1.8, popup: false })
+      .spikeStrip(s5.mid - 6, { xOffset: 2.3, width: 3.0, length: 1.8, popup: false })
+      .giantStar(s5.mid - 6, 0)
+      .blockWall(s5.mid + 10, 5, 2)
+      .coinLine(s5.z0 + 6, s5.z1 - 12, 10, 0);
+
+    return b.finishDeck(34, 11.8, 23.2);
   }
 );
 
@@ -1245,40 +1285,49 @@ const STAGE_12 = makeLevel(
   4,
   { cruiseSpeed: 11.3, maxSpeed: 21.0, magnetRadius: 1.42, oneTryEnabled: true, pinCount: 19 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 40, w: 9.2, guard: true })
-      .seg({ len: 36, w: 8.0, tiltSlope: 0.16, guard: 'none' })
-      .splitBridges({ len: 50, spread: 4.3, leftWidth: 4.4, rightWidth: 3.0, rightKind: 'beam' })
-      .seg({ len: 42, w: 9.2, guard: 'none' })
-      .beam(24, { w: 2.9 })
-      .seg({ len: 28, w: 8.8, guard: true });
-    const fz = b.finishDeck(32, 11.5);
+    b.start(14, 8.6, true);
 
-    // Split: 90..140; Sweeper arena 2: 140..182; Beam: 182..206
-    b.bonusGate(92, 3)
-      .bonusGate(142, 3)
-      .sweeper(34, { radius: 3.8, speed: 1.35, color: '#FFD93D' })
-      .spikeStrip(66, { xOffset: -2.0, width: 3.0, length: 1.8, popup: false })
-      .sweeper(160, { radius: 4.0, speed: -1.55, color: '#FF7EB6' })
-      .boost(224, 0, 23.0)
-      .blockWall(214, 5, 3)
-      .coinDoubleRow(18, 48, 8, 3.0)
-      .gem(34, -3.4)
-      .gem(34, 3.4)
-      .giantStar(34, 0, 1.55)
-      .coinLine(58, 84, 8, 2.0)
-      .coinLine(98, 132, 8, -4.3)
-      .coinLine(98, 132, 6, 4.3, 0, 0.9, 'gem')
-      .giantStar(115, 4.3)
-      .coinDoubleRow(146, 176, 7, 3.0)
-      .coinLine(184, 204, 8, 0)
-      .giantStar(194, 0);
-    return fz;
+    const a1 = b.seg({ len: 58, w: 9.2, guard: true });
+    b.sweeper(a1.mid, { radius: 3.9, speed: 1.38, color: '#FFD93D' })
+      .coinDoubleRow(a1.z0 + 6, a1.z1 - 6, 10, 3.0)
+      .gem(a1.mid, -3.4)
+      .gem(a1.mid, 3.4)
+      .giantStar(a1.mid, 0, 1.55);
+
+    const t1 = b.seg({ len: 54, w: 8.0, tiltSlope: 0.17, guard: 'none' });
+    b.spikeStrip(t1.mid, { xOffset: -2.0, width: 3.0, length: 1.8, popup: false })
+      .coinLine(t1.z0 + 6, t1.z1 - 6, 12, 2.2)
+      .gem(t1.mid, 2.6);
+
+    const sp1 = b.splitBridges({ len: 68, spread: 4.3, leftWidth: 4.4, rightWidth: 3.0, rightKind: 'beam' });
+    b.bonusGate(sp1.z0 + 2, 3)
+      .coinLine(sp1.z0 + 10, sp1.z1 - 10, 12, -4.3)
+      .coinLine(sp1.z0 + 10, sp1.z1 - 10, 9, 4.3, 0, 0.9, 'gem')
+      .giantStar(sp1.mid, 4.3);
+
+    const a2 = b.seg({ len: 62, w: 9.2, guard: 'none' });
+    b.bonusGate(a2.z0 + 4, 3)
+      .sweeper(a2.mid - 10, { radius: 4.0, speed: -1.55, color: '#FF7EB6' })
+      .sweeper(a2.mid + 12, { radius: 4.0, speed: 1.6, phase: 1.2, color: '#5AC8FA' })
+      .coinDoubleRow(a2.z0 + 10, a2.z1 - 6, 10, 3.0);
+
+    const b1 = b.beam(38, { w: 2.9 });
+    b.coinLine(b1.z0 + 4, b1.z1 - 4, 10, 0, 0, 0.9, 'gem').giantStar(b1.mid, 0);
+
+    const t2 = b.seg({ len: 54, w: 8.0, tiltSlope: -0.17, guard: 'none' });
+    b.coinLine(t2.z0 + 6, t2.z1 - 6, 12, -2.0).gem(t2.mid, 2.8);
+
+    const a3 = b.seg({ len: 54, w: 9.0, guard: true });
+    b.sweeper(a3.mid - 6, { radius: 3.8, speed: 1.5, color: '#FFD93D' })
+      .blockWall(a3.mid + 10, 5, 3)
+      .coinDoubleRow(a3.z0 + 6, a3.z1 - 10, 8, 2.8);
+
+    return b.finishDeck(34, 11.8, 23.5);
   }
 );
 
 // ===========================================================================
-// WORLD 4: STARRY GALAXY (Stages 13–16) — Moving bridges, tiers, pistons, pop-up spikes
+// WORLD 4: STARRY GALAXY (Stages 13–16) — 500–560m courses (~45–54s)
 // ===========================================================================
 
 const STAGE_13 = makeLevel(
@@ -1286,39 +1335,45 @@ const STAGE_13 = makeLevel(
   'Star Bridges',
   'galaxy',
   1,
-  { cruiseSpeed: 11.3, maxSpeed: 21.0, magnetRadius: 1.34, oneTryEnabled: true, pinCount: 19 },
+  { cruiseSpeed: 11.4, maxSpeed: 21.2, magnetRadius: 1.34, oneTryEnabled: true, pinCount: 19 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 28, w: 8.2, guard: true })
-      .movingBridge({ len: 28, w: 6.4, amp: 2.4, speed: 1.05, phase: 0 })
-      .seg({ len: 32, w: 8.4, guard: true })
-      .seg({ len: 30, dx: -5.5, dy: 2.0, w: 7.4, curve: 'smooth', guard: 'none' })
-      .movingBridge({ len: 28, w: 6.0, amp: 2.7, speed: 1.2, phase: 1.5 })
-      .seg({ len: 32, dy: -2.0, w: 8.4, guard: true })
-      .gap(6.2, -0.7)
-      .seg({ len: 34, w: 8.8, guard: true });
-    const fz = b.finishDeck(32, 11.6);
+    b.start(14, 8.6, true);
 
-    // Moving 1: 42..70; Moving 2: 132..160; Gap: 192..198.2
-    b.bonusGate(74, 3)
-      .bonusGate(164, 3)
-      .pillow(86, { speed: 1.45, maxAngle: 0.6, color: '#C77DFF' })
-      .spikeStrip(114, { xOffset: 1.8, width: 3.2, length: 1.8, popup: false })
-      .boost(188.5, 0, 22.2, 9.9, 4.4)
-      .boost(222, 0, 23.5)
-      .blockWall(210, 5, 2)
-      .coinLine(16, 38, 7, 0, 1.8)
-      .coinLine(46, 66, 6, 0, 0, 0.9, 'gem')
-      .giantStar(56, 0)
-      .coinDoubleRow(78, 104, 6, 2.4)
-      .coinLine(108, 126, 6, -2.2) // Safe lane beside spikes at z=114!
-      .gem(114, -2.4)
-      .coinLine(136, 156, 6, 0, 0, 0.9, 'gem')
-      .giantStar(146, 0)
-      .coinLine(168, 186, 6, 0)
-      .giantStar(195.1, 0, 3.1)
-      .coinDoubleRow(202, 222, 5, 2.5);
-    return fz;
+    const s1 = b.seg({ len: 38, w: 8.4, guard: true });
+    b.coinLine(s1.z0 + 4, s1.z1 - 6, 8, 0, 2.0);
+
+    const m1 = b.movingBridge({ len: 38, w: 6.4, amp: 2.5, speed: 1.05, phase: 0 });
+    b.coinLine(m1.z0 + 6, m1.z1 - 6, 8, 0, 0, 0.9, 'gem').giantStar(m1.mid, 0);
+
+    const s2 = b.seg({ len: 54, w: 8.4, guard: true });
+    b.bonusGate(s2.z0 + 6, 3)
+      .pillow(s2.mid, { speed: 1.45, maxAngle: 0.6, color: '#C77DFF' })
+      .coinDoubleRow(s2.z0 + 10, s2.z1 - 6, 8, 2.5);
+
+    const s3 = b.seg({ len: 52, dx: -6.0, dy: 2.2, w: 7.4, curve: 'smooth', guard: 'none' });
+    b.spikeStrip(s3.mid, { xOffset: 1.8, width: 3.2, length: 1.8, popup: false })
+      .coinLine(s3.z0 + 6, s3.z1 - 6, 11, -2.3)
+      .gem(s3.mid, -2.5);
+
+    const m2 = b.movingBridge({ len: 40, w: 6.0, amp: 2.7, speed: 1.2, phase: 1.5 });
+    b.coinLine(m2.z0 + 6, m2.z1 - 6, 8, 0, 0, 0.9, 'gem').giantStar(m2.mid, 0);
+
+    const s4 = b.seg({ len: 48, dy: -2.0, w: 8.4, guard: true });
+    b.bonusGate(s4.z0 + 6, 3).coinDoubleRow(s4.z0 + 10, s4.z1 - 10, 6, 2.4);
+    const g1 = b.boostJump({ gapLen: 6.4, boostSpeed: 22.4, launchVy: 9.9 });
+    b.giantStar(g1.mid, 0, 3.1);
+
+    const s5 = b.seg({ len: 52, w: 8.4, guard: true });
+    b.pillow(s5.mid - 6, { speed: 1.5, maxAngle: 0.6, phase: 0.8, color: '#72EFDD' })
+      .coinDoubleRow(s5.z0 + 8, s5.z1 - 6, 8, 2.6);
+
+    const m3 = b.movingBridge({ len: 38, w: 5.9, amp: 2.8, speed: 1.25, phase: 2.6 });
+    b.coinLine(m3.z0 + 6, m3.z1 - 6, 8, 0, 0, 0.9, 'gem');
+
+    const s6 = b.seg({ len: 50, w: 8.8, guard: true });
+    b.blockWall(s6.mid - 4, 5, 3).coinDoubleRow(s6.z0 + 6, s6.z1 - 10, 7, 2.5);
+
+    return b.finishDeck(34, 11.8, 23.8);
   }
 );
 
@@ -1327,40 +1382,50 @@ const STAGE_14 = makeLevel(
   'Upper Orbit',
   'galaxy',
   2,
-  { cruiseSpeed: 11.4, maxSpeed: 21.2, magnetRadius: 1.32, oneTryEnabled: true, pinCount: 20 },
+  { cruiseSpeed: 11.5, maxSpeed: 21.4, magnetRadius: 1.32, oneTryEnabled: true, pinCount: 20 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 24, w: 8.4, guard: true });
-    const tier1 = b.splitTiers({ len: 56, lowerWidth: 8.4, upperWidth: 3.5, upperHeight: 3.4, lowerGuard: false });
-    b.seg({ len: 30, w: 8.4, guard: true })
-      .seg({ len: 32, w: 8.2, tiltSlope: -0.17, guard: 'none' });
-    const tier2 = b.splitTiers({ len: 56, lowerWidth: 8.4, upperWidth: 3.2, upperHeight: 3.5, lowerGuard: false });
-    b.seg({ len: 30, w: 8.8, guard: true });
-    const fz = b.finishDeck(32, 11.6);
+    b.start(14, 8.6, true);
 
-    b.bonusGate(tier1.zEnd + 4, 3)
-      .bonusGate(tier2.zStart - 4, 3)
-      .bounce(tier1.zStart + 1.5, 0, 13.8, 1.75, tier1.lowerY) // Launches onto Upper Tier 1!
-      .spikeStrip(tier1.zStart + 26, { xOffset: -1.8, width: 3.4, length: 1.8, popup: false, yHint: tier1.lowerY })
-      .spikeStrip(tier1.zStart + 40, { xOffset: 1.8, width: 3.4, length: 1.8, popup: false, yHint: tier1.lowerY })
-      .sweeper(tier1.zEnd + 15, { radius: 3.8, speed: 1.5, color: '#72EFDD' })
-      .bounce(tier2.zStart + 1.5, 0, 14.0, 1.75, tier2.lowerY) // Launches onto Upper Tier 2!
-      .blockWall(tier2.zStart + 28, 4, 2, 0, tier2.lowerY)
-      .spikeStrip(tier2.zStart + 42, { xOffset: 0, width: 3.8, length: 1.8, popup: false, yHint: tier2.lowerY })
-      .boost(tier2.zEnd + 20, 0, 23.5)
-      .coinLine(16, 34, 6, 0)
-      // Upper Tier 1 jackpot gems + Giant Star!
-      .coinLine(tier1.zStart + 10, tier1.zEnd - 10, 7, 0, 0, 0.9, 'gem', tier1.upperY)
-      .giantStar(tier1.zStart + 28, 0, 1.4, tier1.upperY)
-      // Lower Tier 1 regular coins
-      .coinLine(tier1.zStart + 12, tier1.zEnd - 10, 8, 2.4, 0, 0.85, 'coin', tier1.lowerY)
-      .coinDoubleRow(tier1.zEnd + 6, tier2.zStart - 6, 8, 2.6)
-      .giantStar(tier1.zEnd + 46, 2.6)
-      // Upper Tier 2 jackpot gems + Giant Star!
-      .coinLine(tier2.zStart + 10, tier2.zEnd - 10, 7, 0, 0, 0.9, 'gem', tier2.upperY)
-      .giantStar(tier2.zStart + 28, 0, 1.4, tier2.upperY)
-      .coinDoubleRow(tier2.zEnd + 6, tier2.zEnd + 24, 5, 2.4);
-    return fz;
+    const s1 = b.seg({ len: 36, w: 8.4, guard: true });
+    b.coinLine(s1.z0 + 4, s1.z1 - 6, 7, 0);
+
+    const t1 = b.splitTiers({ len: 70, lowerWidth: 8.4, upperWidth: 3.5, upperHeight: 3.5, lowerGuard: false });
+    b.bounce(t1.z0 + 1.5, 0, 14.0, 1.75, t1.lowerY)
+      .spikeStrip(t1.z0 + 28, { xOffset: -1.8, width: 3.4, length: 1.8, popup: false, yHint: t1.lowerY })
+      .spikeStrip(t1.z0 + 48, { xOffset: 1.8, width: 3.4, length: 1.8, popup: false, yHint: t1.lowerY })
+      .coinLine(t1.z0 + 10, t1.z1 - 10, 10, 0, 0, 0.9, 'gem', t1.upperY)
+      .giantStar(t1.mid, 0, 1.4, t1.upperY)
+      .coinLine(t1.z0 + 12, t1.z0 + 38, 6, 2.4, 0, 0.85, 'coin', t1.lowerY)
+      .coinLine(t1.z0 + 42, t1.z1 - 10, 6, -2.4, 0, 0.85, 'coin', t1.lowerY);
+
+    const s2 = b.seg({ len: 52, w: 8.6, guard: true });
+    b.bonusGate(s2.z0 + 6, 3)
+      .sweeper(s2.mid, { radius: 3.8, speed: 1.55, color: '#72EFDD' })
+      .coinDoubleRow(s2.z0 + 10, s2.z1 - 6, 8, 2.8);
+
+    const s3 = b.seg({ len: 48, w: 8.2, tiltSlope: -0.17, guard: 'none' });
+    b.coinLine(s3.z0 + 6, s3.z1 - 6, 11, -2.2).gem(s3.mid, 2.8);
+
+    const t2 = b.splitTiers({ len: 70, lowerWidth: 8.4, upperWidth: 3.2, upperHeight: 3.5, lowerGuard: false });
+    b.bounce(t2.z0 + 1.5, 0, 14.0, 1.75, t2.lowerY)
+      .blockWall(t2.mid - 6, 4, 2, 0, t2.lowerY)
+      .spikeStrip(t2.mid + 12, { xOffset: 0, width: 3.8, length: 1.8, popup: false, yHint: t2.lowerY })
+      .coinLine(t2.z0 + 10, t2.z1 - 10, 10, 0, 0, 0.9, 'gem', t2.upperY)
+      .giantStar(t2.mid, 0, 1.4, t2.upperY);
+
+    const s4 = b.seg({ len: 52, dx: 5.5, w: 7.8, curve: 'smooth', guard: 'none' });
+    b.bonusGate(s4.z0 + 6, 3).sweeper(s4.mid, { radius: 3.7, speed: -1.6, color: '#FF7EB6' }).coinDoubleRow(s4.z0 + 10, s4.z1 - 6, 8, 2.6);
+
+    const t3 = b.splitTiers({ len: 68, lowerWidth: 8.4, upperWidth: 3.1, upperHeight: 3.5, lowerGuard: false });
+    b.bounce(t3.z0 + 1.5, 0, 14.0, 1.75, t3.lowerY)
+      .sweeper(t3.mid, { radius: 3.5, speed: 1.6, color: '#FFD93D', yHint: t3.lowerY })
+      .coinLine(t3.z0 + 10, t3.z1 - 10, 9, 0, 0, 0.9, 'gem', t3.upperY)
+      .giantStar(t3.mid, 0, 1.4, t3.upperY);
+
+    const s5 = b.seg({ len: 48, w: 8.8, guard: true });
+    b.blockWall(s5.mid - 4, 5, 3).coinDoubleRow(s5.z0 + 6, s5.z1 - 10, 7, 2.6);
+
+    return b.finishDeck(34, 11.8, 23.8);
   }
 );
 
@@ -1369,40 +1434,48 @@ const STAGE_15 = makeLevel(
   'Piston Pulse',
   'galaxy',
   3,
-  { cruiseSpeed: 11.4, maxSpeed: 21.4, magnetRadius: 1.3, oneTryEnabled: true, pinCount: 21 },
+  { cruiseSpeed: 11.5, maxSpeed: 21.5, magnetRadius: 1.3, oneTryEnabled: true, pinCount: 21 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 46, w: 7.4, guard: 'none' })
-      .movingBridge({ len: 28, w: 6.2, amp: 2.5, speed: 1.15 })
-      .seg({ len: 46, w: 7.4, guard: 'none' })
-      .beam(28, { w: 2.85 })
-      .seg({ len: 44, dy: -2.8, w: 9.0, kind: 'halfpipe', pipeDepth: 1.75, guard: true })
-      .seg({ len: 28, w: 8.8, guard: true });
-    const fz = b.finishDeck(32, 11.6);
+    b.start(14, 8.6, true);
 
-    // Arena 1: 14..60; Moving: 60..88; Arena 2: 88..134; Beam: 134..162; Halfpipe: 162..206
-    b.bonusGate(90, 3)
-      .bonusGate(164, 3)
-      .pusher(28, 'left', { extendDist: 3.6, speed: 1.65, phase: 0, color: '#FF7EB6' })
-      .pusher(46, 'right', { extendDist: 3.6, speed: 1.65, phase: 1.6, color: '#72EFDD' })
-      .pusher(102, 'left', { extendDist: 3.8, speed: 1.85, phase: 0.4, color: '#FFD93D' })
-      .pusher(116, 'right', { extendDist: 3.8, speed: 1.85, phase: 2.1, color: '#FF7EB6' })
-      .pusher(128, 'left', { extendDist: 3.8, speed: 1.85, phase: 3.5, color: '#72EFDD' })
-      .boost(224, 0, 23.5)
-      .blockWall(214, 5, 3)
-      .coinLine(18, 56, 12, 0, 2.2)
-      .gem(28, -2.2)
-      .gem(46, 2.2)
-      .giantStar(74, 0)
-      .coinLine(94, 130, 12, 0, -2.4)
-      .gem(102, -2.2)
-      .gem(116, 2.2)
-      .coinLine(136, 160, 8, 0, 0, 0.9, 'gem')
-      .giantStar(148, 0)
-      .coinLine(168, 200, 10, -3.4, 0, 0.85)
-      .coinLine(168, 200, 10, 3.4, 0, 0.85)
-      .giantStar(184, 0);
-    return fz;
+    const a1 = b.seg({ len: 64, w: 7.4, guard: 'none' });
+    b.pusher(a1.z0 + 16, 'left', { extendDist: 3.6, speed: 1.65, phase: 0, color: '#FF7EB6' })
+      .pusher(a1.z0 + 34, 'right', { extendDist: 3.6, speed: 1.65, phase: 1.5, color: '#72EFDD' })
+      .pusher(a1.z0 + 50, 'left', { extendDist: 3.6, speed: 1.7, phase: 3.0, color: '#FFD93D' })
+      .coinLine(a1.z0 + 6, a1.z1 - 6, 15, 0, 2.2)
+      .gem(a1.z0 + 16, -2.2)
+      .gem(a1.z0 + 34, 2.2);
+
+    const m1 = b.movingBridge({ len: 38, w: 6.2, amp: 2.5, speed: 1.15 });
+    b.coinLine(m1.z0 + 6, m1.z1 - 6, 8, 0, 0, 0.9, 'gem').giantStar(m1.mid, 0);
+
+    const a2 = b.seg({ len: 66, w: 7.4, guard: 'none' });
+    b.bonusGate(a2.z0 + 4, 3)
+      .pusher(a2.z0 + 18, 'right', { extendDist: 3.8, speed: 1.85, phase: 0.4, color: '#FFD93D' })
+      .pusher(a2.z0 + 36, 'left', { extendDist: 3.8, speed: 1.85, phase: 2.0, color: '#FF7EB6' })
+      .pusher(a2.z0 + 52, 'right', { extendDist: 3.8, speed: 1.85, phase: 3.6, color: '#72EFDD' })
+      .coinLine(a2.z0 + 8, a2.z1 - 6, 15, 0, -2.3)
+      .gem(a2.z0 + 36, -2.2);
+
+    const b1 = b.beam(42, { w: 2.85 });
+    b.coinLine(b1.z0 + 4, b1.z1 - 4, 11, 0, 0, 0.9, 'gem').giantStar(b1.mid, 0);
+
+    const hp = b.seg({ len: 64, dy: -3.2, w: 9.0, kind: 'halfpipe', pipeDepth: 1.75, guard: true });
+    b.bonusGate(hp.z0 + 6, 3)
+      .coinLine(hp.z0 + 10, hp.z1 - 8, 13, -3.4)
+      .coinLine(hp.z0 + 10, hp.z1 - 8, 13, 3.4)
+      .giantStar(hp.mid, 0);
+
+    const a3 = b.seg({ len: 64, w: 7.4, guard: 'none' });
+    b.pusher(a3.z0 + 18, 'left', { extendDist: 3.8, speed: 1.9, phase: 0.2, color: '#FF7EB6' })
+      .pusher(a3.z0 + 36, 'right', { extendDist: 3.8, speed: 1.9, phase: 1.8, color: '#FFD93D' })
+      .pusher(a3.z0 + 52, 'left', { extendDist: 3.8, speed: 1.9, phase: 3.4, color: '#72EFDD' })
+      .coinLine(a3.z0 + 6, a3.z1 - 6, 14, 0, 2.2);
+
+    const s4 = b.seg({ len: 50, w: 8.8, guard: true });
+    b.blockWall(s4.mid - 4, 5, 3).coinDoubleRow(s4.z0 + 6, s4.z1 - 10, 7, 2.5);
+
+    return b.finishDeck(34, 11.8, 24.0);
   }
 );
 
@@ -1411,42 +1484,51 @@ const STAGE_16 = makeLevel(
   'Comet Spikes',
   'galaxy',
   4,
-  { cruiseSpeed: 11.5, maxSpeed: 21.5, magnetRadius: 1.28, oneTryEnabled: true, pinCount: 22 },
+  { cruiseSpeed: 11.6, maxSpeed: 21.8, magnetRadius: 1.28, oneTryEnabled: true, pinCount: 22 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 48, w: 8.4, guard: true })
-      .seg({ len: 42, dy: -3.2, w: 9.0, kind: 'halfpipe', pipeDepth: 1.8, guard: true })
-      .seg({ len: 48, w: 8.0, guard: 'none' })
-      .movingBridge({ len: 28, w: 6.0, amp: 2.6, speed: 1.2 })
-      .seg({ len: 38, w: 8.6, guard: true });
-    const fz = b.finishDeck(32, 11.8);
+    b.start(14, 8.6, true);
 
-    // Arena 1: 14..62; Halfpipe: 62..104; Arena 2: 104..152; Moving: 152..180
-    b.bonusGate(106, 3)
-      .bonusGate(182, 3)
-      .spikeStrip(30, { xOffset: 0, width: 6.2, length: 2.0, popup: true, period: 3.1, phase: 0 })
-      .spikeStrip(48, { xOffset: 0, width: 6.2, length: 2.0, popup: true, period: 3.1, phase: 1.55 })
-      .sweeper(122, { radius: 3.8, speed: 1.55, color: '#FF7EB6' })
-      .spikeStrip(140, { xOffset: 0, width: 6.0, length: 2.0, popup: true, period: 2.9, phase: 0.7 })
-      .pusher(194, 'right', { extendDist: 3.6, speed: 1.75, color: '#FFD93D' })
-      .boost(208, 0, 23.5)
-      .coinDoubleRow(18, 56, 10, 2.4)
-      .gem(30, 0) // Right over pop-up spikes — time it!
-      .gem(48, 0)
-      .giantStar(48, 2.6)
-      .coinLine(68, 98, 10, -3.4, 0, 0.85)
-      .coinLine(68, 98, 10, 3.4, 0, 0.85)
-      .giantStar(84, 0)
-      .coinDoubleRow(110, 146, 8, 2.6)
-      .gem(140, 0)
-      .coinLine(156, 176, 6, 0, 0, 0.9, 'gem')
-      .giantStar(166, 0);
-    return fz;
+    const a1 = b.seg({ len: 66, w: 8.4, guard: true });
+    b.spikeStrip(a1.z0 + 18, { xOffset: 0, width: 6.2, length: 2.0, popup: true, period: 3.1, phase: 0 })
+      .spikeStrip(a1.z0 + 36, { xOffset: 0, width: 6.2, length: 2.0, popup: true, period: 3.1, phase: 1.55 })
+      .spikeStrip(a1.z0 + 54, { xOffset: 0, width: 6.2, length: 2.0, popup: true, period: 3.1, phase: 0.6 })
+      .coinDoubleRow(a1.z0 + 6, a1.z1 - 6, 12, 2.4)
+      .gem(a1.z0 + 18, 0)
+      .gem(a1.z0 + 36, 0)
+      .giantStar(a1.z0 + 54, 0);
+
+    const hp = b.seg({ len: 62, dy: -3.6, w: 9.0, kind: 'halfpipe', pipeDepth: 1.8, guard: true });
+    b.coinLine(hp.z0 + 8, hp.z1 - 8, 13, -3.4).coinLine(hp.z0 + 8, hp.z1 - 8, 13, 3.4).giantStar(hp.mid, 0);
+
+    const a2 = b.seg({ len: 68, w: 8.0, guard: 'none' });
+    b.bonusGate(a2.z0 + 6, 3)
+      .sweeper(a2.z0 + 24, { radius: 3.8, speed: 1.55, color: '#FF7EB6' })
+      .spikeStrip(a2.z0 + 44, { xOffset: 0, width: 6.0, length: 2.0, popup: true, period: 2.9, phase: 0.7 })
+      .spikeStrip(a2.z0 + 58, { xOffset: 0, width: 6.0, length: 2.0, popup: true, period: 2.9, phase: 2.1 })
+      .coinDoubleRow(a2.z0 + 10, a2.z1 - 6, 11, 2.6)
+      .gem(a2.z0 + 44, 0);
+
+    const m1 = b.movingBridge({ len: 40, w: 6.0, amp: 2.6, speed: 1.2 });
+    b.coinLine(m1.z0 + 6, m1.z1 - 6, 8, 0, 0, 0.9, 'gem').giantStar(m1.mid, 0);
+
+    const a3 = b.seg({ len: 66, w: 8.2, guard: 'none' });
+    b.bonusGate(a3.z0 + 6, 3)
+      .pusher(a3.z0 + 22, 'right', { extendDist: 3.6, speed: 1.75, color: '#FFD93D' })
+      .spikeStrip(a3.z0 + 40, { xOffset: 0, width: 6.2, length: 2.0, popup: true, period: 2.8, phase: 0.2 })
+      .sweeper(a3.z0 + 56, { radius: 3.8, speed: -1.65, color: '#72EFDD' })
+      .coinDoubleRow(a3.z0 + 10, a3.z1 - 6, 10, 2.5);
+
+    const s4 = b.seg({ len: 52, w: 8.8, guard: true });
+    b.spikeStrip(s4.mid - 8, { xOffset: 0, width: 6.0, length: 2.0, popup: true, period: 2.8, phase: 1.4 })
+      .blockWall(s4.mid + 8, 5, 3)
+      .coinDoubleRow(s4.z0 + 6, s4.z1 - 10, 8, 2.5);
+
+    return b.finishDeck(34, 12.0, 24.0);
   }
 );
 
 // ===========================================================================
-// WORLD 5: FROSTY PEAKS (Stages 17–20) — Slippery Ice, Smashing Hammers, Frost Beams
+// WORLD 5: FROSTY PEAKS (Stages 17–20) — 540–600m courses (~48–58s)
 // ===========================================================================
 
 const STAGE_17 = makeLevel(
@@ -1456,38 +1538,36 @@ const STAGE_17 = makeLevel(
   1,
   { cruiseSpeed: 11.4, maxSpeed: 21.5, magnetRadius: 1.24, oneTryEnabled: true, pinCount: 22 },
   (b) => {
-    b.start(14, 8.8, true)
-      .ice(44, { w: 8.8, guard: true })
-      .ice(38, { dx: 6.0, w: 7.8, guard: 'none' })
-      .ice(38, { w: 8.4, tiltSlope: 0.16, guard: 'none' })
-      .seg({ len: 38, dy: -3.2, w: 9.2, kind: 'halfpipe', pipeDepth: 1.75, guard: true })
-      .ice(36, { dx: -5.5, w: 8.0, guard: 'none' })
-      .seg({ len: 28, w: 8.8, guard: true });
-    const fz = b.finishDeck(32, 11.8);
+    b.start(14, 8.8, true);
 
-    b.bonusGate(98, 3)
-      .bonusGate(174, 3)
-      .boost(24, 0, 20.5)
-      .spikeStrip(74, { xOffset: -2.0, width: 3.2, length: 1.8, popup: false })
-      .pillow(148, { speed: 1.45, maxAngle: 0.6, color: '#38BDF8' })
-      .boost(226, 0, 24.0)
-      .blockWall(214, 5, 3)
-      .coinLine(18, 54, 12, 0, 2.8)
-      .gem(36, -3.2)
-      .gem(48, 3.2)
-      .coinLine(62, 92, 9, 2.4) // Clean lane beside static spikes at z=74 (xOffset=-2.0)
-      .coinLine(62, 69, 3, -2.4)
-      .coinLine(80, 92, 4, -2.4)
-      .giantStar(76, 2.5)
-      .coinLine(100, 130, 10, 2.2)
-      .gem(110, -3.0)
-      .gem(122, -3.0)
-      .giantStar(116, -2.5)
-      .coinLine(138, 168, 9, -3.4, 0, 0.85)
-      .coinLine(138, 168, 9, 3.4, 0, 0.85)
-      .coinLine(178, 204, 9, 0, -2.4)
-      .giantStar(192, 0);
-    return fz;
+    const i1 = b.ice(62, { w: 8.8, guard: true });
+    b.boost(i1.z0 + 10, 0, 20.5).coinLine(i1.z0 + 6, i1.z1 - 6, 15, 0, 2.8).gem(i1.mid - 8, -3.2).gem(i1.mid + 8, 3.2);
+
+    const i2 = b.ice(58, { dx: 6.5, w: 7.8, guard: 'none' });
+    b.spikeStrip(i2.mid, { xOffset: -2.0, width: 3.2, length: 1.8, popup: false })
+      .coinLine(i2.z0 + 6, i2.z1 - 6, 13, 2.4)
+      .coinLine(i2.z0 + 6, i2.mid - 6, 4, -2.4)
+      .coinLine(i2.mid + 6, i2.z1 - 6, 4, -2.4)
+      .giantStar(i2.mid, 2.5);
+
+    const i3 = b.ice(60, { w: 8.4, tiltSlope: 0.16, guard: 'none' });
+    b.bonusGate(i3.z0 + 4, 3).coinLine(i3.z0 + 10, i3.z1 - 6, 14, 2.2).gem(i3.mid - 10, -3.0).gem(i3.mid + 10, -3.0).giantStar(i3.mid, -2.5);
+
+    const hp = b.seg({ len: 62, dy: -3.6, w: 9.2, kind: 'halfpipe', pipeDepth: 1.75, guard: true });
+    b.pillow(hp.mid, { speed: 1.45, maxAngle: 0.6, color: '#38BDF8' })
+      .coinLine(hp.z0 + 8, hp.z1 - 8, 13, -3.4)
+      .coinLine(hp.z0 + 8, hp.z1 - 8, 13, 3.4);
+
+    const i4 = b.ice(60, { dx: -6.5, w: 8.0, guard: 'none' });
+    b.bonusGate(i4.z0 + 4, 3).sweeper(i4.mid, { radius: 3.7, speed: 1.5, color: '#FFFFFF' }).coinLine(i4.z0 + 10, i4.z1 - 6, 14, 0, -2.5);
+
+    const i5 = b.ice(58, { w: 8.2, tiltSlope: -0.16, guard: 'none' });
+    b.coinLine(i5.z0 + 6, i5.z1 - 6, 13, -2.2).gem(i5.mid, 3.0).giantStar(i5.mid, 2.4);
+
+    const s6 = b.seg({ len: 56, w: 8.8, guard: true });
+    b.blockWall(s6.mid - 6, 5, 3).coinDoubleRow(s6.z0 + 6, s6.z1 - 10, 8, 2.6);
+
+    return b.finishDeck(34, 12.0, 24.2);
   }
 );
 
@@ -1496,39 +1576,47 @@ const STAGE_18 = makeLevel(
   'Frost Hammer',
   'frost',
   2,
-  { cruiseSpeed: 11.4, maxSpeed: 21.5, magnetRadius: 1.22, oneTryEnabled: true, pinCount: 23 },
+  { cruiseSpeed: 11.4, maxSpeed: 21.6, magnetRadius: 1.22, oneTryEnabled: true, pinCount: 23 },
   (b) => {
-    b.start(14, 8.8, true)
-      .seg({ len: 52, w: 8.4, guard: true })
-      .ice(38, { w: 7.8, guard: 'none' })
-      .seg({ len: 52, w: 8.0, guard: 'none' })
-      .gap(6.2, -0.7)
-      .ice(40, { dx: 4.5, w: 8.2, guard: 'none' })
-      .seg({ len: 30, w: 8.8, guard: true });
-    const fz = b.finishDeck(32, 11.8);
+    b.start(14, 8.8, true);
 
-    // Arena 1: 14..66; Ice: 66..104; Arena 2: 104..156; Gap: 156..162.2
-    b.bonusGate(106, 3)
-      .bonusGate(166, 3)
-      .hammer(34, { width: 4.6, length: 3.0, period: 3.3, phase: 0, color: '#38BDF8' })
-      .hammer(52, { width: 4.6, length: 3.0, period: 3.3, phase: 1.65, color: '#60A5FA' })
-      .hammer(120, { xOffset: -1.6, width: 4.2, length: 2.8, period: 3.0, phase: 0.4, color: '#38BDF8' })
-      .hammer(136, { xOffset: 1.6, width: 4.2, length: 2.8, period: 3.0, phase: 1.9, color: '#818CF8' })
-      .boost(152.5, 0, 22.5, 9.9, 4.4)
-      .spikeStrip(184, { xOffset: 0, width: 5.4, length: 1.8, popup: true, period: 3.0, phase: 0.5 })
-      .boost(222, 0, 24.0)
-      .coinLine(18, 60, 12, 0)
-      .gem(34, 0) // Right under Hammer 1!
-      .gem(52, 0) // Right under Hammer 2!
-      .giantStar(43, 0)
-      .coinDoubleRow(70, 98, 8, 2.8)
-      .coinLine(110, 148, 12, 0, 2.2)
-      .gem(120, -1.6)
-      .gem(136, 1.6)
-      .giantStar(159, 0, 3.1)
-      .coinDoubleRow(170, 214, 9, 2.5)
-      .giantStar(184, 0);
-    return fz;
+    const a1 = b.seg({ len: 68, w: 8.4, guard: true });
+    b.hammer(a1.z0 + 22, { width: 4.6, length: 3.0, period: 3.3, phase: 0, color: '#38BDF8' })
+      .hammer(a1.z0 + 46, { width: 4.6, length: 3.0, period: 3.3, phase: 1.65, color: '#60A5FA' })
+      .coinLine(a1.z0 + 6, a1.z1 - 6, 15, 0)
+      .gem(a1.z0 + 22, 0)
+      .gem(a1.z0 + 46, 0)
+      .giantStar(a1.z0 + 34, 0);
+
+    const i1 = b.ice(56, { w: 7.8, guard: 'none' });
+    b.coinDoubleRow(i1.z0 + 6, i1.z1 - 6, 10, 2.8);
+
+    const a2 = b.seg({ len: 70, w: 8.2, guard: 'none' });
+    b.bonusGate(a2.z0 + 4, 3)
+      .hammer(a2.z0 + 22, { xOffset: -1.6, width: 4.2, length: 2.8, period: 3.0, phase: 0.4, color: '#38BDF8' })
+      .hammer(a2.z0 + 42, { xOffset: 1.6, width: 4.2, length: 2.8, period: 3.0, phase: 1.9, color: '#818CF8' })
+      .coinLine(a2.z0 + 8, a2.z1 - 10, 14, 0, 2.2)
+      .gem(a2.z0 + 22, -1.6)
+      .gem(a2.z0 + 42, 1.6);
+    const g1 = b.boostJump({ gapLen: 6.4, boostSpeed: 22.5, launchVy: 9.9 });
+    b.giantStar(g1.mid, 0, 3.1);
+
+    const i2 = b.ice(62, { dx: 5.5, w: 8.0, guard: 'none' });
+    b.bonusGate(i2.z0 + 6, 3)
+      .spikeStrip(i2.mid, { xOffset: 0, width: 5.4, length: 1.8, popup: true, period: 3.0, phase: 0.5 })
+      .coinDoubleRow(i2.z0 + 10, i2.z1 - 6, 10, 2.6);
+
+    const a3 = b.seg({ len: 70, w: 8.2, guard: 'none' });
+    b.hammer(a3.z0 + 18, { width: 4.6, length: 2.8, period: 2.9, phase: 0.2, color: '#60A5FA' })
+      .spikeStrip(a3.z0 + 36, { xOffset: 0, width: 5.8, length: 1.8, popup: true, period: 2.9, phase: 1.5 })
+      .hammer(a3.z0 + 54, { width: 4.6, length: 2.8, period: 2.9, phase: 1.6, color: '#38BDF8' })
+      .coinLine(a3.z0 + 6, a3.z1 - 6, 15, 0)
+      .giantStar(a3.z0 + 36, 0);
+
+    const s4 = b.seg({ len: 54, w: 8.8, guard: true });
+    b.blockWall(s4.mid - 6, 5, 3).coinDoubleRow(s4.z0 + 6, s4.z1 - 10, 8, 2.6);
+
+    return b.finishDeck(34, 12.0, 24.4);
   }
 );
 
@@ -1539,36 +1627,44 @@ const STAGE_19 = makeLevel(
   3,
   { cruiseSpeed: 11.5, maxSpeed: 21.8, magnetRadius: 1.2, oneTryEnabled: true, pinCount: 24 },
   (b) => {
-    b.start(14, 8.6, true)
-      .ice(28, { w: 8.0, guard: true })
-      .beam(30, { w: 2.75, icy: true })
-      .seg({ len: 24, w: 8.4, guard: true });
-    const tier = b.splitTiers({ len: 56, lowerWidth: 8.2, upperWidth: 3.1, upperHeight: 3.5, lowerGuard: false });
-    b.ice(38, { w: 7.8, tiltSlope: -0.17, guard: 'none' })
-      .beam(28, { w: 2.65, icy: true })
-      .seg({ len: 28, w: 8.8, guard: true });
-    const fz = b.finishDeck(32, 12.0);
+    b.start(14, 8.6, true);
 
-    // Beam 1: 42..72; Tier: 96..152; Ice: 152..190; Beam 2: 190..218
-    b.bonusGate(76, 3)
-      .bonusGate(154, 3)
-      .pusher(56, 'left', { edgeOffset: 1.5, extendDist: 2.8, speed: 1.6, color: '#7DD3FC' })
-      .hammer(84, { width: 4.4, length: 2.8, period: 3.1, phase: 0.2, color: '#38BDF8' })
-      .bounce(tier.zStart + 1.5, 0, 14.0, 1.75, tier.lowerY)
-      .blockWall(tier.zStart + 26, 4, 2, 0, tier.lowerY)
-      .spikeStrip(tier.zStart + 42, { xOffset: 0, width: 5.6, length: 1.8, popup: true, period: 2.8, phase: 1.0, yHint: tier.lowerY })
-      .sweeper(170, { radius: 3.8, speed: 1.65, color: '#FFFFFF' })
-      .boost(236, 0, 24.0)
-      .blockWall(226, 5, 3)
-      .coinLine(16, 38, 7, 0)
-      .coinLine(44, 70, 8, 0, 0, 0.9, 'gem')
-      .giantStar(57, 0)
-      .coinLine(tier.zStart + 10, tier.zEnd - 10, 8, 0, 0, 0.9, 'gem', tier.upperY)
-      .giantStar(tier.zStart + 28, 0, 1.4, tier.upperY)
-      .coinDoubleRow(156, 186, 8, 2.4)
-      .coinLine(192, 216, 8, 0, 0, 0.9, 'gem')
-      .giantStar(204, 0);
-    return fz;
+    const i1 = b.ice(38, { w: 8.0, guard: true });
+    b.coinLine(i1.z0 + 4, i1.z1 - 4, 8, 0);
+
+    const b1 = b.beam(42, { w: 2.75, icy: true });
+    b.pusher(b1.mid, 'left', { edgeOffset: 1.5, extendDist: 2.8, speed: 1.6, color: '#7DD3FC' })
+      .coinLine(b1.z0 + 4, b1.z1 - 4, 11, 0, 0, 0.9, 'gem')
+      .giantStar(b1.mid, 0);
+
+    const s1 = b.seg({ len: 38, w: 8.4, guard: true });
+    b.bonusGate(s1.z0 + 6, 3).hammer(s1.mid + 2, { width: 4.4, length: 2.8, period: 3.1, phase: 0.2, color: '#38BDF8' });
+
+    const tier = b.splitTiers({ len: 68, lowerWidth: 8.2, upperWidth: 3.1, upperHeight: 3.5, lowerGuard: false });
+    b.bounce(tier.z0 + 1.5, 0, 14.0, 1.75, tier.lowerY)
+      .blockWall(tier.mid - 6, 4, 2, 0, tier.lowerY)
+      .spikeStrip(tier.mid + 12, { xOffset: 0, width: 5.6, length: 1.8, popup: true, period: 2.8, phase: 1.0, yHint: tier.lowerY })
+      .coinLine(tier.z0 + 10, tier.z1 - 10, 10, 0, 0, 0.9, 'gem', tier.upperY)
+      .giantStar(tier.mid, 0, 1.4, tier.upperY);
+
+    const i2 = b.ice(58, { w: 7.8, tiltSlope: -0.17, guard: 'none' });
+    b.bonusGate(i2.z0 + 4, 3).sweeper(i2.mid, { radius: 3.8, speed: 1.65, color: '#FFFFFF' }).coinDoubleRow(i2.z0 + 10, i2.z1 - 6, 10, 2.4);
+
+    const b2 = b.beam(42, { w: 2.65, icy: true });
+    b.coinLine(b2.z0 + 4, b2.z1 - 4, 11, 0, 0, 0.9, 'gem').giantStar(b2.mid, 0);
+
+    const a3 = b.seg({ len: 60, w: 8.2, guard: 'none' });
+    b.hammer(a3.mid - 10, { width: 4.5, length: 2.8, period: 2.9, phase: 0.8, color: '#38BDF8' })
+      .pusher(a3.mid + 10, 'right', { extendDist: 3.6, speed: 1.8, color: '#7DD3FC' })
+      .coinDoubleRow(a3.z0 + 6, a3.z1 - 6, 10, 2.5);
+
+    const b3 = b.beam(36, { w: 2.7, icy: true });
+    b.coinLine(b3.z0 + 4, b3.z1 - 4, 9, 0);
+
+    const s4 = b.seg({ len: 48, w: 8.8, guard: true });
+    b.blockWall(s4.mid - 4, 5, 3).coinDoubleRow(s4.z0 + 6, s4.z1 - 10, 7, 2.5);
+
+    return b.finishDeck(34, 12.0, 24.5);
   }
 );
 
@@ -1579,43 +1675,49 @@ const STAGE_20 = makeLevel(
   4,
   { cruiseSpeed: 11.7, maxSpeed: 22.0, magnetRadius: 1.18, oneTryEnabled: true, pinCount: 25 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 46, dy: -4.2, w: 9.2, kind: 'halfpipe', pipeDepth: 1.85, guard: true })
-      .ice(42, { w: 8.2, guard: 'none' })
-      .splitBridges({ len: 52, spread: 4.4, leftWidth: 4.2, leftKind: 'ice', rightWidth: 2.8, rightKind: 'beam', rightIcy: true })
-      .seg({ len: 46, w: 8.2, guard: 'none' })
-      .gap(6.4, -0.8)
-      .ice(34, { w: 8.6, guard: true });
-    const fz = b.finishDeck(32, 12.0);
+    b.start(14, 8.6, true);
 
-    // Halfpipe: 14..60; Ice: 60..102; Split: 102..154; Arena: 154..200; Gap: 200..206.4
-    b.bonusGate(104, 3)
-      .bonusGate(156, 3)
-      .boost(22, 0, 21.5)
-      .sweeper(80, { radius: 3.9, speed: -1.65, color: '#38BDF8' })
-      .hammer(170, { width: 4.6, length: 2.8, period: 2.9, phase: 0, color: '#60A5FA' })
-      .hammer(184, { width: 4.6, length: 2.8, period: 2.9, phase: 1.45, color: '#38BDF8' })
-      .spikeStrip(192, { xOffset: 0, width: 5.0, length: 1.8, popup: true, period: 2.8, phase: 0.7 })
-      .boost(196.5, 0, 22.8, 10.0, 4.4)
-      .boost(230, 0, 24.5)
-      .coinLine(20, 54, 10, -3.5, 0, 0.85)
-      .coinLine(20, 54, 10, 3.5, 0, 0.85)
-      .giantStar(38, 0)
-      .coinDoubleRow(64, 96, 8, 2.8)
-      .coinLine(110, 146, 8, -4.4)
-      .coinLine(110, 146, 7, 4.4, 0, 0.9, 'gem')
-      .giantStar(128, 4.4)
-      .coinLine(160, 194, 10, 0)
-      .gem(170, 0)
-      .gem(184, 0)
-      .giantStar(203.2, 0, 3.1)
-      .coinDoubleRow(210, 232, 6, 2.6);
-    return fz;
+    const hp1 = b.seg({ len: 64, dy: -4.8, w: 9.2, kind: 'halfpipe', pipeDepth: 1.85, guard: true });
+    b.boost(hp1.z0 + 8, 0, 21.8).coinLine(hp1.z0 + 10, hp1.z1 - 8, 13, -3.5).coinLine(hp1.z0 + 10, hp1.z1 - 8, 13, 3.5).giantStar(hp1.mid, 0);
+
+    const i1 = b.ice(60, { w: 8.2, guard: 'none' });
+    b.sweeper(i1.mid, { radius: 3.9, speed: -1.65, color: '#38BDF8' }).coinDoubleRow(i1.z0 + 6, i1.z1 - 6, 11, 2.8);
+
+    const sp1 = b.splitBridges({ len: 68, spread: 4.4, leftWidth: 4.2, leftKind: 'ice', rightWidth: 2.8, rightKind: 'beam', rightIcy: true });
+    b.bonusGate(sp1.z0 + 2, 3)
+      .coinLine(sp1.z0 + 10, sp1.z1 - 10, 12, -4.4)
+      .coinLine(sp1.z0 + 10, sp1.z1 - 10, 10, 4.4, 0, 0.9, 'gem')
+      .giantStar(sp1.mid, 4.4);
+
+    const a1 = b.seg({ len: 68, w: 8.2, guard: 'none' });
+    b.bonusGate(a1.z0 + 4, 3)
+      .hammer(a1.z0 + 20, { width: 4.6, length: 2.8, period: 2.9, phase: 0, color: '#60A5FA' })
+      .hammer(a1.z0 + 38, { width: 4.6, length: 2.8, period: 2.9, phase: 1.45, color: '#38BDF8' })
+      .spikeStrip(a1.z0 + 54, { xOffset: 0, width: 5.0, length: 1.8, popup: true, period: 2.8, phase: 0.7 })
+      .coinLine(a1.z0 + 8, a1.z1 - 10, 14, 0)
+      .gem(a1.z0 + 20, 0)
+      .gem(a1.z0 + 38, 0);
+    const g1 = b.boostJump({ gapLen: 6.4, boostSpeed: 22.8, launchVy: 10.0 });
+    b.giantStar(g1.mid, 0, 3.1);
+
+    const i2 = b.ice(64, { dx: -6.0, w: 8.0, tiltSlope: 0.16, guard: 'none' });
+    b.coinLine(i2.z0 + 6, i2.z1 - 6, 14, 2.0).gem(i2.mid, -2.8);
+
+    const hp2 = b.seg({ len: 62, dy: -4.2, w: 9.2, kind: 'halfpipe', pipeDepth: 1.8, guard: true });
+    b.bonusGate(hp2.z0 + 6, 3)
+      .boost(hp2.z0 + 10, 0, 22.0)
+      .coinLine(hp2.z0 + 12, hp2.z1 - 8, 12, -3.5)
+      .coinLine(hp2.z0 + 12, hp2.z1 - 8, 12, 3.5);
+
+    const i3 = b.ice(56, { w: 8.6, guard: true });
+    b.blockWall(i3.mid - 4, 6, 3).coinDoubleRow(i3.z0 + 6, i3.z1 - 10, 9, 2.6);
+
+    return b.finishDeck(36, 12.2, 24.8);
   }
 );
 
 // ===========================================================================
-// WORLD 6: LAVA TOYBOX (Stages 21–24) — Crumbling Tiles & Full Hazard Mastery!
+// WORLD 6: LAVA TOYBOX (Stages 21–24) — 580–680m epic finales (~52–65s)
 // ===========================================================================
 
 const STAGE_21 = makeLevel(
@@ -1625,35 +1727,42 @@ const STAGE_21 = makeLevel(
   1,
   { cruiseSpeed: 11.6, maxSpeed: 22.0, magnetRadius: 1.16, oneTryEnabled: true, pinCount: 25 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 28, w: 8.2, guard: true })
-      .crumble(36, { w: 6.0 })
-      .seg({ len: 34, w: 8.4, guard: true })
-      .seg({ len: 32, dx: 5.5, w: 7.4, tiltSlope: 0.17, curve: 'smooth', guard: 'none' })
-      .crumble(40, { w: 5.6 })
-      .seg({ len: 32, w: 8.8, guard: true });
-    const fz = b.finishDeck(34, 12.2);
+    b.start(14, 8.6, true);
 
-    // Crumble 1: 42..78; Crumble 2: 144..184
-    b.bonusGate(80, 3)
-      .bonusGate(142, 3)
-      .boost(39.0, 0, 20.5) // Solid launch approach right before Crumble 1!
-      .hammer(96, { width: 4.6, length: 2.8, period: 3.0, phase: 0, color: '#FF595E' })
-      .spikeStrip(126, { xOffset: -2.0, width: 3.4, length: 1.8, popup: false })
-      .boost(141.0, 0, 21.0) // Solid launch approach right before Crumble 2!
-      .blockWall(198, 5, 3)
-      .boost(206, 0, 24.5)
-      .coinLine(16, 38, 7, 0)
-      .coinDoubleRow(46, 74, 8, 1.8)
-      .gem(60, 0)
-      .giantStar(60, 0, 1.5)
-      .coinDoubleRow(84, 108, 6, 2.6)
-      .coinLine(114, 138, 8, 2.0)
-      .giantStar(126, 2.4)
-      .coinLine(148, 180, 9, 0, 1.5, 0.9, 'gem')
-      .giantStar(164, 0)
-      .coinDoubleRow(188, 208, 6, 2.6);
-    return fz;
+    const s1 = b.seg({ len: 38, w: 8.2, guard: true });
+    b.coinLine(s1.z0 + 4, s1.z1 - 6, 8, 0).boost(s1.z1 - 3.0, 0, 20.5);
+
+    const c1 = b.crumble(48, { w: 6.0 });
+    b.coinDoubleRow(c1.z0 + 6, c1.z1 - 6, 10, 1.8).giantStar(c1.mid, 0, 1.5);
+
+    const s2 = b.seg({ len: 54, w: 8.4, guard: true });
+    b.bonusGate(s2.z0 + 6, 3)
+      .hammer(s2.mid, { width: 4.6, length: 2.8, period: 3.0, phase: 0, color: '#FF595E' })
+      .coinDoubleRow(s2.z0 + 10, s2.z1 - 6, 9, 2.6);
+
+    const t1 = b.seg({ len: 54, dx: 6.0, w: 7.4, tiltSlope: 0.17, curve: 'smooth', guard: 'none' });
+    b.spikeStrip(t1.mid, { xOffset: -2.0, width: 3.4, length: 1.8, popup: false })
+      .coinLine(t1.z0 + 6, t1.z1 - 8, 12, 2.2)
+      .giantStar(t1.mid, 2.4)
+      .boost(t1.z1 - 3.0, 0, 21.0);
+
+    const c2 = b.crumble(52, { w: 5.6 });
+    b.coinLine(c2.z0 + 6, c2.z1 - 6, 12, 0, 1.5, 0.9, 'gem');
+
+    const s3 = b.seg({ len: 58, w: 8.4, guard: 'none' });
+    b.bonusGate(s3.z0 + 6, 3)
+      .sweeper(s3.mid - 6, { radius: 3.8, speed: 1.6, color: '#FFD93D' })
+      .pusher(s3.mid + 12, 'left', { extendDist: 3.6, speed: 1.8, color: '#FF922B' })
+      .coinDoubleRow(s3.z0 + 10, s3.z1 - 10, 9, 2.5)
+      .boost(s3.z1 - 3.0, 0, 21.2);
+
+    const c3 = b.crumble(48, { w: 5.5 });
+    b.coinDoubleRow(c3.z0 + 6, c3.z1 - 6, 9, 1.7).giantStar(c3.mid, 0, 1.5);
+
+    const s4 = b.seg({ len: 54, w: 8.8, guard: true });
+    b.blockWall(s4.mid - 4, 6, 3).coinDoubleRow(s4.z0 + 6, s4.z1 - 10, 8, 2.6);
+
+    return b.finishDeck(36, 12.2, 24.8);
   }
 );
 
@@ -1664,37 +1773,50 @@ const STAGE_22 = makeLevel(
   2,
   { cruiseSpeed: 11.7, maxSpeed: 22.2, magnetRadius: 1.15, oneTryEnabled: true, pinCount: 26 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 56, w: 8.2, guard: 'none' })
-      .crumble(32, { w: 5.8 })
-      .seg({ len: 54, w: 8.0, guard: 'none' })
-      .movingBridge({ len: 28, w: 5.8, amp: 2.7, speed: 1.25 })
-      .seg({ len: 42, w: 8.6, guard: 'none' });
-    const fz = b.finishDeck(34, 12.2);
+    b.start(14, 8.6, true);
 
-    // Arena 1: 14..70; Crumble: 70..102; Arena 2: 102..156; Moving: 156..184; Arena 3: 184..226
-    b.bonusGate(104, 3)
-      .bonusGate(186, 3)
-      .hammer(28, { width: 4.6, length: 2.8, period: 2.8, phase: 0, color: '#FF595E' })
-      .spikeStrip(42, { xOffset: 0, width: 6.2, length: 1.8, popup: true, period: 2.8, phase: 1.2 })
-      .hammer(56, { width: 4.6, length: 2.8, period: 2.8, phase: 1.4, color: '#FF922B' })
-      .pusher(116, 'left', { extendDist: 3.8, speed: 1.9, phase: 0, color: '#FFD93D' })
-      .hammer(130, { width: 4.8, length: 2.8, period: 2.7, phase: 0.6, color: '#FF595E' })
-      .pusher(144, 'right', { extendDist: 3.8, speed: 1.9, phase: 1.8, color: '#FF7EB6' })
-      .sweeper(202, { radius: 4.0, speed: 1.75, color: '#FFD93D' })
-      .boost(218, 0, 24.5)
-      .coinLine(18, 64, 14, 0)
-      .gem(28, 0)
-      .gem(42, 0)
-      .gem(56, 0)
-      .giantStar(42, 2.8)
-      .coinDoubleRow(74, 98, 7, 1.8)
-      .coinLine(108, 150, 12, 0, 2.2)
-      .gem(130, 0)
-      .giantStar(170, 0)
-      .coinDoubleRow(190, 218, 8, 2.8)
-      .giantStar(202, 0, 1.55);
-    return fz;
+    const a1 = b.seg({ len: 74, w: 8.2, guard: 'none' });
+    b.hammer(a1.z0 + 18, { width: 4.6, length: 2.8, period: 2.8, phase: 0, color: '#FF595E' })
+      .spikeStrip(a1.z0 + 36, { xOffset: 0, width: 6.2, length: 1.8, popup: true, period: 2.8, phase: 1.2 })
+      .hammer(a1.z0 + 54, { width: 4.6, length: 2.8, period: 2.8, phase: 1.4, color: '#FF922B' })
+      .coinLine(a1.z0 + 6, a1.z1 - 8, 16, 0)
+      .gem(a1.z0 + 18, 0)
+      .gem(a1.z0 + 36, 0)
+      .gem(a1.z0 + 54, 0)
+      .giantStar(a1.z0 + 36, 2.8)
+      .boost(a1.z1 - 3.0, 0, 21.0);
+
+    const c1 = b.crumble(44, { w: 5.8 });
+    b.coinDoubleRow(c1.z0 + 6, c1.z1 - 6, 9, 1.8);
+
+    const a2 = b.seg({ len: 74, w: 8.0, guard: 'none' });
+    b.bonusGate(a2.z0 + 4, 3)
+      .pusher(a2.z0 + 20, 'left', { extendDist: 3.8, speed: 1.9, phase: 0, color: '#FFD93D' })
+      .hammer(a2.z0 + 38, { width: 4.8, length: 2.8, period: 2.7, phase: 0.6, color: '#FF595E' })
+      .pusher(a2.z0 + 56, 'right', { extendDist: 3.8, speed: 1.9, phase: 1.8, color: '#FF7EB6' })
+      .coinLine(a2.z0 + 8, a2.z1 - 6, 15, 0, 2.2)
+      .gem(a2.z0 + 38, 0);
+
+    const m1 = b.movingBridge({ len: 42, w: 5.8, amp: 2.7, speed: 1.25 });
+    b.coinLine(m1.z0 + 6, m1.z1 - 6, 9, 0, 0, 0.9, 'gem').giantStar(m1.mid, 0);
+
+    const a3 = b.seg({ len: 74, w: 8.2, guard: 'none' });
+    b.bonusGate(a3.z0 + 4, 3)
+      .sweeper(a3.z0 + 22, { radius: 4.0, speed: 1.75, color: '#FFD93D' })
+      .hammer(a3.z0 + 42, { width: 4.8, length: 2.8, period: 2.7, phase: 0.2, color: '#FF922B' })
+      .hammer(a3.z0 + 58, { width: 4.8, length: 2.8, period: 2.7, phase: 1.55, color: '#FF595E' })
+      .coinDoubleRow(a3.z0 + 10, a3.z1 - 6, 12, 2.6);
+
+    const c2 = b.crumble(44, { w: 5.6 });
+    b.coinLine(c2.z0 + 6, c2.z1 - 6, 10, 0, 0, 0.9, 'gem');
+
+    const a4 = b.seg({ len: 64, w: 8.6, guard: 'none' });
+    b.sweeper(a4.mid - 6, { radius: 4.0, speed: -1.75, color: '#FF7EB6' })
+      .giantStar(a4.mid - 6, 0, 1.55)
+      .blockWall(a4.mid + 12, 6, 3)
+      .coinDoubleRow(a4.z0 + 6, a4.z1 - 10, 9, 2.8);
+
+    return b.finishDeck(36, 12.2, 25.0);
   }
 );
 
@@ -1703,42 +1825,50 @@ const STAGE_23 = makeLevel(
   'Magma Gauntlet',
   'lava',
   3,
-  { cruiseSpeed: 11.8, maxSpeed: 22.4, magnetRadius: 1.14, oneTryEnabled: true, pinCount: 27 },
+  { cruiseSpeed: 11.8, maxSpeed: 22.5, magnetRadius: 1.14, oneTryEnabled: true, pinCount: 27 },
   (b) => {
-    b.start(14, 8.6, true)
-      .seg({ len: 36, w: 7.8, tiltSlope: 0.2, guard: 'none' })
-      .crumble(34, { w: 5.6 });
-    const tier = b.splitTiers({ len: 54, lowerWidth: 8.2, upperWidth: 3.0, upperHeight: 3.5, lowerGuard: false });
-    b.seg({ len: 42, w: 8.6, guard: 'none' })
-      .beam(30, { w: 2.6 })
-      .gap(6.4, -0.8)
-      .seg({ len: 32, w: 8.8, guard: true });
-    const fz = b.finishDeck(34, 12.2);
+    b.start(14, 8.6, true);
 
-    // Tilt: 14..50; Crumble: 50..84; Tier: 84..138; Arena: 138..180; Beam: 180..210; Gap: 210..216.4
-    b.bonusGate(86, 3)
-      .bonusGate(140, 3)
-      .spikeStrip(32, { xOffset: 1.8, width: 3.2, length: 1.8, popup: false })
-      .bounce(tier.zStart + 1.5, 0, 14.0, 1.75, tier.lowerY)
-      .sweeper(tier.zStart + 24, { radius: 3.6, speed: 1.7, color: '#FF922B', yHint: tier.lowerY })
-      .spikeStrip(tier.zStart + 40, { xOffset: 0, width: 6.0, length: 1.8, popup: true, period: 2.7, phase: 1.1, yHint: tier.lowerY })
-      .hammer(148, { width: 4.8, length: 2.8, period: 2.7, phase: 0, color: '#FF595E' })
-      .sweeper(162, { radius: 4.0, speed: -1.8, color: '#FFD93D' })
-      .pusher(172, 'left', { extendDist: 3.8, speed: 1.9, color: '#FF922B' })
-      .boost(206.5, 0, 23.0, 10.0, 2.5) // Narrow beam boost jump!
-      .boost(238, 0, 25.0)
-      .blockWall(228, 5, 3)
-      .coinLine(18, 46, 9, -2.2)
-      .gem(32, -2.6)
-      .coinLine(54, 80, 8, 0, 0, 0.9, 'gem')
-      .coinLine(tier.zStart + 10, tier.zEnd - 10, 8, 0, 0, 0.9, 'gem', tier.upperY)
-      .giantStar(tier.zStart + 27, 0, 1.4, tier.upperY)
-      .coinDoubleRow(144, 174, 8, 2.8)
-      .coinLine(182, 204, 8, 0, 0, 0.9, 'gem')
-      .giantStar(193, 0)
-      .giantStar(213.2, 0, 3.1)
-      .coinDoubleRow(220, 240, 6, 2.5);
-    return fz;
+    const t1 = b.seg({ len: 56, w: 7.8, tiltSlope: 0.2, guard: 'none' });
+    b.spikeStrip(t1.mid, { xOffset: 1.8, width: 3.2, length: 1.8, popup: false })
+      .coinLine(t1.z0 + 6, t1.z1 - 8, 12, -2.2)
+      .gem(t1.mid, -2.6)
+      .boost(t1.z1 - 3.0, 0, 21.0);
+
+    const c1 = b.crumble(46, { w: 5.6 });
+    b.coinLine(c1.z0 + 6, c1.z1 - 6, 11, 0, 0, 0.9, 'gem');
+
+    const tier = b.splitTiers({ len: 68, lowerWidth: 8.2, upperWidth: 3.0, upperHeight: 3.5, lowerGuard: false });
+    b.bounce(tier.z0 + 1.5, 0, 14.0, 1.75, tier.lowerY)
+      .sweeper(tier.mid - 8, { radius: 3.6, speed: 1.7, color: '#FF922B', yHint: tier.lowerY })
+      .spikeStrip(tier.mid + 12, { xOffset: 0, width: 6.0, length: 1.8, popup: true, period: 2.7, phase: 1.1, yHint: tier.lowerY })
+      .coinLine(tier.z0 + 10, tier.z1 - 10, 10, 0, 0, 0.9, 'gem', tier.upperY)
+      .giantStar(tier.mid, 0, 1.4, tier.upperY);
+
+    const a1 = b.seg({ len: 66, w: 8.6, guard: 'none' });
+    b.bonusGate(a1.z0 + 4, 3)
+      .hammer(a1.z0 + 20, { width: 4.8, length: 2.8, period: 2.7, phase: 0, color: '#FF595E' })
+      .sweeper(a1.z0 + 40, { radius: 4.0, speed: -1.8, color: '#FFD93D' })
+      .pusher(a1.z0 + 56, 'left', { extendDist: 3.8, speed: 1.9, color: '#FF922B' })
+      .coinDoubleRow(a1.z0 + 8, a1.z1 - 6, 11, 2.8);
+
+    const b1 = b.beam(42, { w: 2.65 });
+    b.coinLine(b1.z0 + 4, b1.z1 - 8, 10, 0, 0, 0.9, 'gem').giantStar(b1.mid, 0);
+    const g1 = b.boostJump({ gapLen: 6.4, boostSpeed: 23.0, launchVy: 10.0, width: 2.5 });
+    b.giantStar(g1.mid, 0, 3.1);
+
+    const hp = b.seg({ len: 62, dy: -3.6, w: 9.2, kind: 'halfpipe', pipeDepth: 1.85, guard: true });
+    b.bonusGate(hp.z0 + 6, 3).coinLine(hp.z0 + 10, hp.z1 - 8, 13, -3.5).coinLine(hp.z0 + 10, hp.z1 - 8, 13, 3.5);
+
+    const a2 = b.seg({ len: 64, w: 8.2, guard: 'none' });
+    b.hammer(a2.z0 + 20, { width: 4.8, length: 2.8, period: 2.7, phase: 0.9, color: '#FF595E' })
+      .spikeStrip(a2.z0 + 40, { xOffset: 0, width: 6.2, length: 1.8, popup: true, period: 2.7, phase: 1.6 })
+      .coinDoubleRow(a2.z0 + 6, a2.z1 - 6, 10, 2.6);
+
+    const s4 = b.seg({ len: 52, w: 8.8, guard: true });
+    b.blockWall(s4.mid - 4, 6, 3).coinDoubleRow(s4.z0 + 6, s4.z1 - 10, 8, 2.6);
+
+    return b.finishDeck(36, 12.4, 25.2);
   }
 );
 
@@ -1747,48 +1877,65 @@ const STAGE_24 = makeLevel(
   'Turbo Finale',
   'lava',
   4,
-  { cruiseSpeed: 12.0, maxSpeed: 23.0, magnetRadius: 1.12, oneTryEnabled: true, pinCount: 28 },
+  { cruiseSpeed: 12.0, maxSpeed: 23.2, magnetRadius: 1.12, oneTryEnabled: true, pinCount: 28 },
   (b) => {
-    b.start(14, 8.8, true)
-      .seg({ len: 34, dy: 2.0, w: 8.2, guard: true })
-      .gap(6.4, -0.8)
-      .crumble(34, { w: 5.8 })
-      .seg({ len: 42, dy: -3.6, w: 9.2, kind: 'halfpipe', pipeDepth: 1.85, guard: true })
-      .splitBridges({ len: 52, spread: 4.4, leftWidth: 4.2, leftKind: 'ice', rightWidth: 2.75, rightKind: 'beam' })
-      .seg({ len: 44, w: 8.2, guard: 'none' })
-      .movingBridge({ len: 28, w: 5.8, amp: 2.8, speed: 1.25 })
-      .seg({ len: 36, w: 8.0, tiltSlope: -0.18, guard: 'none' })
-      .seg({ len: 34, w: 9.0, guard: true });
-    const fz = b.finishDeck(36, 12.6);
+    b.start(14, 8.8, true);
 
-    // Gap: 48..54.4; Crumble: 54.4..88.4; Halfpipe: 88.4..130.4; Split: 130.4..182.4; Arena: 182.4..226.4; Moving: 226.4..254.4; Tilt: 254.4..290.4; Final: 290.4..324.4
-    b.bonusGate(90, 3)
-      .bonusGate(184, 3)
-      .bonusGate(256, 3)
-      .boost(44.5, 0, 22.5, 10.0, 4.4)
-      .boost(94, 0, 22.0)
-      .hammer(196, { width: 4.8, length: 2.8, period: 2.7, phase: 0, color: '#FF595E' })
-      .spikeStrip(208, { xOffset: 0, width: 6.2, length: 1.8, popup: true, period: 2.7, phase: 1.1 })
-      .sweeper(220, { radius: 3.9, speed: 1.8, color: '#FFD93D' })
-      .pusher(270, 'right', { extendDist: 3.8, speed: 1.9, color: '#FF7EB6' })
-      .blockWall(304, 6, 3)
-      .boost(314, 0, 25.5) // Mega finale turbo into 28 pins + Golden King Pin!
-      .coinLine(16, 42, 8, 0)
-      .giantStar(51.2, 0, 3.1)
-      .coinDoubleRow(58, 84, 7, 1.8)
-      .coinLine(94, 124, 10, -3.5, 0, 0.85)
-      .coinLine(94, 124, 10, 3.5, 0, 0.85)
-      .coinLine(138, 174, 8, -4.4)
-      .coinLine(138, 174, 8, 4.4, 0, 0.9, 'gem')
-      .giantStar(156, 4.4)
-      .coinLine(188, 222, 10, 0)
-      .gem(196, 0)
-      .gem(208, 0)
-      .coinLine(230, 250, 6, 0, 0, 0.9, 'gem')
-      .giantStar(240, 0)
-      .coinLine(260, 286, 9, -2.0)
-      .coinDoubleRow(296, 316, 6, 2.8);
-    return fz;
+    // Act 1: Sky jump onto Crumbling Lava Bridge
+    const s1 = b.seg({ len: 44, dy: 2.2, w: 8.4, guard: true });
+    b.coinLine(s1.z0 + 4, s1.z1 - 8, 9, 0);
+    const g1 = b.boostJump({ gapLen: 6.6, boostSpeed: 22.8, launchVy: 10.0 });
+    b.giantStar(g1.mid, 0, 3.1);
+
+    const c1 = b.crumble(48, { w: 5.8 });
+    b.coinDoubleRow(c1.z0 + 6, c1.z1 - 6, 10, 1.8);
+
+    // Act 2: Comet Half-Pipe & Icy/Beam Split Bridges
+    const hp = b.seg({ len: 64, dy: -4.2, w: 9.2, kind: 'halfpipe', pipeDepth: 1.85, guard: true });
+    b.bonusGate(hp.z0 + 6, 3)
+      .boost(hp.z0 + 10, 0, 22.5)
+      .coinLine(hp.z0 + 12, hp.z1 - 8, 13, -3.5)
+      .coinLine(hp.z0 + 12, hp.z1 - 8, 13, 3.5);
+
+    const sp1 = b.splitBridges({ len: 68, spread: 4.4, leftWidth: 4.2, leftKind: 'ice', rightWidth: 2.75, rightKind: 'beam', rightIcy: true, dy: 1.5 });
+    b.coinLine(sp1.z0 + 10, sp1.z1 - 10, 12, -4.4)
+      .coinLine(sp1.z0 + 10, sp1.z1 - 10, 10, 4.4, 0, 0.9, 'gem')
+      .giantStar(sp1.mid, 4.4);
+
+    // Act 3: Full Hazard Gauntlet + Moving Bridge
+    const a1 = b.seg({ len: 74, w: 8.2, guard: 'none' });
+    b.bonusGate(a1.z0 + 4, 3)
+      .hammer(a1.z0 + 20, { width: 4.8, length: 2.8, period: 2.7, phase: 0, color: '#FF595E' })
+      .spikeStrip(a1.z0 + 38, { xOffset: 0, width: 6.2, length: 1.8, popup: true, period: 2.7, phase: 1.1 })
+      .sweeper(a1.z0 + 56, { radius: 3.9, speed: 1.8, color: '#FFD93D' })
+      .coinLine(a1.z0 + 8, a1.z1 - 6, 15, 0)
+      .gem(a1.z0 + 20, 0)
+      .gem(a1.z0 + 38, 0);
+
+    const m1 = b.movingBridge({ len: 42, w: 5.8, amp: 2.8, speed: 1.25 });
+    b.coinLine(m1.z0 + 6, m1.z1 - 6, 9, 0, 0, 0.9, 'gem').giantStar(m1.mid, 0);
+
+    // Act 4: Elevated Split Tier + Tilted Piston Stretch + Crumble Finale!
+    const tier = b.splitTiers({ len: 66, lowerWidth: 8.2, upperWidth: 3.0, upperHeight: 3.5, lowerGuard: false });
+    b.bounce(tier.z0 + 1.5, 0, 14.0, 1.75, tier.lowerY)
+      .sweeper(tier.mid, { radius: 3.6, speed: -1.75, color: '#FF7EB6', yHint: tier.lowerY })
+      .coinLine(tier.z0 + 10, tier.z1 - 10, 10, 0, 0, 0.9, 'gem', tier.upperY);
+
+    const t1 = b.seg({ len: 56, w: 8.0, tiltSlope: -0.18, guard: 'none' });
+    b.bonusGate(t1.z0 + 4, 3)
+      .pusher(t1.mid, 'right', { extendDist: 3.8, speed: 1.9, color: '#FF7EB6' })
+      .coinLine(t1.z0 + 8, t1.z1 - 8, 12, -2.0)
+      .boost(t1.z1 - 3.0, 0, 22.0);
+
+    const c2 = b.crumble(44, { w: 5.6 });
+    b.coinDoubleRow(c2.z0 + 6, c2.z1 - 6, 8, 1.8);
+
+    const sFinal = b.seg({ len: 58, w: 9.0, guard: true });
+    b.hammer(sFinal.z0 + 18, { width: 4.8, length: 2.8, period: 2.7, phase: 0.7, color: '#FF922B' })
+      .blockWall(sFinal.z0 + 36, 6, 3)
+      .coinDoubleRow(sFinal.z0 + 6, sFinal.z1 - 12, 9, 2.8);
+
+    return b.finishDeck(38, 12.8, 26.0);
   }
 );
 

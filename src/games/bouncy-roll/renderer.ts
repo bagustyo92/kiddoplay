@@ -1449,10 +1449,11 @@ export class BouncyRollRenderer {
       }
     }
 
-    // Twinkling stars / snowfall / lava embers atmospheric points!
+    // Twinkling stars / snowfall / lava embers atmospheric points scaled to track length!
     if (this.theme.decorKind === 'stars' || this.theme.decorKind === 'frost' || this.theme.decorKind === 'lava') {
       const pts: number[] = [];
-      for (let i = 0; i < 260; i++) {
+      const pointCount = Math.min(720, Math.max(260, Math.round(maxZ * 1.1)));
+      for (let i = 0; i < pointCount; i++) {
         const s1 = Math.sin(i * 19.1) * 43758.5;
         const s2 = Math.sin(i * 37.7) * 28411.3;
         const s3 = Math.sin(i * 71.3) * 19191.7;
