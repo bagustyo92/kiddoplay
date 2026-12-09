@@ -157,6 +157,32 @@ export interface PixelPalsProgress {
   selectedEffectId: string;
 }
 
+export type MagicTraceTrackWidth = 'toddler' | 'standard';
+
+export interface MagicTraceUnlockReward {
+  kind: 'brush' | 'guide';
+  id: string;
+}
+
+export interface MagicTraceProgress {
+  /** Unique completed sheet IDs (up to 114) */
+  completedSheetIds: string[];
+  /** Total completions including replays (drives chest cadence & engagement) */
+  totalCompletions: number;
+  /** Counter toward next Surprise Chest (0..3; triggers at 4 and resets to 0) */
+  chestProgress: number;
+  /** Unlocked Magic Brush IDs ('rainbow' unlocked by default) */
+  unlockedBrushIds: string[];
+  /** Currently equipped Magic Brush ID */
+  selectedBrushId: string;
+  /** Unlocked Character Guide IDs ('star' unlocked by default) */
+  unlockedGuideIds: string[];
+  /** Currently equipped Character Guide ID */
+  selectedGuideId: string;
+  /** Newly earned sticker sheet IDs not yet viewed in Living Sticker Album */
+  unseenStickerIds: string[];
+}
+
 export interface ProfileData {
   id: ProfileId;
   snake: SnakeProgress;
@@ -167,6 +193,7 @@ export interface ProfileData {
   mathPlay: MathPlayProgress;
   mazeTales: MazeTalesProgress;
   pixelPals: PixelPalsProgress;
+  magicTrace: MagicTraceProgress;
 }
 
 export interface AudioSettings {
@@ -200,6 +227,8 @@ export interface AppStorageState {
   pixelPalsWorldMusic: boolean;
   /** Pixel Pals auto-highlight idle hint after ~8s. Default true. */
   pixelPalsAutoHint: boolean;
+  /** Magic Trace corridor width ('toddler' wide vs 'standard' tighter). Default 'toddler'. */
+  magicTraceTrackWidth: MagicTraceTrackWidth;
   profiles: Record<ProfileId, ProfileData>;
 }
 

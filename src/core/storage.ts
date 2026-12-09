@@ -3,6 +3,9 @@ import type {
   AudioSettings,
   JellyBlocksMode,
   JellyBlocksProgress,
+  MagicTraceProgress,
+  MagicTraceTrackWidth,
+  MagicTraceUnlockReward,
   MathPlayBackdropId,
   MathPlayProgress,
   MathPlaySettings,
@@ -24,9 +27,12 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 9;
+const CURRENT_VERSION = 10;
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
+export const DEFAULT_MAGIC_TRACE_BRUSH_ID = 'rainbow';
+export const DEFAULT_MAGIC_TRACE_GUIDE_ID = 'star';
+export const MAGIC_TRACE_CHEST_CADENCE = 4;
 const VALID_PIXEL_POWERUPS: readonly PixelPalsPowerUpKind[] = ['bucket', 'row', 'bomb', 'rainbow'];
 
 export const ROLL_CAPSULE_COST = 85;
@@ -159,6 +165,19 @@ export function createDefaultPixelPalsProgress(): PixelPalsProgress {
   };
 }
 
+export function createDefaultMagicTraceProgress(): MagicTraceProgress {
+  return {
+    completedSheetIds: [],
+    totalCompletions: 0,
+    chestProgress: 0,
+    unlockedBrushIds: [DEFAULT_MAGIC_TRACE_BRUSH_ID],
+    selectedBrushId: DEFAULT_MAGIC_TRACE_BRUSH_ID,
+    unlockedGuideIds: [DEFAULT_MAGIC_TRACE_GUIDE_ID],
+    selectedGuideId: DEFAULT_MAGIC_TRACE_GUIDE_ID,
+    unseenStickerIds: [],
+  };
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
@@ -170,6 +189,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     mathPlay: createDefaultMathPlayProgress(),
     mazeTales: createDefaultMazeTalesProgress(),
     pixelPals: createDefaultPixelPalsProgress(),
+    magicTrace: createDefaultMagicTraceProgress(),
   };
 }
 
@@ -193,6 +213,7 @@ export function createDefaultState(): AppStorageState {
     pixelPalsHintTint: true,
     pixelPalsWorldMusic: true,
     pixelPalsAutoHint: true,
+    magicTraceTrackWidth: 'toddler',
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -655,6 +676,76 @@ function sanitizePixelPalsProgress(raw: unknown): PixelPalsProgress {
   };
 }
 
+function sanitizeMagicTraceProgress(raw: unknown): MagicTraceProgress {
+  const def = createDefaultMagicTraceProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<MagicTraceProgress>;
+
+  const completedSet = new Set<string>();
+  if (Array.isArray(obj.completedSheetIds)) {
+    for (const id of obj.completedSheetIds) {
+      if (typeof id === 'string' && id.length > 0) completedSet.add(id);
+    }
+  }
+  const completedSheetIds = Array.from(completedSet);
+
+  const totalCompletions =
+    typeof obj.totalCompletions === 'number' &&
+    Number.isFinite(obj.totalCompletions) &&
+    obj.totalCompletions >= 0
+      ? Math.max(completedSheetIds.length, Math.floor(obj.totalCompletions))
+      : completedSheetIds.length;
+
+  const chestProgress =
+    typeof obj.chestProgress === 'number' &&
+    Number.isFinite(obj.chestProgress) &&
+    obj.chestProgress >= 0
+      ? Math.floor(obj.chestProgress) % MAGIC_TRACE_CHEST_CADENCE
+      : 0;
+
+  const brushSet = new Set<string>([DEFAULT_MAGIC_TRACE_BRUSH_ID]);
+  if (Array.isArray(obj.unlockedBrushIds)) {
+    for (const id of obj.unlockedBrushIds) {
+      if (typeof id === 'string' && id.length > 0) brushSet.add(id);
+    }
+  }
+  const unlockedBrushIds = Array.from(brushSet);
+  const selectedBrushId =
+    typeof obj.selectedBrushId === 'string' && brushSet.has(obj.selectedBrushId)
+      ? obj.selectedBrushId
+      : DEFAULT_MAGIC_TRACE_BRUSH_ID;
+
+  const guideSet = new Set<string>([DEFAULT_MAGIC_TRACE_GUIDE_ID]);
+  if (Array.isArray(obj.unlockedGuideIds)) {
+    for (const id of obj.unlockedGuideIds) {
+      if (typeof id === 'string' && id.length > 0) guideSet.add(id);
+    }
+  }
+  const unlockedGuideIds = Array.from(guideSet);
+  const selectedGuideId =
+    typeof obj.selectedGuideId === 'string' && guideSet.has(obj.selectedGuideId)
+      ? obj.selectedGuideId
+      : DEFAULT_MAGIC_TRACE_GUIDE_ID;
+
+  const unseenSet = new Set<string>();
+  if (Array.isArray(obj.unseenStickerIds)) {
+    for (const id of obj.unseenStickerIds) {
+      if (typeof id === 'string' && completedSet.has(id)) unseenSet.add(id);
+    }
+  }
+
+  return {
+    completedSheetIds,
+    totalCompletions,
+    chestProgress,
+    unlockedBrushIds,
+    selectedBrushId,
+    unlockedGuideIds,
+    selectedGuideId,
+    unseenStickerIds: Array.from(unseenSet),
+  };
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -680,6 +771,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       mathPlay: sanitizeMathPlayProgress(obj.profiles?.dino?.mathPlay),
       mazeTales: sanitizeMazeTalesProgress(obj.profiles?.dino?.mazeTales),
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.dino?.pixelPals),
+      magicTrace: sanitizeMagicTraceProgress(obj.profiles?.dino?.magicTrace),
     },
     bunny: {
       id: 'bunny',
@@ -691,6 +783,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       mathPlay: sanitizeMathPlayProgress(obj.profiles?.bunny?.mathPlay),
       mazeTales: sanitizeMazeTalesProgress(obj.profiles?.bunny?.mazeTales),
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.bunny?.pixelPals),
+      magicTrace: sanitizeMagicTraceProgress(obj.profiles?.bunny?.magicTrace),
     },
     fox: {
       id: 'fox',
@@ -702,6 +795,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       mathPlay: sanitizeMathPlayProgress(obj.profiles?.fox?.mathPlay),
       mazeTales: sanitizeMazeTalesProgress(obj.profiles?.fox?.mazeTales),
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.fox?.pixelPals),
+      magicTrace: sanitizeMagicTraceProgress(obj.profiles?.fox?.magicTrace),
     },
   };
 
@@ -732,6 +826,8 @@ function sanitizeState(raw: unknown): AppStorageState {
       typeof obj.pixelPalsWorldMusic === 'boolean' ? obj.pixelPalsWorldMusic : true,
     pixelPalsAutoHint:
       typeof obj.pixelPalsAutoHint === 'boolean' ? obj.pixelPalsAutoHint : true,
+    magicTraceTrackWidth:
+      obj.magicTraceTrackWidth === 'standard' ? 'standard' : 'toddler',
     profiles,
   };
 }
@@ -1796,6 +1892,127 @@ export class AppStore {
     this.updatePixelPals(profileId, {
       ...prev,
       unlockedEffectIds: merged,
+    });
+  }
+
+  // ---- Magic Trace ----
+
+  setMagicTraceTrackWidth(width: MagicTraceTrackWidth): void {
+    const clean: MagicTraceTrackWidth = width === 'standard' ? 'standard' : 'toddler';
+    this.state = { ...this.state, magicTraceTrackWidth: clean };
+    this.persist();
+  }
+
+  private updateMagicTrace(profileId: ProfileId, next: MagicTraceProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          magicTrace: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordMagicTraceCompletion(
+    profileId: ProfileId,
+    sheetId: string,
+    unlockOrder: readonly MagicTraceUnlockReward[] = []
+  ): {
+    isNewSheet: boolean;
+    chestTriggered: boolean;
+    chestProgress: number;
+    unlockedReward: MagicTraceUnlockReward | null;
+  } {
+    const prev = this.state.profiles[profileId].magicTrace;
+    const isNewSheet = !prev.completedSheetIds.includes(sheetId);
+    const nextCompleted = isNewSheet ? [...prev.completedSheetIds, sheetId] : prev.completedSheetIds;
+    const nextUnseen =
+      isNewSheet && !prev.unseenStickerIds.includes(sheetId)
+        ? [...prev.unseenStickerIds, sheetId]
+        : prev.unseenStickerIds;
+
+    const rawChest = prev.chestProgress + 1;
+    const chestTriggered = rawChest >= MAGIC_TRACE_CHEST_CADENCE;
+    const nextChestProgress = chestTriggered ? 0 : rawChest;
+
+    const nextBrushes = [...prev.unlockedBrushIds];
+    const nextGuides = [...prev.unlockedGuideIds];
+    let unlockedReward: MagicTraceUnlockReward | null = null;
+
+    if (chestTriggered) {
+      for (const candidate of unlockOrder) {
+        if (candidate.kind === 'brush' && !nextBrushes.includes(candidate.id)) {
+          nextBrushes.push(candidate.id);
+          unlockedReward = candidate;
+          break;
+        }
+        if (candidate.kind === 'guide' && !nextGuides.includes(candidate.id)) {
+          nextGuides.push(candidate.id);
+          unlockedReward = candidate;
+          break;
+        }
+      }
+    }
+
+    this.updateMagicTrace(profileId, {
+      ...prev,
+      completedSheetIds: nextCompleted,
+      totalCompletions: prev.totalCompletions + 1,
+      chestProgress: nextChestProgress,
+      unlockedBrushIds: nextBrushes,
+      unlockedGuideIds: nextGuides,
+      unseenStickerIds: nextUnseen,
+    });
+
+    return {
+      isNewSheet,
+      chestTriggered,
+      chestProgress: nextChestProgress,
+      unlockedReward,
+    };
+  }
+
+  setMagicTraceBrush(profileId: ProfileId, brushId: string): void {
+    const prev = this.state.profiles[profileId].magicTrace;
+    if (!prev.unlockedBrushIds.includes(brushId)) return;
+    this.updateMagicTrace(profileId, {
+      ...prev,
+      selectedBrushId: brushId,
+    });
+  }
+
+  setMagicTraceGuide(profileId: ProfileId, guideId: string): void {
+    const prev = this.state.profiles[profileId].magicTrace;
+    if (!prev.unlockedGuideIds.includes(guideId)) return;
+    this.updateMagicTrace(profileId, {
+      ...prev,
+      selectedGuideId: guideId,
+    });
+  }
+
+  markMagicTraceStickersSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].magicTrace;
+    if (prev.unseenStickerIds.length === 0) return;
+    this.updateMagicTrace(profileId, {
+      ...prev,
+      unseenStickerIds: [],
+    });
+  }
+
+  unlockAllMagicTraceRewards(
+    profileId: ProfileId,
+    allBrushIds: readonly string[],
+    allGuideIds: readonly string[]
+  ): void {
+    const prev = this.state.profiles[profileId].magicTrace;
+    this.updateMagicTrace(profileId, {
+      ...prev,
+      unlockedBrushIds: Array.from(new Set([...prev.unlockedBrushIds, ...allBrushIds])),
+      unlockedGuideIds: Array.from(new Set([...prev.unlockedGuideIds, ...allGuideIds])),
     });
   }
 

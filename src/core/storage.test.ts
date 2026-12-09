@@ -572,7 +572,7 @@ describe('AppStore', () => {
     });
     const mem = createMemoryStorage({ kiddoplay_state_v1: v8Raw });
     const store = new AppStore(mem);
-    expect(store.getState().version).toBe(9);
+    expect(store.getState().version).toBeGreaterThanOrEqual(9);
     expect(store.getProfile('bunny').mazeTales.selectedHatId).toBe('carrot-crown');
     expect(store.getProfile('bunny').pixelPals.highestUnlockedLevel).toBe(1);
 
@@ -652,5 +652,86 @@ describe('AppStore', () => {
     reloaded.resetProfile('bunny');
     expect(reloaded.getProfile('bunny').pixelPals.highestUnlockedLevel).toBe(1);
     expect(reloaded.getProfile('bunny').pixelPals.unlockedEffectIds).toEqual(['classic']);
+  });
+
+  it('migrates v9 -> v10, tracks Magic Trace completions, chest cadence (incl. replays), rewards, and track width', () => {
+    const v9Raw = JSON.stringify({
+      version: 9,
+      activeProfileId: 'fox',
+      audio: { muted: false, sfxEnabled: true, musicEnabled: false },
+      pixelPalsHintTint: false,
+      profiles: {
+        fox: {
+          id: 'fox',
+          pixelPals: { highestUnlockedLevel: 5, unlockedEffectIds: ['classic', 'glitter'], selectedEffectId: 'glitter' },
+        },
+      },
+    });
+    const mem = createMemoryStorage({ kiddoplay_state_v1: v9Raw });
+    const store = new AppStore(mem);
+    expect(store.getState().version).toBe(10);
+    expect(store.getState().magicTraceTrackWidth).toBe('toddler');
+    expect(store.getProfile('fox').pixelPals.selectedEffectId).toBe('glitter');
+
+    const mtInit = store.getProfile('fox').magicTrace;
+    expect(mtInit.completedSheetIds).toEqual([]);
+    expect(mtInit.chestProgress).toBe(0);
+    expect(mtInit.unlockedBrushIds).toEqual(['rainbow']);
+    expect(mtInit.selectedBrushId).toBe('rainbow');
+    expect(mtInit.unlockedGuideIds).toEqual(['star']);
+    expect(mtInit.selectedGuideId).toBe('star');
+
+    const unlockOrder = [
+      { kind: 'guide' as const, id: 'bee' },
+      { kind: 'brush' as const, id: 'sparkles' },
+    ];
+
+    // Completions 1..3 advance chestProgress without triggering
+    const r1 = store.recordMagicTraceCompletion('fox', 'line-01', unlockOrder);
+    expect(r1).toEqual({ isNewSheet: true, chestTriggered: false, chestProgress: 1, unlockedReward: null });
+    // Replay still advances chest progress!
+    const r2 = store.recordMagicTraceCompletion('fox', 'line-01', unlockOrder);
+    expect(r2).toEqual({ isNewSheet: false, chestTriggered: false, chestProgress: 2, unlockedReward: null });
+    const r3 = store.recordMagicTraceCompletion('fox', 'upper-A', unlockOrder);
+    expect(r3).toEqual({ isNewSheet: true, chestTriggered: false, chestProgress: 3, unlockedReward: null });
+    // 4th completion triggers Surprise Chest & unlocks first reward ('bee' guide)
+    const r4 = store.recordMagicTraceCompletion('fox', 'upper-B', unlockOrder);
+    expect(r4).toEqual({
+      isNewSheet: true,
+      chestTriggered: true,
+      chestProgress: 0,
+      unlockedReward: { kind: 'guide', id: 'bee' },
+    });
+
+    const mtMid = store.getProfile('fox').magicTrace;
+    expect(mtMid.completedSheetIds).toEqual(['line-01', 'upper-A', 'upper-B']);
+    expect(mtMid.totalCompletions).toBe(4);
+    expect(mtMid.unlockedGuideIds).toEqual(['star', 'bee']);
+    expect(mtMid.unseenStickerIds).toEqual(['line-01', 'upper-A', 'upper-B']);
+
+    // Equip unlocked vs locked
+    store.setMagicTraceGuide('fox', 'rocket');
+    expect(store.getProfile('fox').magicTrace.selectedGuideId).toBe('star');
+    store.setMagicTraceGuide('fox', 'bee');
+    expect(store.getProfile('fox').magicTrace.selectedGuideId).toBe('bee');
+
+    // Mark stickers seen
+    store.markMagicTraceStickersSeen('fox');
+    expect(store.getProfile('fox').magicTrace.unseenStickerIds).toEqual([]);
+
+    // Track width & unlock all
+    store.setMagicTraceTrackWidth('standard');
+    store.unlockAllMagicTraceRewards('dino', ['rainbow', 'sparkles', 'neon'], ['star', 'bee', 'rocket']);
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().magicTraceTrackWidth).toBe('standard');
+    expect(reloaded.getProfile('fox').magicTrace.selectedGuideId).toBe('bee');
+    expect(reloaded.getProfile('dino').magicTrace.unlockedBrushIds).toEqual(['rainbow', 'sparkles', 'neon']);
+    expect(reloaded.getProfile('dino').magicTrace.unlockedGuideIds).toEqual(['star', 'bee', 'rocket']);
+
+    // Reset profile clears Magic Trace cleanly
+    reloaded.resetProfile('fox');
+    expect(reloaded.getProfile('fox').magicTrace.completedSheetIds).toEqual([]);
+    expect(reloaded.getProfile('fox').magicTrace.unlockedGuideIds).toEqual(['star']);
   });
 });
