@@ -5,6 +5,8 @@ import { appStore } from './core/storage';
 import type { MiniGameDefinition, MiniGameHandle, ProfileId } from './core/types';
 import { TOTAL_ROLL_LEVELS } from './games/bouncy-roll/levels';
 import { ALL_BALL_SKIN_IDS } from './games/bouncy-roll/skins';
+import { TOTAL_MAGIC_TRACE_SHEETS } from './games/magic-trace/catalog';
+import { ALL_CHARACTER_GUIDE_IDS, ALL_MAGIC_BRUSH_IDS } from './games/magic-trace/cosmetics';
 import { ALL_MATH_STICKER_IDS } from './games/math-play/stickers';
 import { ALL_MAZE_HAT_IDS } from './games/maze-tales/hats';
 import { ALL_PIXEL_EFFECT_IDS } from './games/pixel-pals/effects';
@@ -64,6 +66,9 @@ function openParentSettings(): void {
     allMazeHatIds: ALL_MAZE_HAT_IDS,
     totalPixelLevels: TOTAL_PIXEL_LEVELS,
     allPixelEffectIds: ALL_PIXEL_EFFECT_IDS,
+    totalMagicTraceSheets: TOTAL_MAGIC_TRACE_SHEETS,
+    allMagicTraceBrushIds: ALL_MAGIC_BRUSH_IDS,
+    allMagicTraceGuideIds: ALL_CHARACTER_GUIDE_IDS,
     onClose: () => {
       closeParentGate = null;
     },

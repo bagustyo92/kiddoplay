@@ -16,6 +16,11 @@ An ad-free, paywall-free, 100% offline-capable **PWA Mini-Game Hub** built for k
   - **Non-Reader Friendly**: color-tinted numbers (`Hint Tint` toggle in Parent Gate), tap + drag sweep painting, selected-color highlighting, circular swatch progress rings, auto-idle hints & Magnifier helper.
   - **6 Varied Twists + 4 Power-Ups**: Classic, Sparkle Hunt, Mystery Picture, Mirror, Layer Reveal, Gradient, and Boss stages — plus combo-earned Bucket, Row Roller, Paint Bomb, and Rainbow Burst.
   - **Comes-Alive Celebrations & Meta**: finished art animates to life with confetti, pixel fireworks, melodic xylophone painting SFX, 6 chiptune world music loops, an interactive Pixel Museum (gold frames for 3⭐), and 6 unlockable Paint Effects.
+- **Game #9: Magic Trace**
+  - **114 Guided Fine-Motor Tracing Sheets + Free Draw Sandbox**: 6 unlocked-from-start categories (*Pre-Writing Lines & Paths → Uppercase A–Z → Lowercase a–z → Numbers 0–9 → Shapes & Trace-to-Draw → Connect-the-Dots*) plus a **Free Draw** studio.
+  - **Zero-Tutorial Magnetic Tracing**: forgiving Magnetic Snap-to-Path corridors (*Toddler Wide* / *Standard* toggle in Parent Gate), Sequential Spotlight per stroke, animated idle hand demo after 3s, and zero negative error sounds.
+  - **Magic Paint Reveal & Comes-Alive Rewards**: Shapes, Drawings & Connect-the-Dots unlock a finger-scrub Magic Paint Reveal before animating to life with confetti, tappable pop balloons, and pure procedural Web Audio SFX (no robotic TTS).
+  - **Surprise Chests & Living Sticker Album**: every 4 completed sheets opens a 3-tap Surprise Chest unlocking **8 Magic Brushes** & **6 Character Guides** (switchable 1-tap while tracing), plus a **Living Sticker Album** where collected stickers dance & boop on tap.
 - **Parent Gate**: corner gear icon protected by a quick math prompt to toggle audio/melody, unlock levels (easy iPad ↔ iPhone sync), or reset a profile.
 
 ## Run Locally

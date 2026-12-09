@@ -9121,3 +9121,945 @@ button:active {
     border-radius: 12px;
   }
 }
+
+
+/* ============================================================================
+   MAGIC TRACE (Mini-Game #9)
+   ============================================================================ */
+
+.mt-shelf-screen,
+.mt-play-screen,
+.mt-freedraw-screen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(180deg, #FFF7E8 0%, #FFEAF5 55%, #E4F5FF 100%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mt-top-bar,
+.mt-play-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(10px + var(--safe-top, 0px)) 14px 8px 14px;
+  flex-shrink: 0;
+}
+
+.mt-top-left,
+.mt-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mt-avatar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px 5px 6px;
+  border-radius: 999px;
+  background: var(--profile-bg, #FFFFFF);
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.1);
+}
+
+.mt-avatar-mini {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+}
+
+.mt-avatar-mini svg {
+  width: 100%;
+  height: 100%;
+}
+
+.mt-star-total {
+  font-weight: 900;
+  font-size: 0.98rem;
+  color: #334155;
+}
+
+.mt-chest-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #FEF08A, #FDBA74);
+  border: 3px solid #FFFFFF;
+  font-weight: 900;
+  font-size: 0.98rem;
+  color: #7C2D12;
+  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.2);
+}
+
+.mt-surprise-btn,
+.mt-surprise-top-btn,
+.mt-album-btn,
+.mt-size-btn,
+.mt-stamp-toggle-btn {
+  position: relative;
+  min-width: 48px;
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 1.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mt-surprise-btn,
+.mt-surprise-top-btn {
+  background: linear-gradient(135deg, #38BDF8, #6366F1);
+  color: #FFFFFF;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 5px 0 #4338CA, 0 8px 16px rgba(79, 70, 229, 0.24);
+}
+
+.mt-album-btn,
+.mt-stamp-toggle-btn {
+  background: linear-gradient(135deg, #F472B6, #EC4899);
+  color: #FFFFFF;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 5px 0 #BE185D, 0 8px 16px rgba(219, 39, 119, 0.24);
+}
+
+.mt-stamp-toggle-btn.is-active {
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.85), 0 5px 0 #BE185D;
+}
+
+.mt-size-btn {
+  background: #FFFFFF;
+  color: #334155;
+  border: 3px solid #E2E8F0;
+  box-shadow: 0 4px 0 #CBD5E1;
+}
+
+.mt-unseen-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #FACC15;
+  border: 2.5px solid #FFFFFF;
+  animation: mtPulse 1.1s ease-in-out infinite;
+}
+
+/* ---- Category Shelf Bar ---- */
+
+.mt-cat-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 10px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.mt-cat-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.mt-cat-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 22px;
+  border: 3px solid #FFFFFF;
+  background: rgba(255, 255, 255, 0.9);
+  color: #334155;
+  font-weight: 900;
+  font-size: 0.95rem;
+  cursor: pointer;
+  box-shadow: 0 5px 0 rgba(15, 23, 42, 0.08);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mt-cat-pill:active {
+  transform: scale(0.95) translateY(2px);
+}
+
+.mt-cat-pill.is-active {
+  background: var(--mt-cat-grad, linear-gradient(135deg, #F472B6, #EC4899));
+  color: #FFFFFF;
+  box-shadow: 0 6px 0 rgba(15, 23, 42, 0.16), 0 8px 18px rgba(15, 23, 42, 0.12);
+}
+
+.mt-freedraw-pill {
+  background: linear-gradient(135deg, #FFCA3A, #FF595E);
+  color: #FFFFFF;
+  box-shadow: 0 5px 0 rgba(239, 68, 68, 0.3);
+}
+
+.mt-cat-emoji {
+  font-size: 1.25rem;
+}
+
+.mt-cat-progress {
+  font-size: 0.78rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.mt-cat-pill.is-active .mt-cat-progress,
+.mt-freedraw-pill .mt-cat-progress {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* ---- Sheet Grid ---- */
+
+.mt-sheet-grid-wrap {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px 14px calc(18px + var(--safe-bottom, 0px)) 14px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mt-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 12px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.mt-sheet-card {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 26px;
+  border: 4px solid #FFFFFF;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFFDF7 100%);
+  box-shadow: 0 7px 0 rgba(15, 23, 42, 0.1), 0 10px 18px rgba(15, 23, 42, 0.08);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 10px;
+  transition: transform 0.14s ease, border-color 0.2s ease;
+}
+
+.mt-sheet-card:active {
+  transform: scale(0.93) translateY(3px);
+}
+
+.mt-sheet-card.is-done {
+  border-color: #FACC15;
+  background: linear-gradient(180deg, #FFFDF5 0%, #FEF9C3 100%);
+  box-shadow: 0 7px 0 #EAB308, 0 10px 20px rgba(234, 179, 8, 0.22);
+}
+
+.mt-sheet-glyph {
+  font-size: clamp(2.4rem, 5vw, 3.2rem);
+  font-weight: 900;
+  color: var(--mt-card-accent, #EC4899);
+  line-height: 1;
+}
+
+.mt-sheet-thumb {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.mt-done-stamp {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #FEF08A;
+  border: 3px solid #FFFFFF;
+  display: grid;
+  place-items: center;
+  font-size: 0.95rem;
+  box-shadow: 0 3px 8px rgba(234, 179, 8, 0.35);
+}
+
+.mt-paint-chip {
+  position: absolute;
+  bottom: 6px;
+  left: 8px;
+  font-size: 0.95rem;
+  opacity: 0.85;
+}
+
+/* ---- Play Screen ---- */
+
+.mt-sheet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 3px solid var(--mt-accent, #EC4899);
+  font-weight: 900;
+  font-size: 1.2rem;
+  color: #1E293B;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
+}
+
+.mt-sheet-pill-badge {
+  font-size: 1.35rem;
+  color: var(--mt-accent, #EC4899);
+}
+
+.mt-freedraw-title {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #334155;
+}
+
+.mt-play-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 4px 16px calc(14px + var(--safe-bottom, 0px)) 16px;
+}
+
+.mt-stage-column {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.mt-canvas-frame {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
+.mt-canvas {
+  border-radius: 32px;
+  border: 6px solid #FFFFFF;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14), 0 0 0 4px rgba(255, 255, 255, 0.6);
+  touch-action: none;
+  cursor: crosshair;
+  display: block;
+}
+
+.mt-reveal-hint-pill {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3px solid #F472B6;
+  box-shadow: 0 6px 16px rgba(236, 72, 153, 0.25);
+  pointer-events: none;
+  animation: mtPulse 1.1s ease-in-out infinite;
+}
+
+.mt-reveal-hand {
+  font-size: 1.5rem;
+}
+
+.mt-celebrate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-shrink: 0;
+  animation: mtPopIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mt-celeb-replay,
+.mt-celeb-surprise {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  font-size: 1.55rem;
+  border: 4px solid #FFFFFF;
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+}
+
+.mt-celebrate-bar[hidden],
+.mt-reveal-hint-pill[hidden],
+.mt-stamp-tray[hidden],
+.mt-freedraw-colors[hidden] {
+  display: none !important;
+}
+
+.mt-celeb-replay {
+  background: linear-gradient(135deg, #38BDF8, #0284C7);
+  box-shadow: 0 6px 0 #0369A1, 0 10px 18px rgba(2, 132, 199, 0.28);
+}
+
+.mt-celeb-surprise {
+  background: linear-gradient(135deg, #A855F7, #6366F1);
+  box-shadow: 0 6px 0 #4338CA, 0 10px 18px rgba(99, 102, 241, 0.28);
+}
+
+.mt-celeb-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 62px;
+  padding: 0 30px;
+  border-radius: 999px;
+  border: 4px solid #FFFFFF;
+  background: linear-gradient(135deg, #4ADE80, #16A34A);
+  color: #FFFFFF;
+  font-size: 1.35rem;
+  font-weight: 900;
+  box-shadow: 0 7px 0 #15803D, 0 12px 24px rgba(22, 163, 74, 0.35);
+  animation: mtPulse 1.2s ease-in-out infinite;
+}
+
+/* ---- 1-Tap Magic Brush & Character Guide Dock ---- */
+
+.mt-tool-dock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 10px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 4px solid #FFFFFF;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.mt-tool-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.mt-dock-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.mt-dock-label {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.mt-dock-items {
+  display: grid;
+  grid-template-columns: repeat(2, 48px);
+  gap: 9px;
+  padding: 2px;
+}
+
+.mt-dock-divider {
+  width: 80%;
+  height: 2px;
+  border-radius: 2px;
+  background: #E2E8F0;
+}
+
+.mt-tool-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  border: 3px solid #FFFFFF;
+  font-size: 1.35rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 4px 0 rgba(15, 23, 42, 0.12);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mt-tool-btn:active {
+  transform: scale(0.92);
+}
+
+.mt-tool-btn.is-selected {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 4px #FACC15, 0 6px 12px rgba(15, 23, 42, 0.18);
+}
+
+.mt-tool-btn.is-locked {
+  opacity: 0.58;
+  filter: grayscale(0.4);
+}
+
+.mt-tool-btn.is-wiggle {
+  animation: mtWiggle 0.36s ease;
+}
+
+/* ---- Free Draw Sandbox ---- */
+
+.mt-freedraw-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 14px calc(12px + var(--safe-bottom, 0px)) 14px;
+}
+
+.mt-freedraw-canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 28px;
+  border: 5px solid #FFFFFF;
+  overflow: hidden;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+}
+
+.mt-freedraw-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.mt-stamp-tray {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 3px solid #F9A8D4;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+  overflow-x: auto;
+  scrollbar-width: none;
+  z-index: 5;
+}
+
+.mt-stamp-tray::-webkit-scrollbar {
+  display: none;
+}
+
+.mt-stamp-item {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  border: 3px solid #F1F5F9;
+  background: #FFFDF7;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.mt-stamp-item.is-selected {
+  border-color: #EC4899;
+  background: #FCE7F3;
+  transform: scale(1.08);
+}
+
+.mt-stamp-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.mt-freedraw-dock {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+}
+
+.mt-freedraw-brushes,
+.mt-freedraw-colors {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+  padding: 3px;
+}
+
+.mt-color-dot {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 3px 6px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.mt-color-dot.is-selected {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 3px #1E293B;
+}
+
+/* ---- Surprise Chest Modal ---- */
+
+.mt-chest-card {
+  max-width: 380px;
+  text-align: center;
+  background: linear-gradient(180deg, #FFFDF5 0%, #FEF3C7 100%);
+  border: 5px solid #FFFFFF;
+  border-radius: 36px;
+  padding: 28px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  animation: mtPopIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mt-chest-sparkle-bg,
+.mt-chest-burst {
+  font-size: 1.7rem;
+  letter-spacing: 6px;
+}
+
+.mt-chest-box-btn {
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  border: 6px solid #FFFFFF;
+  background: radial-gradient(circle, #FEF08A 0%, #FB923C 100%);
+  box-shadow: 0 12px 26px rgba(234, 88, 12, 0.32);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  animation: mtChestBounce 1.1s ease-in-out infinite;
+}
+
+.mt-chest-box-btn.is-hit-1 {
+  animation-duration: 0.65s;
+}
+
+.mt-chest-box-btn.is-hit-2 {
+  animation-duration: 0.38s;
+  box-shadow: 0 0 0 8px rgba(250, 204, 21, 0.75), 0 12px 28px rgba(234, 88, 12, 0.45);
+}
+
+.mt-chest-icon {
+  font-size: 5.2rem;
+}
+
+.mt-chest-dots {
+  display: flex;
+  gap: 10px;
+}
+
+.mt-chest-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+  border: 3px solid #D97706;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.mt-chest-dot.is-lit {
+  background: #FACC15;
+  transform: scale(1.22);
+}
+
+.mt-chest-reward-pill {
+  width: 124px;
+  height: 124px;
+  border-radius: 34px;
+  border: 5px solid #FFFFFF;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.18);
+  animation: mtBoop 0.8s ease;
+}
+
+.mt-chest-reward-emoji {
+  font-size: 4rem;
+}
+
+.mt-chest-reward-badge {
+  font-size: 0.86rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #B45309;
+  background: rgba(255, 255, 255, 0.8);
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.mt-chest-reward-title {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: #1E293B;
+}
+
+.mt-chest-equip-btn {
+  padding: 12px 28px;
+  border-radius: 999px;
+  border: 4px solid #FFFFFF;
+  background: linear-gradient(135deg, #4ADE80, #16A34A);
+  color: #FFFFFF;
+  font-size: 1.2rem;
+  font-weight: 900;
+  box-shadow: 0 6px 0 #15803D;
+}
+
+/* ---- Living Sticker Album Modal ---- */
+
+.mt-album-card {
+  width: min(94vw, 760px);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 32px;
+  background: #FFFDF7;
+  border: 5px solid #FFFFFF;
+  padding: 16px;
+}
+
+.mt-album-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mt-album-title-wrap h2 {
+  margin: 0;
+}
+
+.mt-album-count {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  color: #B45309;
+  font-weight: 900;
+  font-size: 0.92rem;
+}
+
+.mt-album-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.mt-album-tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 16px;
+  border: 2.5px solid #E2E8F0;
+  background: #FFFFFF;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.mt-album-tab.is-active {
+  background: var(--mt-cat-bg, #FCE7F3);
+  border-color: var(--mt-cat-accent, #EC4899);
+}
+
+.mt-album-tab-count {
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.mt-album-grid {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 10px;
+  padding: 4px;
+}
+
+.mt-sticker-tile {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 22px;
+  border: 3px solid #E2E8F0;
+  background: #F8FAFC;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  cursor: pointer;
+}
+
+.mt-sticker-tile.is-collected {
+  border-color: var(--mt-tile-accent, #FACC15);
+  background: linear-gradient(180deg, #FFFFFF, #FFFBEB);
+  box-shadow: 0 5px 0 rgba(15, 23, 42, 0.08);
+}
+
+.mt-sticker-tile.is-locked {
+  border-style: dashed;
+}
+
+.mt-sticker-tile.is-booping {
+  animation: mtBoop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mt-sticker-img {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.mt-sticker-badge {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #64748B;
+}
+
+.mt-sticker-star,
+.mt-sticker-go {
+  position: absolute;
+  bottom: 4px;
+  right: 5px;
+  font-size: 0.82rem;
+}
+
+/* ---- Animations ---- */
+
+@keyframes mtPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+@keyframes mtPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mtBoop {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(1.22) rotate(-7deg);
+  }
+  60% {
+    transform: scale(0.95) rotate(6deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mtWiggle {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px) rotate(-6deg); }
+  75% { transform: translateX(5px) rotate(6deg); }
+}
+
+@keyframes mtChestBounce {
+  0%, 100% { transform: scale(1) rotate(-3deg); }
+  50% { transform: scale(1.06) rotate(3deg); }
+}
+
+/* ---- Responsive: iPhone Portrait / Narrow Screens ---- */
+
+@media (max-width: 760px), (orientation: portrait) {
+  .mt-play-body {
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 10px calc(10px + var(--safe-bottom, 0px)) 10px;
+  }
+
+  .mt-tool-dock {
+    width: 100%;
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 8px 10px;
+    border-radius: 22px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .mt-dock-group {
+    flex-direction: row;
+    flex-shrink: 0;
+  }
+
+  .mt-dock-items {
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .mt-dock-divider {
+    width: 2px;
+    height: 36px;
+    flex-shrink: 0;
+  }
+
+  .mt-tool-btn {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+
+  .mt-sheet-grid {
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 9px;
+  }
+}

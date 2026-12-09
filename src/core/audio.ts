@@ -886,6 +886,106 @@ export class AudioManager {
     });
   }
 
+  // ---- Magic Trace Procedural SFX (100% Pure Web Audio, zero TTS) ----
+
+  playTraceNote(step: number): void {
+    // Ascending warm C-major pentatonic marimba/xylophone notes while dragging along a path
+    const scale = [
+      392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51,
+    ];
+    const idx = Math.abs(step) % scale.length;
+    const freq = scale[idx];
+    this.playTone(freq, 0.12, 'triangle', 0.11, 0, freq * 1.025);
+    this.playTone(freq * 2, 0.07, 'sine', 0.04, 0.01);
+  }
+
+  playTraceStrokeDone(strokeIndex = 0): void {
+    // Sparkling dual-note bell chime on stroke or dot completion
+    const base = 587.33 + Math.min(strokeIndex, 5) * 65;
+    this.playTone(base, 0.14, 'triangle', 0.13, 0);
+    this.playTone(base * 1.25, 0.18, 'sine', 0.12, 0.055, base * 1.3);
+    this.playTone(base * 2, 0.1, 'sine', 0.05, 0.07);
+  }
+
+  playMagicScrub(step: number): void {
+    // Gentle sparkling harp shimmer during Magic Paint Reveal scrubbing
+    const scale = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98];
+    const freq = scale[Math.abs(step) % scale.length];
+    this.playTone(freq, 0.15, 'sine', 0.085, 0, freq * 1.04);
+    this.playTone(freq * 1.5, 0.1, 'triangle', 0.04, 0.018);
+  }
+
+  playTraceCelebrate(): void {
+    // Bright cheerful arpeggio + sparkle chord when artwork comes alive!
+    const melody: Array<[number, number, number]> = [
+      [523.25, 0, 0.13],
+      [659.25, 0.08, 0.13],
+      [783.99, 0.16, 0.14],
+      [1046.5, 0.25, 0.24],
+      [880.0, 0.38, 0.12],
+      [1046.5, 0.47, 0.14],
+      [1318.51, 0.56, 0.42],
+    ];
+    for (const [freq, delay, dur] of melody) {
+      this.playTone(freq, dur, 'triangle', 0.14, delay);
+      this.playTone(freq * 0.5, dur * 0.85, 'sine', 0.06, delay);
+      this.playTone(freq * 2, dur * 0.5, 'sine', 0.04, delay + 0.02);
+    }
+  }
+
+  playBalloonPop(index = 0): void {
+    // Playful pitch-varied pop when tapping celebration balloons/stars
+    const pitch = 420 + (Math.abs(index) % 6) * 85;
+    this.playTone(pitch, 0.06, 'sine', 0.15, 0, pitch * 2.1);
+    this.playTone(pitch * 1.5, 0.1, 'triangle', 0.09, 0.03, pitch * 1.85);
+  }
+
+  playChestKnock(tapIndex: number): void {
+    // Taps 1 & 2: bouncy wooden anticipation knock; Tap 3: grand Surprise Chest pop!
+    if (tapIndex < 2) {
+      const f = tapIndex === 0 ? 320 : 420;
+      this.playTone(f, 0.1, 'triangle', 0.16, 0, f * 1.35);
+      this.playTone(f * 0.6, 0.08, 'sine', 0.12, 0.02, f * 0.45);
+    } else {
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+      notes.forEach((n, i) => {
+        this.playTone(n, 0.26, 'triangle', 0.15, i * 0.055);
+        this.playTone(n * 2, 0.16, 'sine', 0.05, i * 0.055 + 0.015);
+      });
+    }
+  }
+
+  playMagicStickerBoop(variant = 0): void {
+    // 6 playful procedural sound motifs for Living Stickers
+    const kind = Math.abs(variant) % 6;
+    if (kind === 0) {
+      // Bouncy boing
+      this.playTone(280, 0.16, 'sine', 0.14, 0, 620);
+      this.playTone(540, 0.12, 'triangle', 0.09, 0.09, 760);
+    } else if (kind === 1) {
+      // Happy bird chirp
+      this.playTone(920, 0.08, 'sine', 0.12, 0, 1420);
+      this.playTone(1040, 0.1, 'sine', 0.12, 0.1, 1580);
+    } else if (kind === 2) {
+      // Magic sparkle chime
+      this.playTone(784, 0.14, 'triangle', 0.12, 0);
+      this.playTone(1046.5, 0.16, 'sine', 0.11, 0.06);
+      this.playTone(1568, 0.2, 'sine', 0.08, 0.12);
+    } else if (kind === 3) {
+      // Bubbly water bloop
+      this.playTone(340, 0.1, 'sine', 0.13, 0, 740);
+      this.playTone(480, 0.11, 'sine', 0.12, 0.08, 920);
+    } else if (kind === 4) {
+      // Cute rocket zoom
+      this.playTone(240, 0.24, 'triangle', 0.13, 0, 880);
+      this.playTone(480, 0.18, 'sine', 0.07, 0.06, 1240);
+    } else {
+      // Cheerful toy toot-toot
+      this.playTone(523.25, 0.1, 'triangle', 0.13, 0, 587.33);
+      this.playTone(659.25, 0.16, 'triangle', 0.14, 0.11, 783.99);
+    }
+  }
+
   private syncMusicLoop(): void {
     if (this.canPlayMusic()) {
       if (this.musicTimer === null && typeof window !== 'undefined') {

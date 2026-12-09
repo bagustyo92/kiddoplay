@@ -55,6 +55,9 @@ export interface ParentGateOptions {
   allMazeHatIds?: readonly string[];
   totalPixelLevels?: number;
   allPixelEffectIds?: readonly string[];
+  totalMagicTraceSheets?: number;
+  allMagicTraceBrushIds?: readonly string[];
+  allMagicTraceGuideIds?: readonly string[];
   onClose: () => void;
 }
 
@@ -70,6 +73,9 @@ export function openParentGateModal({
   allMazeHatIds = [],
   totalPixelLevels = 36,
   allPixelEffectIds = [],
+  totalMagicTraceSheets = 114,
+  allMagicTraceBrushIds = [],
+  allMagicTraceGuideIds = [],
   onClose,
 }: ParentGateOptions): () => void {
   const overlay = document.createElement('div');
@@ -144,6 +150,7 @@ export function openParentGateModal({
     const pixelProg = state.profiles[activeId].pixelPals;
     const pixelStarsTotal = Object.values(pixelProg.starsByLevel).reduce((sum, s) => sum + s, 0);
     const pixelDoneCount = Object.keys(pixelProg.starsByLevel).length;
+    const magicTraceProg = state.profiles[activeId].magicTrace;
 
     overlay.innerHTML = `
       <div class="modal-card parent-card" role="dialog" aria-modal="true" aria-label="Parent Settings">
@@ -364,6 +371,27 @@ export function openParentGateModal({
         </div>
 
         <div class="parent-section">
+          <div class="parent-profile-heading">
+            <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
+            <h3>${profileDef.label}'s Magic Trace (${magicTraceProg.completedSheetIds.length}/${totalMagicTraceSheets} ★ · ${magicTraceProg.unlockedBrushIds.length}/${allMagicTraceBrushIds.length || 8} Brushes · ${magicTraceProg.unlockedGuideIds.length}/${allMagicTraceGuideIds.length || 6} Guides)</h3>
+          </div>
+          <p class="parent-hint">
+            Track Width: <strong>${state.magicTraceTrackWidth === 'toddler' ? 'Toddler (Super-Wide)' : 'Standard (Tighter)'}</strong> — adjust finger guidance tolerance as writing control grows.
+          </p>
+          <div class="unlock-grid" style="margin-bottom: 8px;">
+            <button class="small-action-btn ${state.magicTraceTrackWidth === 'toddler' ? 'primary' : ''}" data-mt-width="toddler" type="button">🍼 Toddler Wide</button>
+            <button class="small-action-btn ${state.magicTraceTrackWidth === 'standard' ? 'primary' : ''}" data-mt-width="standard" type="button">✏️ Standard</button>
+          </div>
+          <div class="unlock-grid">
+            ${
+              allMagicTraceBrushIds.length > 0 || allMagicTraceGuideIds.length > 0
+                ? `<button class="small-action-btn primary" data-unlock-mt-rewards="1" type="button">Unlock All Brushes &amp; Guides</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="parent-section">
           <h3>Install on iPad / iPhone</h3>
           <p class="parent-hint">
             Open in Safari → tap <strong>Share</strong> → <strong>Add to Home Screen</strong> for full-screen offline play.
@@ -569,6 +597,21 @@ export function openParentGateModal({
 
     overlay.querySelector<HTMLButtonElement>('[data-unlock-pixel-effects]')?.addEventListener('click', () => {
       appStore.unlockAllPixelPalsEffects(activeId, allPixelEffectIds);
+      audioManager.playCapsulePop();
+      renderSettings();
+    });
+
+    overlay.querySelectorAll<HTMLButtonElement>('[data-mt-width]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const width = btn.dataset.mtWidth === 'standard' ? 'standard' : 'toddler';
+        appStore.setMagicTraceTrackWidth(width);
+        audioManager.playTap();
+        renderSettings();
+      });
+    });
+
+    overlay.querySelector<HTMLButtonElement>('[data-unlock-mt-rewards]')?.addEventListener('click', () => {
+      appStore.unlockAllMagicTraceRewards(activeId, allMagicTraceBrushIds, allMagicTraceGuideIds);
       audioManager.playCapsulePop();
       renderSettings();
     });
