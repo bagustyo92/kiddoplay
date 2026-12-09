@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE680"/>
+      <stop offset="50%" stop-color="#A8E6CF"/>
+      <stop offset="100%" stop-color="#6BCB77"/>
+    </linearGradient>
+    <linearGradient id="snake" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#58D68D"/>
+      <stop offset="100%" stop-color="#2ECC71"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Soft floating clouds/dots -->
+  <circle cx="96" cy="96" r="24" fill="#FFFFFF" opacity="0.45"/>
+  <circle cx="426" cy="116" r="18" fill="#FFFFFF" opacity="0.45"/>
+  <circle cx="408" cy="404" r="28" fill="#FFFFFF" opacity="0.35"/>
+  <!-- Cute coiled smiling snake -->
+  <circle cx="152" cy="340" r="46" fill="#27AE60"/>
+  <circle cx="210" cy="364" r="52" fill="#2ECC71"/>
+  <circle cx="282" cy="356" r="56" fill="#58D68D"/>
+  <circle cx="338" cy="306" r="58" fill="#2ECC71"/>
+  <circle cx="326" cy="230" r="62" fill="#58D68D"/>
+  <!-- Head -->
+  <circle cx="250" cy="206" r="78" fill="url(#snake)" stroke="#239B56" stroke-width="8"/>
+  <!-- Cute crown -->
+  <path d="M204 140 L216 94 L250 122 L284 94 L296 140 Z" fill="#FFD93D" stroke="#F39C12" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="250" cy="122" r="7" fill="#FF6B6B"/>
+  <!-- Rosy cheeks -->
+  <ellipse cx="196" cy="226" rx="16" ry="10" fill="#FF8FA3" opacity="0.75"/>
+  <ellipse cx="304" cy="226" rx="16" ry="10" fill="#FF8FA3" opacity="0.75"/>
+  <!-- Big happy googly eyes -->
+  <circle cx="218" cy="192" r="24" fill="#FFFFFF" stroke="#1E8449" stroke-width="5"/>
+  <circle cx="282" cy="192" r="24" fill="#FFFFFF" stroke="#1E8449" stroke-width="5"/>
+  <circle cx="224" cy="190" r="11" fill="#2C3E50"/>
+  <circle cx="288" cy="190" r="11" fill="#2C3E50"/>
+  <circle cx="228" cy="184" r="4" fill="#FFFFFF"/>
+  <circle cx="292" cy="184" r="4" fill="#FFFFFF"/>
+  <!-- Happy smile -->
+  <path d="M222 232 Q250 262 278 232" fill="none" stroke="#1E8449" stroke-width="8" stroke-linecap="round"/>
+  <!-- Yummy red apple nearby -->
+  <circle cx="122" cy="204" r="34" fill="#FF595E" stroke="#C0392B" stroke-width="6"/>
+  <ellipse cx="110" cy="192" rx="8" ry="12" fill="#FFFFFF" opacity="0.4" transform="rotate(-20 110 192)"/>
+  <path d="M122 170 Q130 148 144 152" fill="none" stroke="#795548" stroke-width="6" stroke-linecap="round"/>
+  <ellipse cx="140" cy="160" rx="12" ry="7" fill="#6BCB77" transform="rotate(-25 140 160)"/>
+</svg>

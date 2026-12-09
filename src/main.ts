@@ -1,0 +1,108 @@
+import { registerSW } from 'virtual:pwa-register';
+import { audioManager } from './core/audio';
+import { MINI_GAMES } from './core/registry';
+import { appStore } from './core/storage';
+import type { MiniGameDefinition, MiniGameHandle, ProfileId } from './core/types';
+import { TOTAL_ROLL_LEVELS } from './games/bouncy-roll/levels';
+import { ALL_BALL_SKIN_IDS } from './games/bouncy-roll/skins';
+import { ALL_MATH_STICKER_IDS } from './games/math-play/stickers';
+import { ALL_MAZE_HAT_IDS } from './games/maze-tales/hats';
+import { ALL_PIXEL_EFFECT_IDS } from './games/pixel-pals/effects';
+import { TOTAL_PIXEL_LEVELS } from './games/pixel-pals/levels';
+import { TOTAL_SNAKE_LEVELS } from './games/snake-journey/levels';
+import { TOTAL_STAR_POP_LEVELS } from './games/star-pop/levels';
+import { ALL_TURBO_CAR_IDS } from './games/tiny-turbo/garage';
+import { TOTAL_TURBO_LEVELS } from './games/tiny-turbo/levels';
+import './styles/main.css';
+import { mountHubView } from './ui/HubView';
+import { openParentGateModal } from './ui/ParentGateModal';
+import { mountProfilePicker } from './ui/ProfilePicker';
+
+// Register offline Service Worker for iPad/iPhone PWA installation
+registerSW({ immediate: true });
+
+// Sync audio settings with saved state
+audioManager.applySettings(appStore.getState().audio);
+appStore.subscribe((state) => audioManager.applySettings(state.audio));
+
+// Unlock Web Audio cleanly on first touch on iOS Safari
+const unlockOnce = () => {
+  audioManager.unlock();
+  window.removeEventListener('pointerdown', unlockOnce);
+  window.removeEventListener('touchstart', unlockOnce);
+};
+window.addEventListener('pointerdown', unlockOnce, { passive: true });
+window.addEventListener('touchstart', unlockOnce, { passive: true });
+
+const root = document.getElementById('app');
+if (!root) {
+  throw new Error('Missing #app root element');
+}
+
+let cleanupView: (() => void) | null = null;
+let activeGameHandle: MiniGameHandle | null = null;
+let closeParentGate: (() => void) | null = null;
+
+function clearCurrentView(): void {
+  activeGameHandle?.unmount();
+  activeGameHandle = null;
+  cleanupView?.();
+  cleanupView = null;
+}
+
+function openParentSettings(): void {
+  closeParentGate?.();
+  closeParentGate = openParentGateModal({
+    profileId: appStore.getState().activeProfileId,
+    totalSnakeLevels: TOTAL_SNAKE_LEVELS,
+    totalStarPopLevels: TOTAL_STAR_POP_LEVELS,
+    totalRollLevels: TOTAL_ROLL_LEVELS,
+    allRollSkinIds: ALL_BALL_SKIN_IDS,
+    totalTurboLevels: TOTAL_TURBO_LEVELS,
+    allTurboCarIds: ALL_TURBO_CAR_IDS,
+    allMathStickerIds: ALL_MATH_STICKER_IDS,
+    allMazeHatIds: ALL_MAZE_HAT_IDS,
+    totalPixelLevels: TOTAL_PIXEL_LEVELS,
+    allPixelEffectIds: ALL_PIXEL_EFFECT_IDS,
+    onClose: () => {
+      closeParentGate = null;
+    },
+  });
+}
+
+function showProfilePicker(): void {
+  clearCurrentView();
+  cleanupView = mountProfilePicker({
+    container: root!,
+    onSelectProfile: (profileId) => {
+      appStore.setActiveProfile(profileId);
+      showHub(profileId);
+    },
+    onOpenParentGate: openParentSettings,
+  });
+}
+
+function showHub(profileId: ProfileId): void {
+  clearCurrentView();
+  cleanupView = mountHubView({
+    container: root!,
+    profileId,
+    games: MINI_GAMES,
+    onLaunchGame: (game) => launchGame(profileId, game),
+    onSwitchProfile: () => showProfilePicker(),
+    onOpenParentGate: openParentSettings,
+  });
+}
+
+function launchGame(profileId: ProfileId, game: MiniGameDefinition): void {
+  clearCurrentView();
+  activeGameHandle = game.mount({
+    container: root!,
+    profileId,
+    onExitToHub: () => showHub(profileId),
+    onOpenParentGate: openParentSettings,
+  });
+}
+
+// Always greet with the 3-animal profile picker so siblings can tap their own character!
+showProfilePicker();

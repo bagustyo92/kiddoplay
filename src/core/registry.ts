@@ -1,0 +1,25 @@
+import type { MiniGameDefinition } from './types';
+import { bouncyRollGame } from '../games/bouncy-roll';
+import { jellyBlocksGame } from '../games/jelly-blocks';
+import { mathPlayGame } from '../games/math-play';
+import { mazeTalesGame } from '../games/maze-tales';
+import { pixelPalsGame } from '../games/pixel-pals';
+import { snakeJourneyGame } from '../games/snake-journey';
+import { starPopGame } from '../games/star-pop';
+import { tinyTurboGame } from '../games/tiny-turbo';
+
+/**
+ * Drop-in Mini-Game Registry.
+ * To add Mini-Game #5+ later, create a module under src/games/<name>/
+ * exporting a MiniGameDefinition and append it to this array.
+ */
+export const MINI_GAMES: readonly MiniGameDefinition[] = [
+  snakeJourneyGame,
+  starPopGame,
+  bouncyRollGame,
+  jellyBlocksGame,
+  tinyTurboGame,
+  mathPlayGame,
+  mazeTalesGame,
+  pixelPalsGame,
+];

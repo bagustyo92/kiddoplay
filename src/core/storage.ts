@@ -1,0 +1,1825 @@
+import type {
+  AppStorageState,
+  AudioSettings,
+  JellyBlocksMode,
+  JellyBlocksProgress,
+  MathPlayBackdropId,
+  MathPlayProgress,
+  MathPlaySettings,
+  MathPlaySkillId,
+  MathPlaySkillStats,
+  MathPlayStickerPlacement,
+  MazeTalesProgress,
+  PixelPalsPowerUpKind,
+  PixelPalsProgress,
+  PixelPalsSnapshot,
+  ProfileData,
+  ProfileId,
+  RollProgress,
+  SnakeProgress,
+  StarPopProgress,
+  StorageLike,
+  TinyTurboDifficulty,
+  TinyTurboProgress,
+} from './types';
+
+const STORAGE_KEY = 'kiddoplay_state_v1';
+const CURRENT_VERSION = 9;
+
+export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
+const VALID_PIXEL_POWERUPS: readonly PixelPalsPowerUpKind[] = ['bucket', 'row', 'bomb', 'rainbow'];
+
+export const ROLL_CAPSULE_COST = 85;
+export const DEFAULT_ROLL_UNLOCKED_SKINS: readonly string[] = ['rainbow', 'watermelon'];
+
+export const DEFAULT_TURBO_UNLOCKED_CARS: readonly string[] = ['classic', 'fire-truck'];
+export const DEFAULT_TURBO_CAR_ID = 'classic';
+export const DEFAULT_TURBO_PAINT_ID = 'sunny-red';
+export const DEFAULT_TURBO_TRAIL_ID = 'rainbow';
+
+export const DEFAULT_MATH_STARTER_STICKERS: readonly string[] = [
+  'meadow-sun',
+  'ocean-fish',
+  'space-star',
+];
+
+export const MATH_PLAY_SKILLS: readonly MathPlaySkillId[] = [
+  'counting',
+  'compare',
+  'addition',
+  'subtraction',
+  'sequence',
+  'tracing',
+];
+
+const VALID_MATH_BACKDROPS: readonly MathPlayBackdropId[] = ['meadow', 'ocean', 'space'];
+
+export function createDefaultSnakeProgress(): SnakeProgress {
+  return {
+    highestUnlockedLevel: 1,
+    starsByLevel: {},
+    highScoresByLevel: {},
+    selectedSkinId: 'sunny',
+    selectedHatId: 'none',
+  };
+}
+
+export function createDefaultRollProgress(): RollProgress {
+  return {
+    highestUnlockedLevel: 1,
+    starsByLevel: {},
+    highScoresByLevel: {},
+    coinBank: 0,
+    totalCoinsEarned: 0,
+    unlockedSkinIds: [...DEFAULT_ROLL_UNLOCKED_SKINS],
+    selectedSkinId: 'rainbow',
+  };
+}
+
+export function createDefaultStarPopProgress(): StarPopProgress {
+  return {
+    highestUnlockedLevel: 1,
+    starsByLevel: {},
+    highScoresByLevel: {},
+    selectedShipId: 'star-rocket',
+    selectedShotId: 'starlight',
+  };
+}
+
+export function createDefaultJellyBlocksProgress(): JellyBlocksProgress {
+  return {
+    bestScoreFalling: 0,
+    bestScorePlacement: 0,
+    starsFalling: 0,
+    starsPlacement: 0,
+  };
+}
+
+export function createDefaultTinyTurboProgress(): TinyTurboProgress {
+  return {
+    highestUnlockedLevel: 1,
+    starsByLevel: {},
+    highScoresByLevel: {},
+    coinBank: 0,
+    totalCoinsEarned: 0,
+    unlockedCarIds: [...DEFAULT_TURBO_UNLOCKED_CARS],
+    selectedCarId: DEFAULT_TURBO_CAR_ID,
+    selectedPaintId: DEFAULT_TURBO_PAINT_ID,
+    selectedTrailId: DEFAULT_TURBO_TRAIL_ID,
+  };
+}
+
+export function createDefaultMathPlayProgress(): MathPlayProgress {
+  return {
+    unlockedStageByWorld: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 },
+    starsByStage: {},
+    unlockedStickerIds: [...DEFAULT_MATH_STARTER_STICKERS],
+    stickerPlacements: [],
+    pickAndTraceEnabled: false,
+    statsBySkill: {
+      counting: { answered: 0, firstTryCorrect: 0 },
+      compare: { answered: 0, firstTryCorrect: 0 },
+      addition: { answered: 0, firstTryCorrect: 0 },
+      subtraction: { answered: 0, firstTryCorrect: 0 },
+      sequence: { answered: 0, firstTryCorrect: 0 },
+      tracing: { answered: 0, firstTryCorrect: 0 },
+    },
+    totalEggsHatched: 0,
+    unseenStickerIds: [],
+  };
+}
+
+export function createDefaultMathPlaySettings(): MathPlaySettings {
+  return {
+    voiceLang: 'id',
+    maxNumber: 10,
+    allowWritingToggle: true,
+  };
+}
+
+export function createDefaultMazeTalesProgress(): MazeTalesProgress {
+  return {
+    unlockedEpisodeByChapter: { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 },
+    starsByLevel: {},
+    unlockedHatIds: [],
+    selectedHatId: 'none',
+    dpadEnabled: false,
+  };
+}
+
+export function createDefaultPixelPalsProgress(): PixelPalsProgress {
+  return {
+    highestUnlockedLevel: 1,
+    starsByLevel: {},
+    bestScoreByLevel: {},
+    bestTimeByLevel: {},
+    snapshotsByLevel: {},
+    unlockedEffectIds: [DEFAULT_PIXEL_EFFECT_ID],
+    selectedEffectId: DEFAULT_PIXEL_EFFECT_ID,
+  };
+}
+
+export function createDefaultProfileData(id: ProfileId): ProfileData {
+  return {
+    id,
+    snake: createDefaultSnakeProgress(),
+    roll: createDefaultRollProgress(),
+    starPop: createDefaultStarPopProgress(),
+    jellyBlocks: createDefaultJellyBlocksProgress(),
+    turbo: createDefaultTinyTurboProgress(),
+    mathPlay: createDefaultMathPlayProgress(),
+    mazeTales: createDefaultMazeTalesProgress(),
+    pixelPals: createDefaultPixelPalsProgress(),
+  };
+}
+
+export function createDefaultState(): AppStorageState {
+  return {
+    version: CURRENT_VERSION,
+    activeProfileId: null,
+    audio: {
+      muted: false,
+      sfxEnabled: true,
+      musicEnabled: false,
+    },
+    starPopToddlerMode: false,
+    tinyTurboDifficulty: 'arcade',
+    tinyTurboToddlerAssist: false,
+    mathPlaySettings: createDefaultMathPlaySettings(),
+    mazeTalesToddlerAssist: true,
+    mazeTalesCompactMazes: false,
+    mazeTalesStoryMusic: true,
+    mazeTalesPeacefulMode: false,
+    pixelPalsHintTint: true,
+    pixelPalsWorldMusic: true,
+    pixelPalsAutoHint: true,
+    profiles: {
+      dino: createDefaultProfileData('dino'),
+      bunny: createDefaultProfileData('bunny'),
+      fox: createDefaultProfileData('fox'),
+    },
+  };
+}
+
+function sanitizeNumberMap(
+  raw: unknown,
+  validator: (levelNum: number, val: number) => number | null
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw)) {
+      const levelNum = Number(k);
+      const valNum = Number(v);
+      const clean = validator(levelNum, valNum);
+      if (clean !== null) {
+        out[levelNum] = clean;
+      }
+    }
+  }
+  return out;
+}
+
+function sanitizeSnakeProgress(raw: unknown): SnakeProgress {
+  const def = createDefaultSnakeProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<SnakeProgress>;
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && val >= 1 && val <= 3 ? Math.round(val) : null
+  );
+
+  const highScoresByLevel = sanitizeNumberMap(obj.highScoresByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && Number.isFinite(val) && val > 0 ? Math.floor(val) : null
+  );
+
+  return {
+    highestUnlockedLevel:
+      typeof obj.highestUnlockedLevel === 'number' && obj.highestUnlockedLevel >= 1
+        ? Math.floor(obj.highestUnlockedLevel)
+        : 1,
+    starsByLevel,
+    highScoresByLevel,
+    selectedSkinId: typeof obj.selectedSkinId === 'string' ? obj.selectedSkinId : def.selectedSkinId,
+    selectedHatId: typeof obj.selectedHatId === 'string' ? obj.selectedHatId : def.selectedHatId,
+  };
+}
+
+function sanitizeRollProgress(raw: unknown): RollProgress {
+  const def = createDefaultRollProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<RollProgress>;
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && val >= 1 && val <= 3 ? Math.round(val) : null
+  );
+
+  const highScoresByLevel = sanitizeNumberMap(obj.highScoresByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && Number.isFinite(val) && val > 0 ? Math.floor(val) : null
+  );
+
+  const unlockedSet = new Set<string>(DEFAULT_ROLL_UNLOCKED_SKINS);
+  if (Array.isArray(obj.unlockedSkinIds)) {
+    for (const id of obj.unlockedSkinIds) {
+      if (typeof id === 'string' && id.length > 0) {
+        unlockedSet.add(id);
+      }
+    }
+  }
+  const unlockedSkinIds = Array.from(unlockedSet);
+
+  const selectedSkinId =
+    typeof obj.selectedSkinId === 'string' && unlockedSet.has(obj.selectedSkinId)
+      ? obj.selectedSkinId
+      : def.selectedSkinId;
+
+  return {
+    highestUnlockedLevel:
+      typeof obj.highestUnlockedLevel === 'number' && obj.highestUnlockedLevel >= 1
+        ? Math.floor(obj.highestUnlockedLevel)
+        : 1,
+    starsByLevel,
+    highScoresByLevel,
+    coinBank:
+      typeof obj.coinBank === 'number' && Number.isFinite(obj.coinBank) && obj.coinBank >= 0
+        ? Math.floor(obj.coinBank)
+        : 0,
+    totalCoinsEarned:
+      typeof obj.totalCoinsEarned === 'number' &&
+      Number.isFinite(obj.totalCoinsEarned) &&
+      obj.totalCoinsEarned >= 0
+        ? Math.floor(obj.totalCoinsEarned)
+        : 0,
+    unlockedSkinIds,
+    selectedSkinId,
+  };
+}
+
+function sanitizeStarPopProgress(raw: unknown): StarPopProgress {
+  const def = createDefaultStarPopProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<StarPopProgress>;
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && val >= 1 && val <= 3 ? Math.round(val) : null
+  );
+
+  const highScoresByLevel = sanitizeNumberMap(obj.highScoresByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && Number.isFinite(val) && val > 0 ? Math.floor(val) : null
+  );
+
+  return {
+    highestUnlockedLevel:
+      typeof obj.highestUnlockedLevel === 'number' && obj.highestUnlockedLevel >= 1
+        ? Math.floor(obj.highestUnlockedLevel)
+        : 1,
+    starsByLevel,
+    highScoresByLevel,
+    selectedShipId: typeof obj.selectedShipId === 'string' ? obj.selectedShipId : def.selectedShipId,
+    selectedShotId: typeof obj.selectedShotId === 'string' ? obj.selectedShotId : def.selectedShotId,
+  };
+}
+
+function sanitizeJellyBlocksProgress(raw: unknown): JellyBlocksProgress {
+  const def = createDefaultJellyBlocksProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<JellyBlocksProgress>;
+
+  const cleanScore = (val: unknown): number =>
+    typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+  const cleanStars = (val: unknown): number =>
+    typeof val === 'number' && Number.isFinite(val) && val > 0
+      ? Math.min(3, Math.max(0, Math.round(val)))
+      : 0;
+
+  return {
+    bestScoreFalling: cleanScore(obj.bestScoreFalling),
+    bestScorePlacement: cleanScore(obj.bestScorePlacement),
+    starsFalling: cleanStars(obj.starsFalling),
+    starsPlacement: cleanStars(obj.starsPlacement),
+  };
+}
+
+function sanitizeTinyTurboProgress(raw: unknown): TinyTurboProgress {
+  const def = createDefaultTinyTurboProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<TinyTurboProgress>;
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && val >= 1 && val <= 3 ? Math.round(val) : null
+  );
+
+  const highScoresByLevel = sanitizeNumberMap(obj.highScoresByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && Number.isFinite(val) && val > 0 ? Math.floor(val) : null
+  );
+
+  const cleanCount = (val: unknown): number =>
+    typeof val === 'number' && Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+
+  const unlockedSet = new Set<string>(DEFAULT_TURBO_UNLOCKED_CARS);
+  if (Array.isArray(obj.unlockedCarIds)) {
+    for (const id of obj.unlockedCarIds) {
+      if (typeof id === 'string' && id.length > 0) {
+        unlockedSet.add(id);
+      }
+    }
+  }
+
+  const selectedCarId =
+    typeof obj.selectedCarId === 'string' && unlockedSet.has(obj.selectedCarId)
+      ? obj.selectedCarId
+      : def.selectedCarId;
+
+  return {
+    highestUnlockedLevel:
+      typeof obj.highestUnlockedLevel === 'number' && obj.highestUnlockedLevel >= 1
+        ? Math.floor(obj.highestUnlockedLevel)
+        : 1,
+    starsByLevel,
+    highScoresByLevel,
+    coinBank: cleanCount(obj.coinBank),
+    totalCoinsEarned: cleanCount(obj.totalCoinsEarned),
+    unlockedCarIds: Array.from(unlockedSet),
+    selectedCarId,
+    selectedPaintId:
+      typeof obj.selectedPaintId === 'string' && obj.selectedPaintId.length > 0
+        ? obj.selectedPaintId
+        : def.selectedPaintId,
+    selectedTrailId:
+      typeof obj.selectedTrailId === 'string' && obj.selectedTrailId.length > 0
+        ? obj.selectedTrailId
+        : def.selectedTrailId,
+  };
+}
+
+function sanitizeMathPlaySettings(raw: unknown): MathPlaySettings {
+  const def = createDefaultMathPlaySettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<MathPlaySettings>;
+  const voiceLang =
+    obj.voiceLang === 'id' || obj.voiceLang === 'en' || obj.voiceLang === 'off'
+      ? obj.voiceLang
+      : def.voiceLang;
+  const maxNumber = obj.maxNumber === 5 || obj.maxNumber === 10 ? obj.maxNumber : def.maxNumber;
+  const allowWritingToggle =
+    typeof obj.allowWritingToggle === 'boolean' ? obj.allowWritingToggle : def.allowWritingToggle;
+  return { voiceLang, maxNumber, allowWritingToggle };
+}
+
+function sanitizeMathPlayProgress(raw: unknown): MathPlayProgress {
+  const def = createDefaultMathPlayProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<MathPlayProgress>;
+
+  const unlockedStageByWorld: Record<number, number> = { ...def.unlockedStageByWorld };
+  if (obj.unlockedStageByWorld && typeof obj.unlockedStageByWorld === 'object') {
+    for (let w = 1; w <= 6; w++) {
+      const val = Number((obj.unlockedStageByWorld as Record<string, unknown>)[w]);
+      if (Number.isFinite(val) && val >= 1) {
+        unlockedStageByWorld[w] = Math.min(5, Math.floor(val));
+      }
+    }
+  }
+
+  const starsByStage = sanitizeNumberMap(obj.starsByStage, (stageId, val) =>
+    Number.isInteger(stageId) && stageId >= 1 && stageId <= 30 && val >= 1 && val <= 3
+      ? Math.round(val)
+      : null
+  );
+
+  const unlockedSet = new Set<string>(DEFAULT_MATH_STARTER_STICKERS);
+  if (Array.isArray(obj.unlockedStickerIds)) {
+    for (const id of obj.unlockedStickerIds) {
+      if (typeof id === 'string' && id.length > 0) {
+        unlockedSet.add(id);
+      }
+    }
+  }
+
+  const stickerPlacements: MathPlayStickerPlacement[] = [];
+  if (Array.isArray(obj.stickerPlacements)) {
+    for (const rawItem of obj.stickerPlacements) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = rawItem as Partial<MathPlayStickerPlacement>;
+      if (
+        typeof item.instanceId === 'string' &&
+        item.instanceId.length > 0 &&
+        typeof item.stickerId === 'string' &&
+        unlockedSet.has(item.stickerId) &&
+        typeof item.backdropId === 'string' &&
+        (VALID_MATH_BACKDROPS as readonly string[]).includes(item.backdropId) &&
+        typeof item.xPct === 'number' &&
+        Number.isFinite(item.xPct) &&
+        typeof item.yPct === 'number' &&
+        Number.isFinite(item.yPct)
+      ) {
+        stickerPlacements.push({
+          instanceId: item.instanceId,
+          stickerId: item.stickerId,
+          backdropId: item.backdropId as MathPlayBackdropId,
+          xPct: Math.max(8, Math.min(92, item.xPct)),
+          yPct: Math.max(12, Math.min(88, item.yPct)),
+        });
+      }
+      if (stickerPlacements.length >= 60) break;
+    }
+  }
+
+  const statsBySkill = { ...def.statsBySkill };
+  if (obj.statsBySkill && typeof obj.statsBySkill === 'object') {
+    for (const skill of MATH_PLAY_SKILLS) {
+      const s = (obj.statsBySkill as Partial<Record<MathPlaySkillId, Partial<MathPlaySkillStats>>>)[
+        skill
+      ];
+      if (s && typeof s === 'object') {
+        const answered =
+          typeof s.answered === 'number' && Number.isFinite(s.answered) && s.answered >= 0
+            ? Math.floor(s.answered)
+            : 0;
+        const firstTryCorrect =
+          typeof s.firstTryCorrect === 'number' &&
+          Number.isFinite(s.firstTryCorrect) &&
+          s.firstTryCorrect >= 0
+            ? Math.min(answered, Math.floor(s.firstTryCorrect))
+            : 0;
+        statsBySkill[skill] = { answered, firstTryCorrect };
+      }
+    }
+  }
+
+  const unseenStickerIds: string[] = [];
+  if (Array.isArray(obj.unseenStickerIds)) {
+    for (const id of obj.unseenStickerIds) {
+      if (typeof id === 'string' && unlockedSet.has(id) && !unseenStickerIds.includes(id)) {
+        unseenStickerIds.push(id);
+      }
+    }
+  }
+
+  return {
+    unlockedStageByWorld,
+    starsByStage,
+    unlockedStickerIds: Array.from(unlockedSet),
+    stickerPlacements,
+    pickAndTraceEnabled: Boolean(obj.pickAndTraceEnabled ?? false),
+    statsBySkill,
+    totalEggsHatched:
+      typeof obj.totalEggsHatched === 'number' &&
+      Number.isFinite(obj.totalEggsHatched) &&
+      obj.totalEggsHatched >= 0
+        ? Math.floor(obj.totalEggsHatched)
+        : 0,
+    unseenStickerIds,
+  };
+}
+
+function sanitizeMazeTalesProgress(raw: unknown): MazeTalesProgress {
+  const def = createDefaultMazeTalesProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<MazeTalesProgress>;
+
+  const unlockedEpisodeByChapter: Record<number, number> = { ...def.unlockedEpisodeByChapter };
+  if (obj.unlockedEpisodeByChapter && typeof obj.unlockedEpisodeByChapter === 'object') {
+    for (let ch = 1; ch <= 8; ch++) {
+      const val = Number((obj.unlockedEpisodeByChapter as Record<string, unknown>)[ch]);
+      if (Number.isFinite(val) && val >= 1) {
+        unlockedEpisodeByChapter[ch] = Math.min(5, Math.floor(val));
+      }
+    }
+  }
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && lvl <= 40 && val >= 1 && val <= 3 ? Math.round(val) : null
+  );
+
+  const unlockedSet = new Set<string>();
+  if (Array.isArray(obj.unlockedHatIds)) {
+    for (const id of obj.unlockedHatIds) {
+      if (typeof id === 'string' && id.length > 0) {
+        unlockedSet.add(id);
+      }
+    }
+  }
+  const unlockedHatIds = Array.from(unlockedSet);
+
+  const selectedHatId =
+    typeof obj.selectedHatId === 'string' &&
+    (obj.selectedHatId === 'none' || unlockedSet.has(obj.selectedHatId))
+      ? obj.selectedHatId
+      : 'none';
+
+  return {
+    unlockedEpisodeByChapter,
+    starsByLevel,
+    unlockedHatIds,
+    selectedHatId,
+    dpadEnabled: Boolean(obj.dpadEnabled ?? false),
+  };
+}
+
+function sanitizePixelSnapshot(raw: unknown, expectedLevelId: number): PixelPalsSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<PixelPalsSnapshot>;
+  if (typeof s.painted !== 'string' || s.painted.length === 0 || s.painted.length > 600) {
+    return null;
+  }
+  const cleanNum = (v: unknown, min = 0) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : min;
+  const powerUps: PixelPalsPowerUpKind[] = Array.isArray(s.powerUps)
+    ? s.powerUps
+        .filter((p): p is PixelPalsPowerUpKind =>
+          typeof p === 'string' && (VALID_PIXEL_POWERUPS as readonly string[]).includes(p)
+        )
+        .slice(0, 2)
+    : [];
+  const sparkleFound = Array.isArray(s.sparkleFound)
+    ? s.sparkleFound.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0)
+    : [];
+
+  return {
+    levelId: expectedLevelId,
+    painted: s.painted,
+    stage: s.stage === 2 ? 2 : 1,
+    selectedColor: Math.floor(cleanNum(s.selectedColor, 0)),
+    streak: Math.floor(cleanNum(s.streak, 0)),
+    bestStreak: Math.floor(cleanNum(s.bestStreak, 0)),
+    cellPoints: Math.floor(cleanNum(s.cellPoints, 0)),
+    colorClearPoints: Math.floor(cleanNum(s.colorClearPoints, 0)),
+    sparklePoints: Math.floor(cleanNum(s.sparklePoints, 0)),
+    sparkleFound,
+    mistakes: Math.floor(cleanNum(s.mistakes, 0)),
+    magnifierUses: Math.floor(cleanNum(s.magnifierUses, 0)),
+    comboMeter: Math.floor(cleanNum(s.comboMeter, 0)),
+    powerUps,
+    elapsed: cleanNum(s.elapsed, 0),
+    mysteryRevealed: Boolean(s.mysteryRevealed),
+    rngState: Math.floor(cleanNum(s.rngState, 0)),
+  };
+}
+
+function sanitizePixelPalsProgress(raw: unknown): PixelPalsProgress {
+  const def = createDefaultPixelPalsProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<PixelPalsProgress>;
+
+  const highestUnlockedLevel =
+    typeof obj.highestUnlockedLevel === 'number' &&
+    Number.isFinite(obj.highestUnlockedLevel) &&
+    obj.highestUnlockedLevel >= 1
+      ? Math.min(36, Math.floor(obj.highestUnlockedLevel))
+      : 1;
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && lvl <= 36 && val >= 1 && val <= 3 ? Math.round(val) : null
+  );
+  const bestScoreByLevel = sanitizeNumberMap(obj.bestScoreByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && lvl <= 36 && Number.isFinite(val) && val > 0
+      ? Math.floor(val)
+      : null
+  );
+  const bestTimeByLevel = sanitizeNumberMap(obj.bestTimeByLevel, (lvl, val) =>
+    Number.isInteger(lvl) && lvl >= 1 && lvl <= 36 && Number.isFinite(val) && val > 0
+      ? Math.round(val * 10) / 10
+      : null
+  );
+
+  const snapshotsByLevel: Record<number, PixelPalsSnapshot> = {};
+  if (obj.snapshotsByLevel && typeof obj.snapshotsByLevel === 'object') {
+    for (const [k, v] of Object.entries(obj.snapshotsByLevel)) {
+      const lvl = Number(k);
+      if (!Number.isInteger(lvl) || lvl < 1 || lvl > 36) continue;
+      const clean = sanitizePixelSnapshot(v, lvl);
+      if (clean) snapshotsByLevel[lvl] = clean;
+    }
+  }
+
+  const unlockedSet = new Set<string>([DEFAULT_PIXEL_EFFECT_ID]);
+  if (Array.isArray(obj.unlockedEffectIds)) {
+    for (const id of obj.unlockedEffectIds) {
+      if (typeof id === 'string' && id.length > 0) unlockedSet.add(id);
+    }
+  }
+  const unlockedEffectIds = Array.from(unlockedSet);
+  const selectedEffectId =
+    typeof obj.selectedEffectId === 'string' && unlockedSet.has(obj.selectedEffectId)
+      ? obj.selectedEffectId
+      : DEFAULT_PIXEL_EFFECT_ID;
+
+  return {
+    highestUnlockedLevel,
+    starsByLevel,
+    bestScoreByLevel,
+    bestTimeByLevel,
+    snapshotsByLevel,
+    unlockedEffectIds,
+    selectedEffectId,
+  };
+}
+
+function sanitizeState(raw: unknown): AppStorageState {
+  const def = createDefaultState();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<AppStorageState>;
+  const validIds: ProfileId[] = ['dino', 'bunny', 'fox'];
+  const activeProfileId =
+    obj.activeProfileId && validIds.includes(obj.activeProfileId) ? obj.activeProfileId : null;
+
+  const audio: AudioSettings = {
+    muted: Boolean(obj.audio?.muted ?? def.audio.muted),
+    sfxEnabled: Boolean(obj.audio?.sfxEnabled ?? def.audio.sfxEnabled),
+    musicEnabled: Boolean(obj.audio?.musicEnabled ?? def.audio.musicEnabled),
+  };
+
+  const profiles: Record<ProfileId, ProfileData> = {
+    dino: {
+      id: 'dino',
+      snake: sanitizeSnakeProgress(obj.profiles?.dino?.snake),
+      roll: sanitizeRollProgress(obj.profiles?.dino?.roll),
+      starPop: sanitizeStarPopProgress(obj.profiles?.dino?.starPop),
+      jellyBlocks: sanitizeJellyBlocksProgress(obj.profiles?.dino?.jellyBlocks),
+      turbo: sanitizeTinyTurboProgress(obj.profiles?.dino?.turbo),
+      mathPlay: sanitizeMathPlayProgress(obj.profiles?.dino?.mathPlay),
+      mazeTales: sanitizeMazeTalesProgress(obj.profiles?.dino?.mazeTales),
+      pixelPals: sanitizePixelPalsProgress(obj.profiles?.dino?.pixelPals),
+    },
+    bunny: {
+      id: 'bunny',
+      snake: sanitizeSnakeProgress(obj.profiles?.bunny?.snake),
+      roll: sanitizeRollProgress(obj.profiles?.bunny?.roll),
+      starPop: sanitizeStarPopProgress(obj.profiles?.bunny?.starPop),
+      jellyBlocks: sanitizeJellyBlocksProgress(obj.profiles?.bunny?.jellyBlocks),
+      turbo: sanitizeTinyTurboProgress(obj.profiles?.bunny?.turbo),
+      mathPlay: sanitizeMathPlayProgress(obj.profiles?.bunny?.mathPlay),
+      mazeTales: sanitizeMazeTalesProgress(obj.profiles?.bunny?.mazeTales),
+      pixelPals: sanitizePixelPalsProgress(obj.profiles?.bunny?.pixelPals),
+    },
+    fox: {
+      id: 'fox',
+      snake: sanitizeSnakeProgress(obj.profiles?.fox?.snake),
+      roll: sanitizeRollProgress(obj.profiles?.fox?.roll),
+      starPop: sanitizeStarPopProgress(obj.profiles?.fox?.starPop),
+      jellyBlocks: sanitizeJellyBlocksProgress(obj.profiles?.fox?.jellyBlocks),
+      turbo: sanitizeTinyTurboProgress(obj.profiles?.fox?.turbo),
+      mathPlay: sanitizeMathPlayProgress(obj.profiles?.fox?.mathPlay),
+      mazeTales: sanitizeMazeTalesProgress(obj.profiles?.fox?.mazeTales),
+      pixelPals: sanitizePixelPalsProgress(obj.profiles?.fox?.pixelPals),
+    },
+  };
+
+  const validTurboDiffs: readonly TinyTurboDifficulty[] = ['toddler', 'arcade', 'pro'];
+  const tinyTurboDifficulty: TinyTurboDifficulty =
+    typeof obj.tinyTurboDifficulty === 'string' &&
+    (validTurboDiffs as readonly string[]).includes(obj.tinyTurboDifficulty)
+      ? (obj.tinyTurboDifficulty as TinyTurboDifficulty)
+      : 'arcade';
+
+  return {
+    version: CURRENT_VERSION,
+    activeProfileId,
+    audio,
+    starPopToddlerMode: Boolean(obj.starPopToddlerMode ?? false),
+    tinyTurboDifficulty,
+    tinyTurboToddlerAssist: tinyTurboDifficulty === 'toddler',
+    mathPlaySettings: sanitizeMathPlaySettings(obj.mathPlaySettings),
+    mazeTalesToddlerAssist:
+      typeof obj.mazeTalesToddlerAssist === 'boolean' ? obj.mazeTalesToddlerAssist : true,
+    mazeTalesCompactMazes: Boolean(obj.mazeTalesCompactMazes ?? false),
+    mazeTalesStoryMusic:
+      typeof obj.mazeTalesStoryMusic === 'boolean' ? obj.mazeTalesStoryMusic : true,
+    mazeTalesPeacefulMode: Boolean(obj.mazeTalesPeacefulMode ?? false),
+    pixelPalsHintTint:
+      typeof obj.pixelPalsHintTint === 'boolean' ? obj.pixelPalsHintTint : true,
+    pixelPalsWorldMusic:
+      typeof obj.pixelPalsWorldMusic === 'boolean' ? obj.pixelPalsWorldMusic : true,
+    pixelPalsAutoHint:
+      typeof obj.pixelPalsAutoHint === 'boolean' ? obj.pixelPalsAutoHint : true,
+    profiles,
+  };
+}
+
+export type StoreListener = (state: AppStorageState) => void;
+
+export class AppStore {
+  private state: AppStorageState;
+  private storage: StorageLike | null;
+  private listeners = new Set<StoreListener>();
+
+  constructor(storage?: StorageLike | null) {
+    this.storage = storage !== undefined ? storage : getBrowserStorage();
+    this.state = this.load();
+  }
+
+  private load(): AppStorageState {
+    if (!this.storage) return createDefaultState();
+    try {
+      const raw = this.storage.getItem(STORAGE_KEY);
+      if (!raw) return createDefaultState();
+      return sanitizeState(JSON.parse(raw));
+    } catch {
+      return createDefaultState();
+    }
+  }
+
+  private persist(): void {
+    if (this.storage) {
+      try {
+        this.storage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      } catch {
+        // Ignore private browsing / quota errors gracefully
+      }
+    }
+    for (const listener of this.listeners) {
+      listener(this.state);
+    }
+  }
+
+  subscribe(listener: StoreListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  getState(): AppStorageState {
+    return this.state;
+  }
+
+  getProfile(id: ProfileId): ProfileData {
+    return this.state.profiles[id];
+  }
+
+  setActiveProfile(id: ProfileId | null): void {
+    this.state = { ...this.state, activeProfileId: id };
+    this.persist();
+  }
+
+  updateAudio(patch: Partial<AudioSettings>): void {
+    this.state = {
+      ...this.state,
+      audio: { ...this.state.audio, ...patch },
+    };
+    this.persist();
+  }
+
+  toggleMute(): boolean {
+    const nextMuted = !this.state.audio.muted;
+    this.updateAudio({ muted: nextMuted });
+    return nextMuted;
+  }
+
+  setStarPopToddlerMode(enabled: boolean): void {
+    this.state = { ...this.state, starPopToddlerMode: Boolean(enabled) };
+    this.persist();
+  }
+
+  recordSnakeRun(
+    profileId: ProfileId,
+    stageId: number,
+    score: number,
+    starsEarned: number,
+    totalStages: number
+  ): { isNewHighScore: boolean; unlockedNextStage: boolean } {
+    const cleanScore = Math.max(0, Math.floor(score));
+    const cleanStars = Math.max(0, Math.min(3, Math.round(starsEarned)));
+    const prev = this.state.profiles[profileId].snake;
+
+    const prevBest = prev.highScoresByLevel[stageId] ?? 0;
+    const isNewHighScore = cleanScore > prevBest && cleanScore > 0;
+    const nextBest = Math.max(prevBest, cleanScore);
+
+    const prevStars = prev.starsByLevel[stageId] ?? 0;
+    const nextStars = Math.max(prevStars, cleanStars);
+
+    const canUnlockNext = cleanStars >= 1 && stageId < totalStages;
+    const nextUnlocked = canUnlockNext
+      ? Math.min(totalStages, Math.max(prev.highestUnlockedLevel, stageId + 1))
+      : prev.highestUnlockedLevel;
+    const unlockedNextStage = nextUnlocked > prev.highestUnlockedLevel;
+
+    const nextStarsByLevel = { ...prev.starsByLevel };
+    if (nextStars >= 1) {
+      nextStarsByLevel[stageId] = nextStars;
+    }
+
+    const nextHighScores = { ...prev.highScoresByLevel };
+    if (nextBest > 0) {
+      nextHighScores[stageId] = nextBest;
+    }
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          snake: {
+            ...prev,
+            highestUnlockedLevel: nextUnlocked,
+            starsByLevel: nextStarsByLevel,
+            highScoresByLevel: nextHighScores,
+          },
+        },
+      },
+    };
+    this.persist();
+
+    return { isNewHighScore, unlockedNextStage };
+  }
+
+  setSnakeCosmetics(profileId: ProfileId, skinId: string, hatId: string): void {
+    const prev = this.state.profiles[profileId].snake;
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          snake: {
+            ...prev,
+            selectedSkinId: skinId,
+            selectedHatId: hatId,
+          },
+        },
+      },
+    };
+    this.persist();
+  }
+
+  unlockSnakeLevelsUpTo(profileId: ProfileId, stageId: number, totalStages: number): void {
+    const target = Math.max(1, Math.min(totalStages, Math.floor(stageId)));
+    const prev = this.state.profiles[profileId].snake;
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          snake: {
+            ...prev,
+            highestUnlockedLevel: Math.max(prev.highestUnlockedLevel, target),
+          },
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordRollRun(
+    profileId: ProfileId,
+    stageId: number,
+    coinsCollected: number,
+    starsEarned: number,
+    totalStages: number
+  ): { isNewHighScore: boolean; unlockedNextStage: boolean; capsuleReady: boolean } {
+    const cleanCoins = Math.max(0, Math.floor(coinsCollected));
+    const cleanStars = Math.max(0, Math.min(3, Math.round(starsEarned)));
+    const prev = this.state.profiles[profileId].roll;
+
+    const prevBest = prev.highScoresByLevel[stageId] ?? 0;
+    const isNewHighScore = cleanCoins > prevBest && cleanCoins > 0;
+    const nextBest = Math.max(prevBest, cleanCoins);
+
+    const prevStars = prev.starsByLevel[stageId] ?? 0;
+    const nextStars = Math.max(prevStars, cleanStars);
+
+    const canUnlockNext = cleanStars >= 1 && stageId < totalStages;
+    const nextUnlocked = canUnlockNext
+      ? Math.min(totalStages, Math.max(prev.highestUnlockedLevel, stageId + 1))
+      : prev.highestUnlockedLevel;
+    const unlockedNextStage = nextUnlocked > prev.highestUnlockedLevel;
+
+    const nextStarsByLevel = { ...prev.starsByLevel };
+    if (nextStars >= 1) {
+      nextStarsByLevel[stageId] = nextStars;
+    }
+
+    const nextHighScores = { ...prev.highScoresByLevel };
+    if (nextBest > 0) {
+      nextHighScores[stageId] = nextBest;
+    }
+
+    const nextCoinBank = prev.coinBank + cleanCoins;
+    const nextTotalCoins = prev.totalCoinsEarned + cleanCoins;
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          roll: {
+            ...prev,
+            highestUnlockedLevel: nextUnlocked,
+            starsByLevel: nextStarsByLevel,
+            highScoresByLevel: nextHighScores,
+            coinBank: nextCoinBank,
+            totalCoinsEarned: nextTotalCoins,
+          },
+        },
+      },
+    };
+    this.persist();
+
+    return {
+      isNewHighScore,
+      unlockedNextStage,
+      capsuleReady: nextCoinBank >= ROLL_CAPSULE_COST,
+    };
+  }
+
+  openRollCapsule(
+    profileId: ProfileId,
+    allSkinIds: readonly string[],
+    randomFn: () => number = Math.random
+  ): { unlockedSkinId: string | null; allUnlocked: boolean; remainingBank: number } | null {
+    const prev = this.state.profiles[profileId].roll;
+    if (prev.coinBank < ROLL_CAPSULE_COST) {
+      return null;
+    }
+
+    const locked = allSkinIds.filter((id) => !prev.unlockedSkinIds.includes(id));
+    const remainingBank = prev.coinBank - ROLL_CAPSULE_COST;
+
+    if (locked.length === 0) {
+      this.state = {
+        ...this.state,
+        profiles: {
+          ...this.state.profiles,
+          [profileId]: {
+            ...this.state.profiles[profileId],
+            roll: {
+              ...prev,
+              coinBank: remainingBank,
+            },
+          },
+        },
+      };
+      this.persist();
+      return { unlockedSkinId: null, allUnlocked: true, remainingBank };
+    }
+
+    const pickIdx = Math.max(0, Math.min(locked.length - 1, Math.floor(randomFn() * locked.length)));
+    const unlockedSkinId = locked[pickIdx];
+    const nextUnlockedSkins = [...prev.unlockedSkinIds, unlockedSkinId];
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          roll: {
+            ...prev,
+            coinBank: remainingBank,
+            unlockedSkinIds: nextUnlockedSkins,
+            selectedSkinId: unlockedSkinId,
+          },
+        },
+      },
+    };
+    this.persist();
+
+    return {
+      unlockedSkinId,
+      allUnlocked: nextUnlockedSkins.length >= allSkinIds.length,
+      remainingBank,
+    };
+  }
+
+  setRollSkin(profileId: ProfileId, skinId: string): void {
+    const prev = this.state.profiles[profileId].roll;
+    if (!prev.unlockedSkinIds.includes(skinId)) return;
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          roll: {
+            ...prev,
+            selectedSkinId: skinId,
+          },
+        },
+      },
+    };
+    this.persist();
+  }
+
+  unlockRollLevelsUpTo(profileId: ProfileId, stageId: number, totalStages: number): void {
+    const target = Math.max(1, Math.min(totalStages, Math.floor(stageId)));
+    const prev = this.state.profiles[profileId].roll;
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          roll: {
+            ...prev,
+            highestUnlockedLevel: Math.max(prev.highestUnlockedLevel, target),
+          },
+        },
+      },
+    };
+    this.persist();
+  }
+
+  unlockAllRollSkins(profileId: ProfileId, allSkinIds: readonly string[]): void {
+    const prev = this.state.profiles[profileId].roll;
+    const merged = Array.from(new Set([...prev.unlockedSkinIds, ...allSkinIds]));
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          roll: {
+            ...prev,
+            unlockedSkinIds: merged,
+          },
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordStarPopRun(
+    profileId: ProfileId,
+    stageId: number,
+    score: number,
+    starsEarned: number,
+    totalStages: number
+  ): { isNewHighScore: boolean; unlockedNextStage: boolean } {
+    const cleanScore = Math.max(0, Math.floor(score));
+    const cleanStars = Math.max(0, Math.min(3, Math.round(starsEarned)));
+    const prev = this.state.profiles[profileId].starPop;
+
+    const prevBest = prev.highScoresByLevel[stageId] ?? 0;
+    const isNewHighScore = cleanScore > prevBest && cleanScore > 0;
+    const nextBest = Math.max(prevBest, cleanScore);
+
+    const prevStars = prev.starsByLevel[stageId] ?? 0;
+    const nextStars = Math.max(prevStars, cleanStars);
+
+    const canUnlockNext = cleanStars >= 1 && stageId < totalStages;
+    const nextUnlocked = canUnlockNext
+      ? Math.min(totalStages, Math.max(prev.highestUnlockedLevel, stageId + 1))
+      : prev.highestUnlockedLevel;
+    const unlockedNextStage = nextUnlocked > prev.highestUnlockedLevel;
+
+    const nextStarsByLevel = { ...prev.starsByLevel };
+    if (nextStars >= 1) {
+      nextStarsByLevel[stageId] = nextStars;
+    }
+
+    const nextHighScores = { ...prev.highScoresByLevel };
+    if (nextBest > 0) {
+      nextHighScores[stageId] = nextBest;
+    }
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          starPop: {
+            ...prev,
+            highestUnlockedLevel: nextUnlocked,
+            starsByLevel: nextStarsByLevel,
+            highScoresByLevel: nextHighScores,
+          },
+        },
+      },
+    };
+    this.persist();
+
+    return { isNewHighScore, unlockedNextStage };
+  }
+
+  setStarPopCosmetics(profileId: ProfileId, shipId: string, shotId: string): void {
+    const prev = this.state.profiles[profileId].starPop;
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          starPop: {
+            ...prev,
+            selectedShipId: shipId,
+            selectedShotId: shotId,
+          },
+        },
+      },
+    };
+    this.persist();
+  }
+
+  unlockStarPopLevelsUpTo(profileId: ProfileId, stageId: number, totalStages: number): void {
+    const target = Math.max(1, Math.min(totalStages, Math.floor(stageId)));
+    const prev = this.state.profiles[profileId].starPop;
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          starPop: {
+            ...prev,
+            highestUnlockedLevel: Math.max(prev.highestUnlockedLevel, target),
+          },
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordJellyBlocksRun(
+    profileId: ProfileId,
+    mode: JellyBlocksMode,
+    score: number,
+    starsEarned: number
+  ): { isNewHighScore: boolean } {
+    const cleanScore = Math.max(0, Math.floor(score));
+    const cleanStars = Math.max(0, Math.min(3, Math.round(starsEarned)));
+    const prev = this.state.profiles[profileId].jellyBlocks;
+
+    const prevBest = mode === 'falling' ? prev.bestScoreFalling : prev.bestScorePlacement;
+    const isNewHighScore = cleanScore > prevBest && cleanScore > 0;
+    const nextBest = Math.max(prevBest, cleanScore);
+
+    const prevStars = mode === 'falling' ? prev.starsFalling : prev.starsPlacement;
+    const nextStars = Math.max(prevStars, cleanStars);
+
+    const nextJellyBlocks: JellyBlocksProgress =
+      mode === 'falling'
+        ? {
+            ...prev,
+            bestScoreFalling: nextBest,
+            starsFalling: nextStars,
+          }
+        : {
+            ...prev,
+            bestScorePlacement: nextBest,
+            starsPlacement: nextStars,
+          };
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          jellyBlocks: nextJellyBlocks,
+        },
+      },
+    };
+    this.persist();
+
+    return { isNewHighScore };
+  }
+
+  setTinyTurboDifficulty(difficulty: TinyTurboDifficulty): void {
+    const clean: TinyTurboDifficulty =
+      difficulty === 'toddler' || difficulty === 'pro' ? difficulty : 'arcade';
+    this.state = {
+      ...this.state,
+      tinyTurboDifficulty: clean,
+      tinyTurboToddlerAssist: clean === 'toddler',
+    };
+    this.persist();
+  }
+
+  setTinyTurboToddlerAssist(enabled: boolean): void {
+    this.setTinyTurboDifficulty(enabled ? 'toddler' : 'arcade');
+  }
+
+  private updateTurbo(profileId: ProfileId, next: TinyTurboProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          turbo: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordTurboRun(
+    profileId: ProfileId,
+    stageId: number,
+    coinsCollected: number,
+    starsEarned: number,
+    totalStages: number
+  ): { isNewHighScore: boolean; unlockedNextStage: boolean } {
+    const cleanCoins = Math.max(0, Math.floor(coinsCollected));
+    const cleanStars = Math.max(0, Math.min(3, Math.round(starsEarned)));
+    const prev = this.state.profiles[profileId].turbo;
+
+    const prevBest = prev.highScoresByLevel[stageId] ?? 0;
+    const isNewHighScore = cleanCoins > prevBest && cleanCoins > 0;
+    const nextBest = Math.max(prevBest, cleanCoins);
+
+    const prevStars = prev.starsByLevel[stageId] ?? 0;
+    const nextStars = Math.max(prevStars, cleanStars);
+
+    const canUnlockNext = cleanStars >= 1 && stageId < totalStages;
+    const nextUnlocked = canUnlockNext
+      ? Math.min(totalStages, Math.max(prev.highestUnlockedLevel, stageId + 1))
+      : prev.highestUnlockedLevel;
+    const unlockedNextStage = nextUnlocked > prev.highestUnlockedLevel;
+
+    const nextStarsByLevel = { ...prev.starsByLevel };
+    if (nextStars >= 1) {
+      nextStarsByLevel[stageId] = nextStars;
+    }
+
+    const nextHighScores = { ...prev.highScoresByLevel };
+    if (nextBest > 0) {
+      nextHighScores[stageId] = nextBest;
+    }
+
+    this.updateTurbo(profileId, {
+      ...prev,
+      highestUnlockedLevel: nextUnlocked,
+      starsByLevel: nextStarsByLevel,
+      highScoresByLevel: nextHighScores,
+      coinBank: prev.coinBank + cleanCoins,
+      totalCoinsEarned: prev.totalCoinsEarned + cleanCoins,
+    });
+
+    return { isNewHighScore, unlockedNextStage };
+  }
+
+  /** Direct 1-tap coin unlock. Deducts coinBank and auto-equips. Returns false if owned or unaffordable. */
+  unlockTurboCar(profileId: ProfileId, carId: string, price: number): boolean {
+    const prev = this.state.profiles[profileId].turbo;
+    const cleanPrice = Math.max(0, Math.floor(price));
+    if (!carId || prev.unlockedCarIds.includes(carId)) return false;
+    if (prev.coinBank < cleanPrice) return false;
+
+    this.updateTurbo(profileId, {
+      ...prev,
+      coinBank: prev.coinBank - cleanPrice,
+      unlockedCarIds: [...prev.unlockedCarIds, carId],
+      selectedCarId: carId,
+    });
+    return true;
+  }
+
+  /** Updates equipped cosmetics. A car id is ignored unless that car is unlocked. */
+  setTurboCosmetics(
+    profileId: ProfileId,
+    cosmetics: { carId?: string; paintId?: string; trailId?: string }
+  ): void {
+    const prev = this.state.profiles[profileId].turbo;
+    const next: TinyTurboProgress = { ...prev };
+    if (cosmetics.carId !== undefined && prev.unlockedCarIds.includes(cosmetics.carId)) {
+      next.selectedCarId = cosmetics.carId;
+    }
+    if (typeof cosmetics.paintId === 'string' && cosmetics.paintId.length > 0) {
+      next.selectedPaintId = cosmetics.paintId;
+    }
+    if (typeof cosmetics.trailId === 'string' && cosmetics.trailId.length > 0) {
+      next.selectedTrailId = cosmetics.trailId;
+    }
+    this.updateTurbo(profileId, next);
+  }
+
+  unlockTurboLevelsUpTo(profileId: ProfileId, stageId: number, totalStages: number): void {
+    const target = Math.max(1, Math.min(totalStages, Math.floor(stageId)));
+    const prev = this.state.profiles[profileId].turbo;
+    this.updateTurbo(profileId, {
+      ...prev,
+      highestUnlockedLevel: Math.max(prev.highestUnlockedLevel, target),
+    });
+  }
+
+  unlockAllTurboCars(profileId: ProfileId, allCarIds: readonly string[]): void {
+    const prev = this.state.profiles[profileId].turbo;
+    const set = new Set<string>(prev.unlockedCarIds);
+    for (const id of allCarIds) set.add(id);
+    this.updateTurbo(profileId, {
+      ...prev,
+      unlockedCarIds: Array.from(set),
+    });
+  }
+
+  // ---- Math Play ----
+
+  private updateMathPlay(profileId: ProfileId, next: MathPlayProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          mathPlay: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  setMathPlaySettings(patch: Partial<MathPlaySettings>): void {
+    this.state = {
+      ...this.state,
+      mathPlaySettings: sanitizeMathPlaySettings({
+        ...this.state.mathPlaySettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  setMathPickAndTrace(profileId: ProfileId, enabled: boolean): void {
+    const prev = this.state.profiles[profileId].mathPlay;
+    this.updateMathPlay(profileId, {
+      ...prev,
+      pickAndTraceEnabled: Boolean(enabled),
+    });
+  }
+
+  /**
+   * Records a completed Math Play stage (or Surprise Mix when stageId is null),
+   * unlocks next stage within the world, accumulates skill report stats,
+   * and hatches a new collectible sticker when available.
+   */
+  recordMathPlayStage(params: {
+    profileId: ProfileId;
+    worldId: number | null;
+    stageInWorld: number | null;
+    stageId: number | null;
+    starsEarned: number;
+    skillDeltas: Partial<Record<MathPlaySkillId, MathPlaySkillStats>>;
+    allStickerIds: readonly string[];
+    rng?: () => number;
+  }): { unlockedNextStage: boolean; hatchedStickerId: string | null } {
+    const {
+      profileId,
+      worldId,
+      stageInWorld,
+      stageId,
+      starsEarned,
+      skillDeltas,
+      allStickerIds,
+      rng = Math.random,
+    } = params;
+    const prev = this.state.profiles[profileId].mathPlay;
+    const cleanStars = Math.max(1, Math.min(3, Math.round(starsEarned)));
+
+    const nextStarsByStage = { ...prev.starsByStage };
+    if (stageId !== null && stageId >= 1 && stageId <= 30) {
+      nextStarsByStage[stageId] = Math.max(prev.starsByStage[stageId] ?? 0, cleanStars);
+    }
+
+    const nextUnlockedByWorld = { ...prev.unlockedStageByWorld };
+    let unlockedNextStage = false;
+    if (worldId !== null && worldId >= 1 && worldId <= 6 && stageInWorld !== null) {
+      const currentUnlocked = prev.unlockedStageByWorld[worldId] ?? 1;
+      const target = Math.min(5, Math.max(currentUnlocked, stageInWorld + 1));
+      if (target > currentUnlocked) {
+        unlockedNextStage = true;
+      }
+      nextUnlockedByWorld[worldId] = target;
+    }
+
+    const nextStats: Record<MathPlaySkillId, MathPlaySkillStats> = {
+      counting: { ...prev.statsBySkill.counting },
+      compare: { ...prev.statsBySkill.compare },
+      addition: { ...prev.statsBySkill.addition },
+      subtraction: { ...prev.statsBySkill.subtraction },
+      sequence: { ...prev.statsBySkill.sequence },
+      tracing: { ...prev.statsBySkill.tracing },
+    };
+    for (const skill of MATH_PLAY_SKILLS) {
+      const delta = skillDeltas[skill];
+      if (!delta) continue;
+      const addAnswered = Math.max(0, Math.floor(delta.answered));
+      const addFirstTry = Math.max(0, Math.min(addAnswered, Math.floor(delta.firstTryCorrect)));
+      nextStats[skill] = {
+        answered: nextStats[skill].answered + addAnswered,
+        firstTryCorrect: nextStats[skill].firstTryCorrect + addFirstTry,
+      };
+    }
+
+    // Pick a locked sticker to hatch (null if all already unlocked)
+    const ownedSet = new Set(prev.unlockedStickerIds);
+    const locked = allStickerIds.filter((id) => !ownedSet.has(id));
+    let hatchedStickerId: string | null = null;
+    const nextUnlockedStickers = [...prev.unlockedStickerIds];
+    const nextUnseen = [...prev.unseenStickerIds];
+    if (locked.length > 0) {
+      const pickIdx = Math.min(locked.length - 1, Math.max(0, Math.floor(rng() * locked.length)));
+      hatchedStickerId = locked[pickIdx];
+      nextUnlockedStickers.push(hatchedStickerId);
+      if (!nextUnseen.includes(hatchedStickerId)) {
+        nextUnseen.push(hatchedStickerId);
+      }
+    }
+
+    this.updateMathPlay(profileId, {
+      ...prev,
+      unlockedStageByWorld: nextUnlockedByWorld,
+      starsByStage: nextStarsByStage,
+      unlockedStickerIds: nextUnlockedStickers,
+      statsBySkill: nextStats,
+      totalEggsHatched: prev.totalEggsHatched + 1,
+      unseenStickerIds: nextUnseen,
+    });
+
+    return { unlockedNextStage, hatchedStickerId };
+  }
+
+  placeMathSticker(profileId: ProfileId, placement: MathPlayStickerPlacement): void {
+    const prev = this.state.profiles[profileId].mathPlay;
+    if (!prev.unlockedStickerIds.includes(placement.stickerId)) return;
+    const clamped: MathPlayStickerPlacement = {
+      ...placement,
+      xPct: Math.max(8, Math.min(92, placement.xPct)),
+      yPct: Math.max(12, Math.min(88, placement.yPct)),
+    };
+    const existingIdx = prev.stickerPlacements.findIndex(
+      (p) => p.instanceId === clamped.instanceId
+    );
+    const nextPlacements =
+      existingIdx >= 0
+        ? prev.stickerPlacements.map((p, i) => (i === existingIdx ? clamped : p))
+        : [...prev.stickerPlacements.slice(-59), clamped];
+    this.updateMathPlay(profileId, {
+      ...prev,
+      stickerPlacements: nextPlacements,
+    });
+  }
+
+  removeMathSticker(profileId: ProfileId, instanceId: string): void {
+    const prev = this.state.profiles[profileId].mathPlay;
+    this.updateMathPlay(profileId, {
+      ...prev,
+      stickerPlacements: prev.stickerPlacements.filter((p) => p.instanceId !== instanceId),
+    });
+  }
+
+  clearMathStickersOnBackdrop(profileId: ProfileId, backdropId: MathPlayBackdropId): void {
+    const prev = this.state.profiles[profileId].mathPlay;
+    this.updateMathPlay(profileId, {
+      ...prev,
+      stickerPlacements: prev.stickerPlacements.filter((p) => p.backdropId !== backdropId),
+    });
+  }
+
+  markMathStickersSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].mathPlay;
+    if (prev.unseenStickerIds.length === 0) return;
+    this.updateMathPlay(profileId, {
+      ...prev,
+      unseenStickerIds: [],
+    });
+  }
+
+  unlockAllMathStages(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].mathPlay;
+    this.updateMathPlay(profileId, {
+      ...prev,
+      unlockedStageByWorld: { 1: 5, 2: 5, 3: 5, 4: 5, 5: 5, 6: 5 },
+    });
+  }
+
+  unlockAllMathStickers(profileId: ProfileId, allStickerIds: readonly string[]): void {
+    const prev = this.state.profiles[profileId].mathPlay;
+    const merged = Array.from(new Set([...prev.unlockedStickerIds, ...allStickerIds]));
+    this.updateMathPlay(profileId, {
+      ...prev,
+      unlockedStickerIds: merged,
+    });
+  }
+
+  // ---- Maze Tales ----
+
+  setMazeTalesToddlerAssist(enabled: boolean): void {
+    this.state = { ...this.state, mazeTalesToddlerAssist: Boolean(enabled) };
+    this.persist();
+  }
+
+  setMazeTalesCompactMazes(enabled: boolean): void {
+    this.state = { ...this.state, mazeTalesCompactMazes: Boolean(enabled) };
+    this.persist();
+  }
+
+  setMazeTalesStoryMusic(enabled: boolean): void {
+    this.state = { ...this.state, mazeTalesStoryMusic: Boolean(enabled) };
+    this.persist();
+  }
+
+  setMazeTalesPeacefulMode(enabled: boolean): void {
+    this.state = { ...this.state, mazeTalesPeacefulMode: Boolean(enabled) };
+    this.persist();
+  }
+
+  private updateMazeTales(profileId: ProfileId, next: MazeTalesProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          mazeTales: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordMazeTalesRun(
+    profileId: ProfileId,
+    levelId: number,
+    chapterId: number,
+    episodeNum: number,
+    starsEarned: number,
+    chapterHatId?: string
+  ): { isNewSticker: boolean; unlockedNextEpisode: boolean; unlockedHatId: string | null } {
+    const cleanStars = Math.max(1, Math.min(3, Math.round(starsEarned)));
+    const prev = this.state.profiles[profileId].mazeTales;
+
+    const prevStars = prev.starsByLevel[levelId] ?? 0;
+    const isNewSticker = prevStars === 0;
+    const nextStars = Math.max(prevStars, cleanStars);
+
+    const prevUnlocked = prev.unlockedEpisodeByChapter[chapterId] ?? 1;
+    const targetEpisode = Math.min(5, Math.max(prevUnlocked, episodeNum + 1));
+    const unlockedNextEpisode = targetEpisode > prevUnlocked;
+
+    let unlockedHatId: string | null = null;
+    const nextHats = [...prev.unlockedHatIds];
+    if (episodeNum >= 5 && chapterHatId && !nextHats.includes(chapterHatId)) {
+      nextHats.push(chapterHatId);
+      unlockedHatId = chapterHatId;
+    }
+
+    this.updateMazeTales(profileId, {
+      ...prev,
+      unlockedEpisodeByChapter: {
+        ...prev.unlockedEpisodeByChapter,
+        [chapterId]: targetEpisode,
+      },
+      starsByLevel: {
+        ...prev.starsByLevel,
+        [levelId]: nextStars,
+      },
+      unlockedHatIds: nextHats,
+    });
+
+    return { isNewSticker, unlockedNextEpisode, unlockedHatId };
+  }
+
+  setMazeTalesHat(profileId: ProfileId, hatId: string): void {
+    const prev = this.state.profiles[profileId].mazeTales;
+    if (hatId !== 'none' && !prev.unlockedHatIds.includes(hatId)) return;
+    this.updateMazeTales(profileId, {
+      ...prev,
+      selectedHatId: hatId,
+    });
+  }
+
+  setMazeTalesDpad(profileId: ProfileId, enabled: boolean): void {
+    const prev = this.state.profiles[profileId].mazeTales;
+    this.updateMazeTales(profileId, {
+      ...prev,
+      dpadEnabled: Boolean(enabled),
+    });
+  }
+
+  unlockAllMazeTalesEpisodes(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].mazeTales;
+    this.updateMazeTales(profileId, {
+      ...prev,
+      unlockedEpisodeByChapter: { 1: 5, 2: 5, 3: 5, 4: 5, 5: 5, 6: 5, 7: 5, 8: 5 },
+    });
+  }
+
+  unlockAllMazeTalesHats(profileId: ProfileId, allHatIds: readonly string[]): void {
+    const prev = this.state.profiles[profileId].mazeTales;
+    const merged = Array.from(new Set([...prev.unlockedHatIds, ...allHatIds]));
+    this.updateMazeTales(profileId, {
+      ...prev,
+      unlockedHatIds: merged,
+    });
+  }
+
+  // ---- Pixel Pals ----
+
+  setPixelPalsHintTint(enabled: boolean): void {
+    this.state = { ...this.state, pixelPalsHintTint: Boolean(enabled) };
+    this.persist();
+  }
+
+  setPixelPalsWorldMusic(enabled: boolean): void {
+    this.state = { ...this.state, pixelPalsWorldMusic: Boolean(enabled) };
+    this.persist();
+  }
+
+  setPixelPalsAutoHint(enabled: boolean): void {
+    this.state = { ...this.state, pixelPalsAutoHint: Boolean(enabled) };
+    this.persist();
+  }
+
+  private updatePixelPals(profileId: ProfileId, next: PixelPalsProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          pixelPals: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordPixelPalsRun(
+    profileId: ProfileId,
+    levelId: number,
+    score: number,
+    elapsedSec: number,
+    starsEarned: number,
+    unlockEffectId?: string | null,
+    totalLevels = 36
+  ): {
+    isNewBestScore: boolean;
+    isNewBestTime: boolean;
+    isFirstClear: boolean;
+    unlockedNextLevel: boolean;
+    unlockedEffectId: string | null;
+  } {
+    const cleanScore = Math.max(0, Math.floor(score));
+    const cleanTime = Math.max(0.1, Math.round(elapsedSec * 10) / 10);
+    const cleanStars = Math.max(1, Math.min(3, Math.round(starsEarned)));
+    const prev = this.state.profiles[profileId].pixelPals;
+
+    const prevStars = prev.starsByLevel[levelId] ?? 0;
+    const isFirstClear = prevStars === 0;
+    const nextStars = Math.max(prevStars, cleanStars);
+
+    const prevBestScore = prev.bestScoreByLevel[levelId] ?? 0;
+    const isNewBestScore = cleanScore > prevBestScore && cleanScore > 0;
+    const nextBestScore = Math.max(prevBestScore, cleanScore);
+
+    const prevBestTime = prev.bestTimeByLevel[levelId];
+    const isNewBestTime = prevBestTime === undefined || cleanTime < prevBestTime;
+    const nextBestTime = prevBestTime === undefined ? cleanTime : Math.min(prevBestTime, cleanTime);
+
+    const nextUnlocked = Math.min(totalLevels, Math.max(prev.highestUnlockedLevel, levelId + 1));
+    const unlockedNextLevel = nextUnlocked > prev.highestUnlockedLevel;
+
+    const nextSnapshots = { ...prev.snapshotsByLevel };
+    delete nextSnapshots[levelId];
+
+    let gainedEffect: string | null = null;
+    const nextEffects = [...prev.unlockedEffectIds];
+    if (unlockEffectId && !nextEffects.includes(unlockEffectId)) {
+      nextEffects.push(unlockEffectId);
+      gainedEffect = unlockEffectId;
+    }
+
+    this.updatePixelPals(profileId, {
+      ...prev,
+      highestUnlockedLevel: nextUnlocked,
+      starsByLevel: {
+        ...prev.starsByLevel,
+        [levelId]: nextStars,
+      },
+      bestScoreByLevel: {
+        ...prev.bestScoreByLevel,
+        [levelId]: nextBestScore,
+      },
+      bestTimeByLevel: {
+        ...prev.bestTimeByLevel,
+        [levelId]: nextBestTime,
+      },
+      snapshotsByLevel: nextSnapshots,
+      unlockedEffectIds: nextEffects,
+    });
+
+    return {
+      isNewBestScore,
+      isNewBestTime,
+      isFirstClear,
+      unlockedNextLevel,
+      unlockedEffectId: gainedEffect,
+    };
+  }
+
+  savePixelPalsSnapshot(profileId: ProfileId, snapshot: PixelPalsSnapshot): void {
+    const prev = this.state.profiles[profileId].pixelPals;
+    this.updatePixelPals(profileId, {
+      ...prev,
+      snapshotsByLevel: {
+        ...prev.snapshotsByLevel,
+        [snapshot.levelId]: snapshot,
+      },
+    });
+  }
+
+  clearPixelPalsSnapshot(profileId: ProfileId, levelId: number): void {
+    const prev = this.state.profiles[profileId].pixelPals;
+    if (!(levelId in prev.snapshotsByLevel)) return;
+    const nextSnapshots = { ...prev.snapshotsByLevel };
+    delete nextSnapshots[levelId];
+    this.updatePixelPals(profileId, {
+      ...prev,
+      snapshotsByLevel: nextSnapshots,
+    });
+  }
+
+  setPixelPalsEffect(profileId: ProfileId, effectId: string): void {
+    const prev = this.state.profiles[profileId].pixelPals;
+    if (!prev.unlockedEffectIds.includes(effectId)) return;
+    this.updatePixelPals(profileId, {
+      ...prev,
+      selectedEffectId: effectId,
+    });
+  }
+
+  unlockAllPixelPalsLevels(profileId: ProfileId, totalLevels = 36): void {
+    const prev = this.state.profiles[profileId].pixelPals;
+    this.updatePixelPals(profileId, {
+      ...prev,
+      highestUnlockedLevel: Math.max(prev.highestUnlockedLevel, totalLevels),
+    });
+  }
+
+  unlockAllPixelPalsEffects(profileId: ProfileId, allEffectIds: readonly string[]): void {
+    const prev = this.state.profiles[profileId].pixelPals;
+    const merged = Array.from(new Set([...prev.unlockedEffectIds, ...allEffectIds]));
+    this.updatePixelPals(profileId, {
+      ...prev,
+      unlockedEffectIds: merged,
+    });
+  }
+
+  resetProfile(profileId: ProfileId): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: createDefaultProfileData(profileId),
+      },
+    };
+    this.persist();
+  }
+}
+
+function getBrowserStorage(): StorageLike | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export const appStore = new AppStore();

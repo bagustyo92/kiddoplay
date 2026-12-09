@@ -1,0 +1,231 @@
+export type ProfileId = 'dino' | 'bunny' | 'fox';
+
+export interface ProfileDef {
+  id: ProfileId;
+  label: string;
+  color: string;
+  softBg: string;
+  borderColor: string;
+}
+
+export interface SnakeProgress {
+  highestUnlockedLevel: number;
+  starsByLevel: Record<number, number>;
+  highScoresByLevel: Record<number, number>;
+  selectedSkinId: string;
+  selectedHatId: string;
+}
+
+export interface RollProgress {
+  highestUnlockedLevel: number;
+  starsByLevel: Record<number, number>;
+  highScoresByLevel: Record<number, number>;
+  coinBank: number;
+  totalCoinsEarned: number;
+  unlockedSkinIds: string[];
+  selectedSkinId: string;
+}
+
+export interface StarPopProgress {
+  highestUnlockedLevel: number;
+  starsByLevel: Record<number, number>;
+  highScoresByLevel: Record<number, number>;
+  selectedShipId: string;
+  selectedShotId: string;
+}
+
+export type JellyBlocksMode = 'falling' | 'placement';
+
+export interface JellyBlocksProgress {
+  bestScoreFalling: number;
+  bestScorePlacement: number;
+  starsFalling: number;
+  starsPlacement: number;
+}
+
+export type TinyTurboDifficulty = 'toddler' | 'arcade' | 'pro';
+
+export interface TinyTurboProgress {
+  highestUnlockedLevel: number;
+  starsByLevel: Record<number, number>;
+  /** Best coins collected per stage */
+  highScoresByLevel: Record<number, number>;
+  coinBank: number;
+  totalCoinsEarned: number;
+  unlockedCarIds: string[];
+  selectedCarId: string;
+  selectedPaintId: string;
+  selectedTrailId: string;
+}
+
+export type MathPlaySkillId =
+  | 'counting'
+  | 'compare'
+  | 'addition'
+  | 'subtraction'
+  | 'sequence'
+  | 'tracing';
+
+export type MathPlayVoiceLang = 'id' | 'en' | 'off';
+
+export type MathPlayBackdropId = 'meadow' | 'ocean' | 'space';
+
+export interface MathPlayStickerPlacement {
+  instanceId: string;
+  stickerId: string;
+  backdropId: MathPlayBackdropId;
+  xPct: number;
+  yPct: number;
+}
+
+export interface MathPlaySkillStats {
+  answered: number;
+  firstTryCorrect: number;
+}
+
+export interface MathPlayProgress {
+  /** Highest stage unlocked per world (1..6 -> 1..5). Every world starts at stage 1 unlocked. */
+  unlockedStageByWorld: Record<number, number>;
+  /** Stage ID (1..30) -> stars (1..3) */
+  starsByStage: Record<number, number>;
+  unlockedStickerIds: string[];
+  stickerPlacements: MathPlayStickerPlacement[];
+  /** Child's optional ✏️ Pick & Trace toggle for Worlds 1–5 */
+  pickAndTraceEnabled: boolean;
+  /** Per-skill practice stats for Parent Gate Mini Report Card */
+  statsBySkill: Record<MathPlaySkillId, MathPlaySkillStats>;
+  totalEggsHatched: number;
+  /** Newly hatched sticker IDs not yet viewed in Sticker World */
+  unseenStickerIds: string[];
+}
+
+export interface MathPlaySettings {
+  voiceLang: MathPlayVoiceLang;
+  maxNumber: 5 | 10;
+  allowWritingToggle: boolean;
+}
+
+export interface MazeTalesProgress {
+  /** Highest unlocked episode (1..5) per chapter (1..8). All 8 chapters start with episode 1 unlocked. */
+  unlockedEpisodeByChapter: Record<number, number>;
+  /** Level ID (1..40) -> best stars (1..3) */
+  starsByLevel: Record<number, number>;
+  /** Unlocked chapter gift hat IDs */
+  unlockedHatIds: string[];
+  /** Currently equipped hat ID ('none' or an unlocked hat ID) */
+  selectedHatId: string;
+  /** Whether the on-screen D-Pad is shown during Maze Tales gameplay */
+  dpadEnabled: boolean;
+}
+
+export type PixelPalsPowerUpKind = 'bucket' | 'row' | 'bomb' | 'rainbow';
+
+export interface PixelPalsSnapshot {
+  levelId: number;
+  painted: string;
+  stage: 1 | 2;
+  selectedColor: number;
+  streak: number;
+  bestStreak: number;
+  cellPoints: number;
+  colorClearPoints: number;
+  sparklePoints: number;
+  sparkleFound: number[];
+  mistakes: number;
+  magnifierUses: number;
+  comboMeter: number;
+  powerUps: PixelPalsPowerUpKind[];
+  elapsed: number;
+  mysteryRevealed: boolean;
+  rngState: number;
+}
+
+export interface PixelPalsProgress {
+  /** Highest unlocked level (1..36). Level 1 starts unlocked. */
+  highestUnlockedLevel: number;
+  /** Level ID (1..36) -> best stars (1..3) */
+  starsByLevel: Record<number, number>;
+  /** Level ID (1..36) -> personal best score */
+  bestScoreByLevel: Record<number, number>;
+  /** Level ID (1..36) -> personal best completion time in seconds */
+  bestTimeByLevel: Record<number, number>;
+  /** In-progress picture snapshots keyed by level ID */
+  snapshotsByLevel: Record<number, PixelPalsSnapshot>;
+  /** Unlocked paint effect IDs ('classic' unlocked by default) */
+  unlockedEffectIds: string[];
+  /** Selected paint effect ID */
+  selectedEffectId: string;
+}
+
+export interface ProfileData {
+  id: ProfileId;
+  snake: SnakeProgress;
+  roll: RollProgress;
+  starPop: StarPopProgress;
+  jellyBlocks: JellyBlocksProgress;
+  turbo: TinyTurboProgress;
+  mathPlay: MathPlayProgress;
+  mazeTales: MazeTalesProgress;
+  pixelPals: PixelPalsProgress;
+}
+
+export interface AudioSettings {
+  muted: boolean;
+  sfxEnabled: boolean;
+  musicEnabled: boolean;
+}
+
+export interface AppStorageState {
+  version: number;
+  activeProfileId: ProfileId | null;
+  audio: AudioSettings;
+  starPopToddlerMode: boolean;
+  /** Tiny Turbo difficulty tier ('toddler' | 'arcade' | 'pro'). Default 'arcade'. */
+  tinyTurboDifficulty: TinyTurboDifficulty;
+  /** Legacy mirror of tinyTurboDifficulty === 'toddler'. */
+  tinyTurboToddlerAssist: boolean;
+  /** Math Play global parent-configurable settings */
+  mathPlaySettings: MathPlaySettings;
+  /** Maze Tales Toddler Assist (auto-peek butterfly hint + 40% slower sleepy guards). Default true. */
+  mazeTalesToddlerAssist: boolean;
+  /** Maze Tales Compact Mazes (caps grid at 7x7 for ages 2-3). Default false. */
+  mazeTalesCompactMazes: boolean;
+  /** Maze Tales adaptive procedural story music. Default true. */
+  mazeTalesStoryMusic: boolean;
+  /** Maze Tales Peaceful Mode (disables Pac-Man chasers for youngest toddlers). Default false. */
+  mazeTalesPeacefulMode: boolean;
+  /** Pixel Pals Hint Tint on unpainted cells (non-reader color helper). Default true. */
+  pixelPalsHintTint: boolean;
+  /** Pixel Pals lo-fi chiptune world music. Default true. */
+  pixelPalsWorldMusic: boolean;
+  /** Pixel Pals auto-highlight idle hint after ~8s. Default true. */
+  pixelPalsAutoHint: boolean;
+  profiles: Record<ProfileId, ProfileData>;
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export interface MiniGameHandle {
+  unmount(): void;
+  refresh?(): void;
+}
+
+export interface MiniGameContext {
+  container: HTMLElement;
+  profileId: ProfileId;
+  onExitToHub: () => void;
+  onOpenParentGate: () => void;
+}
+
+export interface MiniGameDefinition {
+  id: string;
+  title: string;
+  accentColor: string;
+  cardGradient: string;
+  getStarsSummary: (profile: ProfileData) => { earned: number; total: number };
+  renderCardArtSvg: () => string;
+  mount: (ctx: MiniGameContext) => MiniGameHandle;
+}

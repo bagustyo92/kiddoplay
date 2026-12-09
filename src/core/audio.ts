@@ -1,0 +1,935 @@
+import type { AudioSettings } from './types';
+
+// Gentle C-major pentatonic music-box melody (frequencies in Hz)
+const LULLABY_NOTES = [
+  523.25, 659.25, 783.99, 659.25,
+  587.33, 659.25, 523.25, 0,
+  440.0, 523.25, 659.25, 523.25,
+  587.33, 0, 783.99, 659.25,
+];
+
+export class AudioManager {
+  private ctx: AudioContext | null = null;
+  private settings: AudioSettings = {
+    muted: false,
+    sfxEnabled: true,
+    musicEnabled: false,
+  };
+  private musicTimer: number | null = null;
+  private musicStep = 0;
+  private unlocked = false;
+  private globalMusicSuspended = false;
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this.stopMusicLoop();
+        } else {
+          this.syncMusicLoop();
+        }
+      });
+    }
+  }
+
+  applySettings(settings: AudioSettings): void {
+    this.settings = { ...settings };
+    this.syncMusicLoop();
+  }
+
+  unlock(): void {
+    if (typeof window === 'undefined') return;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    this.unlocked = true;
+    this.syncMusicLoop();
+  }
+
+  private canPlaySfx(): boolean {
+    return !this.settings.muted && this.settings.sfxEnabled;
+  }
+
+  private canPlayMusic(): boolean {
+    return (
+      !this.settings.muted &&
+      this.settings.musicEnabled &&
+      !this.globalMusicSuspended &&
+      this.unlocked &&
+      (typeof document === 'undefined' || !document.hidden)
+    );
+  }
+
+  /** Allows a mini-game with its own adaptive soundtrack (e.g. Maze Tales) to temporarily pause the global lullaby. */
+  suspendGlobalMusic(suspended: boolean): void {
+    this.globalMusicSuspended = suspended;
+    this.syncMusicLoop();
+  }
+
+  getSharedContext(): AudioContext | null {
+    return this.getContext();
+  }
+
+  isMuted(): boolean {
+    return this.settings.muted;
+  }
+
+  isSfxEnabled(): boolean {
+    return !this.settings.muted && this.settings.sfxEnabled;
+  }
+
+  private getContext(): AudioContext | null {
+    if (!this.ctx) {
+      this.unlock();
+    }
+    if (!this.ctx) return null;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  private playTone(
+    freq: number,
+    duration: number,
+    type: OscillatorType = 'sine',
+    volume = 0.14,
+    delay = 0,
+    slideToFreq?: number
+  ): void {
+    if (!this.canPlaySfx()) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const start = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+    if (slideToFreq !== undefined) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideToFreq), start + duration);
+    }
+
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
+  }
+
+  playTap(): void {
+    this.playTone(460, 0.075, 'triangle', 0.13, 0, 620);
+  }
+
+  playEatFruit(combo = 0): void {
+    const pitchBoost = Math.min(combo, 6) * 35;
+    this.playTone(500 + pitchBoost, 0.09, 'sine', 0.14, 0, 760 + pitchBoost);
+    this.playTone(760 + pitchBoost, 0.07, 'triangle', 0.08, 0.045, 920 + pitchBoost);
+  }
+
+  playEatRival(): void {
+    // Joyful sparkling candy-pop arpeggio (head gulp!)
+    this.playTone(523.25, 0.12, 'triangle', 0.16, 0, 659.25);
+    this.playTone(659.25, 0.12, 'triangle', 0.16, 0.06, 783.99);
+    this.playTone(783.99, 0.18, 'sine', 0.18, 0.12, 1046.5);
+    this.playTone(1046.5, 0.22, 'sine', 0.12, 0.19);
+  }
+
+  playBiteSegment(sliced: boolean): void {
+    // Crisp playful cartoon CHOMP / SLICE crunch!
+    if (sliced) {
+      this.playTone(420, 0.09, 'sawtooth', 0.09, 0, 220);
+      this.playTone(540, 0.11, 'triangle', 0.15, 0.04, 780);
+      this.playTone(720, 0.1, 'sine', 0.11, 0.08, 960);
+    } else {
+      this.playTone(380, 0.08, 'triangle', 0.15, 0, 600);
+      this.playTone(620, 0.07, 'sine', 0.1, 0.035, 800);
+    }
+  }
+
+  playTailBitten(): void {
+    // Funny alarmed squeak-boing when a bigger snake nibbles OUR tail!
+    this.playTone(360, 0.1, 'sine', 0.14, 0, 210);
+    this.playTone(230, 0.11, 'triangle', 0.11, 0.06, 330);
+  }
+
+  playBump(): void {
+    // Funny playful cartoon boing (gentle, never scary!)
+    this.playTone(270, 0.14, 'sine', 0.16, 0, 165);
+    this.playTone(185, 0.16, 'triangle', 0.12, 0.09, 310);
+  }
+
+  playBounce(): void {
+    // Mushroom trampoline boing
+    this.playTone(260, 0.16, 'sine', 0.15, 0, 580);
+  }
+
+  playPowerUp(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.15, 'sine', 0.13, i * 0.055);
+    });
+  }
+
+  playPinataPop(): void {
+    const notes = [587.33, 739.99, 880, 1174.66, 1318.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.16, 'triangle', 0.14, i * 0.045);
+    });
+  }
+
+  playLevelUp(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.18, 'triangle', 0.16, i * 0.055);
+      this.playTone(n * 0.5, 0.14, 'sine', 0.07, i * 0.055);
+    });
+  }
+
+  playDash(): void {
+    this.playTone(320, 0.12, 'sine', 0.1, 0, 680);
+  }
+
+  playEvent(): void {
+    const notes = [659.25, 783.99, 987.77, 1318.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.15, 'sine', 0.12, i * 0.06);
+    });
+  }
+
+  playPew(weaponLevel = 1): void {
+    // Soft cheerful bubble-star pew (gentle volume for auto-fire)
+    const base = 540 + Math.min(4, weaponLevel) * 55;
+    this.playTone(base, 0.055, 'sine', 0.045, 0, base * 1.45);
+  }
+
+  playEnemyPop(combo = 0): void {
+    const boost = Math.min(combo, 8) * 32;
+    this.playTone(460 + boost, 0.085, 'triangle', 0.12, 0, 740 + boost);
+    this.playTone(720 + boost, 0.07, 'sine', 0.07, 0.03, 980 + boost);
+  }
+
+  playStarCollect(combo = 0): void {
+    const boost = Math.min(combo, 6) * 45;
+    this.playTone(680 + boost, 0.08, 'sine', 0.1, 0, 1020 + boost);
+  }
+
+  playBossHit(): void {
+    this.playTone(220, 0.08, 'triangle', 0.09, 0, 320);
+  }
+
+  playBossAlert(): void {
+    // Playful "ta-da!" entrance fanfare (never scary)
+    const notes: Array<[number, number, number]> = [
+      [392.0, 0, 0.14],
+      [523.25, 0.12, 0.14],
+      [659.25, 0.24, 0.18],
+      [783.99, 0.38, 0.32],
+    ];
+    for (const [freq, delay, dur] of notes) {
+      this.playTone(freq, dur, 'triangle', 0.14, delay);
+    }
+  }
+
+  playNova(): void {
+    // Sparkling rainbow shockwave sweep
+    const notes = [392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.22, 'sine', 0.13, i * 0.04, n * 1.2);
+    });
+  }
+
+  playLaserWarn(): void {
+    this.playTone(620, 0.09, 'sine', 0.08, 0, 860);
+    this.playTone(620, 0.09, 'sine', 0.08, 0.16, 860);
+  }
+
+  playLaserBeam(): void {
+    this.playTone(300, 0.42, 'triangle', 0.11, 0, 190);
+    this.playTone(600, 0.38, 'sine', 0.07, 0.02, 420);
+  }
+
+  playGraze(): void {
+    this.playTone(980, 0.055, 'sine', 0.06, 0, 1320);
+  }
+
+  playBossPhase2(): void {
+    const notes = [440, 554.37, 659.25, 880];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.16, 'triangle', 0.14, i * 0.065);
+    });
+  }
+
+  playHeartPickup(): void {
+    this.playTone(587.33, 0.12, 'sine', 0.14, 0, 783.99);
+    this.playTone(783.99, 0.18, 'triangle', 0.14, 0.08, 1046.5);
+  }
+
+  playStar(index: number): void {
+    const notes = [587.33, 739.99, 987.77];
+    const freq = notes[Math.max(0, Math.min(2, index))];
+    this.playTone(freq, 0.25, 'triangle', 0.16, 0);
+    this.playTone(freq * 1.5, 0.22, 'sine', 0.08, 0.04);
+  }
+
+  playVictory(): void {
+    const melody: Array<[number, number, number]> = [
+      [523.25, 0, 0.16],
+      [659.25, 0.13, 0.16],
+      [783.99, 0.26, 0.16],
+      [1046.5, 0.4, 0.38],
+      [783.99, 0.52, 0.25],
+      [1046.5, 0.68, 0.5],
+    ];
+    for (const [freq, delay, dur] of melody) {
+      this.playTone(freq, dur, 'triangle', 0.16, delay);
+      this.playTone(freq * 0.5, dur, 'sine', 0.07, delay);
+    }
+  }
+
+  playCoin(combo = 0): void {
+    const step = Math.min(combo, 8);
+    const scale = [587.33, 659.25, 739.99, 783.99, 880, 987.77, 1046.5, 1174.66, 1318.5];
+    const freq = scale[step] ?? 880;
+    this.playTone(freq, 0.11, 'sine', 0.13, 0, freq * 1.18);
+    this.playTone(freq * 1.5, 0.09, 'triangle', 0.07, 0.035);
+  }
+
+  playGiantStar(): void {
+    const notes = [659.25, 783.99, 987.77, 1318.5, 1567.98];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.18, 'triangle', 0.15, i * 0.045);
+    });
+  }
+
+  playBoostPad(): void {
+    this.playTone(300, 0.22, 'sine', 0.14, 0, 920);
+    this.playTone(460, 0.18, 'triangle', 0.09, 0.04, 1180);
+  }
+
+  playBumperBoing(): void {
+    this.playTone(240, 0.12, 'sine', 0.14, 0, 390);
+    this.playTone(390, 0.11, 'triangle', 0.08, 0.07, 290);
+  }
+
+  playTrampoline(): void {
+    this.playTone(230, 0.22, 'sine', 0.17, 0, 680);
+    this.playTone(420, 0.18, 'triangle', 0.11, 0.08, 920);
+  }
+
+  playBlockScatter(): void {
+    this.playTone(380, 0.07, 'triangle', 0.13, 0, 240);
+    this.playTone(520, 0.06, 'sine', 0.09, 0.04, 340);
+  }
+
+  playCheckpoint(): void {
+    this.playTone(587.33, 0.14, 'triangle', 0.13, 0);
+    this.playTone(880, 0.22, 'sine', 0.14, 0.09);
+  }
+
+  playCapsulePop(): void {
+    const notes = [440, 554.37, 659.25, 880, 1108.73, 1318.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.2, 'triangle', 0.15, i * 0.055);
+      this.playTone(n * 0.5, 0.14, 'sine', 0.07, i * 0.055);
+    });
+  }
+
+  playGemCoin(combo = 0): void {
+    const boost = Math.min(combo, 6) * 40;
+    this.playTone(880 + boost, 0.12, 'triangle', 0.14, 0, 1174 + boost);
+    this.playTone(1318 + boost, 0.16, 'sine', 0.12, 0.045, 1760 + boost);
+  }
+
+  playHammerSlam(): void {
+    // Deep cartoon toy mallet thud
+    this.playTone(145, 0.18, 'triangle', 0.18, 0, 52);
+    this.playTone(95, 0.2, 'sine', 0.15, 0.02, 42);
+  }
+
+  playFailSquish(): void {
+    // Funny cartoon pancake boing-squish (never scary!)
+    this.playTone(390, 0.16, 'sine', 0.16, 0, 120);
+    this.playTone(220, 0.22, 'triangle', 0.14, 0.1, 85);
+  }
+
+  playFailPop(): void {
+    // Playful balloon confetti pop
+    this.playTone(520, 0.07, 'sine', 0.16, 0, 180);
+    this.playTone(300, 0.14, 'triangle', 0.13, 0.05, 110);
+  }
+
+  playTileCrack(): void {
+    this.playTone(320, 0.06, 'triangle', 0.11, 0, 190);
+    this.playTone(260, 0.06, 'triangle', 0.09, 0.055, 150);
+  }
+
+  playPinKnock(index = 0): void {
+    const pitch = 380 + (index % 5) * 55;
+    this.playTone(pitch, 0.08, 'triangle', 0.12, 0, pitch * 0.65);
+  }
+
+  playKingPinStrike(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.22, 'triangle', 0.16, i * 0.05);
+      this.playTone(n * 0.5, 0.16, 'sine', 0.08, i * 0.05);
+    });
+  }
+
+  playBlockMove(): void {
+    this.playTone(360, 0.045, 'sine', 0.06, 0, 420);
+  }
+
+  playBlockRotate(): void {
+    this.playTone(520, 0.07, 'triangle', 0.11, 0, 740);
+  }
+
+  playBlockPlace(): void {
+    // Soft bouncy jelly plop
+    this.playTone(280, 0.09, 'sine', 0.14, 0, 440);
+    this.playTone(460, 0.065, 'triangle', 0.08, 0.035, 360);
+  }
+
+  playLineClear(linesCount = 1, combo = 1): void {
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
+    const baseOffset = Math.min(3, Math.max(0, combo - 1));
+    const noteCount = Math.min(6, 3 + Math.max(1, linesCount));
+    for (let i = 0; i < noteCount; i++) {
+      const freq = scale[Math.min(scale.length - 1, baseOffset + i)];
+      this.playTone(freq, 0.18, 'triangle', 0.15, i * 0.052);
+      this.playTone(freq * 1.5, 0.12, 'sine', 0.06, i * 0.052 + 0.015);
+    }
+  }
+
+  playFeverStart(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.2, 'triangle', 0.16, i * 0.045);
+      this.playTone(n * 0.5, 0.16, 'sine', 0.08, i * 0.045);
+    });
+  }
+
+  playBombPop(): void {
+    this.playTone(210, 0.14, 'triangle', 0.16, 0, 80);
+    this.playTone(540, 0.12, 'sine', 0.12, 0.05, 920);
+    this.playTone(880, 0.14, 'triangle', 0.11, 0.1, 1240);
+  }
+
+  playSnowSlow(): void {
+    const notes = [1046.5, 880, 783.99, 1174.66];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.18, 'sine', 0.1, i * 0.06);
+    });
+  }
+
+  playHintSparkle(): void {
+    this.playTone(783.99, 0.11, 'sine', 0.11, 0, 1046.5);
+    this.playTone(1046.5, 0.15, 'triangle', 0.1, 0.06, 1318.5);
+  }
+
+  playRescueMagic(): void {
+    const notes = [440, 587.33, 739.99, 880, 1174.66];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.18, 'sine', 0.13, i * 0.055, n * 1.08);
+    });
+  }
+
+  playTimerTick(): void {
+    this.playTone(720, 0.05, 'triangle', 0.09, 0, 580);
+  }
+
+  // ---- Tiny Turbo (short clips only, never a continuous engine drone) ----
+
+  playCountdownBeep(isGo: boolean): void {
+    if (isGo) {
+      // Bright rising "GO!" chord
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, i) => {
+        this.playTone(n, 0.32, 'triangle', 0.13, i * 0.03, n * 1.12);
+        this.playTone(n * 0.5, 0.26, 'sine', 0.06, i * 0.03);
+      });
+    } else {
+      // Warm round beep
+      this.playTone(440, 0.16, 'sine', 0.15, 0);
+      this.playTone(880, 0.12, 'triangle', 0.05, 0.01);
+    }
+  }
+
+  playEngineVroom(intensity = 1): void {
+    const k = Math.max(0, Math.min(1, intensity));
+    const dur = 0.18 + 0.14 * k;
+    const base = 110 + 50 * k;
+    this.playTone(base, dur, 'sawtooth', 0.05 + 0.03 * k, 0, base * (2.2 + k));
+    this.playTone(base * 1.5, dur * 0.85, 'triangle', 0.07 + 0.03 * k, 0.02, base * (3 + k));
+  }
+
+  playDriftSpark(): void {
+    this.playTone(1567.98, 0.06, 'sine', 0.045, 0, 2093);
+    this.playTone(2093, 0.05, 'triangle', 0.03, 0.03, 2637);
+  }
+
+  playGooSplash(): void {
+    this.playTone(340, 0.14, 'sine', 0.14, 0, 150);
+    this.playTone(520, 0.1, 'sine', 0.08, 0.06, 260);
+    this.playTone(260, 0.12, 'triangle', 0.06, 0.1, 420);
+  }
+
+  playRaceFinish(): void {
+    const melody: Array<[number, number, number]> = [
+      [392.0, 0, 0.14],
+      [523.25, 0.11, 0.14],
+      [659.25, 0.22, 0.14],
+      [783.99, 0.33, 0.2],
+      [659.25, 0.5, 0.12],
+      [783.99, 0.6, 0.14],
+      [1046.5, 0.72, 0.5],
+    ];
+    for (const [freq, delay, dur] of melody) {
+      this.playTone(freq, dur, 'triangle', 0.15, delay);
+      this.playTone(freq * 0.5, dur, 'square', 0.03, delay);
+      this.playTone(freq * 2, dur * 0.6, 'sine', 0.04, delay + 0.02);
+    }
+  }
+
+  // ---- Math Play (playful xylophone, toy sounds, soft retry, egg & piñata) ----
+
+  playCountNote(step: number): void {
+    // Ascending C-major scale across 1..10 (C5 -> E6)
+    const scale = [
+      523.25, 587.33, 659.25, 698.46, 783.99,
+      880.0, 987.77, 1046.5, 1174.66, 1318.51,
+    ];
+    const idx = Math.max(0, Math.min(scale.length - 1, Math.round(step) - 1));
+    const freq = scale[idx];
+    this.playTone(freq, 0.16, 'sine', 0.16, 0);
+    this.playTone(freq * 2, 0.08, 'triangle', 0.05, 0.01);
+  }
+
+  playGentleBoing(): void {
+    // Friendly rubbery boing — used for playful resets
+    this.playTone(310, 0.12, 'sine', 0.13, 0, 220);
+    this.playTone(230, 0.14, 'triangle', 0.1, 0.08, 330);
+  }
+
+  /** Classic playful cartoon game-show "TET-TOT!" buzzer for wrong choices */
+  playWrongTetot(): void {
+    if (!this.canPlaySfx()) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const triggerHonk = (
+      freq: number,
+      endFreq: number,
+      delay: number,
+      duration: number,
+      vol: number
+    ) => {
+      const start = ctx.currentTime + delay;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1050, start);
+      filter.Q.setValueAtTime(2.4, start);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(vol, start + 0.012);
+      gain.gain.setValueAtTime(vol * 0.9, start + duration * 0.65);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(freq, start);
+      if (endFreq !== freq) {
+        osc1.frequency.exponentialRampToValueAtTime(endFreq, start + duration);
+      }
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'square';
+      osc2.frequency.setValueAtTime(freq * 0.5, start);
+      if (endFreq !== freq) {
+        osc2.frequency.exponentialRampToValueAtTime(endFreq * 0.5, start + duration);
+      }
+
+      const subGain = ctx.createGain();
+      subGain.gain.setValueAtTime(0.45, start);
+
+      osc1.connect(filter);
+      osc2.connect(subGain);
+      subGain.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc1.start(start);
+      osc2.start(start);
+      osc1.stop(start + duration + 0.02);
+      osc2.stop(start + duration + 0.02);
+    };
+
+    // "TET!" (short nasal honk) -> "TOOT!" (lower comic droop)
+    triggerHonk(311.13, 300, 0, 0.11, 0.13);
+    triggerHonk(225, 192, 0.13, 0.27, 0.15);
+  }
+
+  /** Playful cartoon "wah-wah-waaah" when hearts reach 0 (friendly try-again cue) */
+  playTryAgainJingle(): void {
+    const notes: Array<[number, number, number, number?]> = [
+      [349.23, 0, 0.16],
+      [329.63, 0.17, 0.16],
+      [311.13, 0.34, 0.16],
+      [277.18, 0.51, 0.38, 238],
+    ];
+    for (const [freq, delay, dur, slideTo] of notes) {
+      this.playTone(freq, dur, 'triangle', 0.14, delay, slideTo);
+      this.playTone(freq * 0.5, dur, 'sawtooth', 0.045, delay, slideTo ? slideTo * 0.5 : undefined);
+    }
+  }
+
+  /** Joyful pure-SFX celebration fanfare (replaces robotic TTS cheers) */
+  playCheerFanfare(): void {
+    const notes: Array<[number, number, number]> = [
+      [523.25, 0, 0.12],
+      [659.25, 0.07, 0.12],
+      [783.99, 0.14, 0.14],
+      [1046.5, 0.22, 0.28],
+      [1318.51, 0.29, 0.32],
+    ];
+    for (const [freq, delay, dur] of notes) {
+      this.playTone(freq, dur, 'triangle', 0.14, delay);
+      this.playTone(freq * 2, dur * 0.55, 'sine', 0.045, delay + 0.015);
+    }
+  }
+
+  playCorrectPop(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.16, 'triangle', 0.14, i * 0.045, n * 1.04);
+      this.playTone(n * 2, 0.08, 'sine', 0.045, i * 0.045 + 0.02);
+    });
+  }
+
+  playTraceSparkle(progress: number): void {
+    const clamped = Math.max(0, Math.min(1, progress));
+    const freq = 580 + clamped * 620;
+    this.playTone(freq, 0.075, 'sine', 0.07, 0, freq * 1.12);
+  }
+
+  playEggCrack(tapIndex: number): void {
+    const base = 360 + Math.min(3, Math.max(1, tapIndex)) * 110;
+    this.playTone(base, 0.09, 'triangle', 0.15, 0, base * 1.35);
+    this.playTone(base * 1.5, 0.07, 'sine', 0.08, 0.04, base * 1.8);
+  }
+
+  playPinataBurst(): void {
+    const notes: Array<[number, number, number]> = [
+      [523.25, 0, 0.15],
+      [659.25, 0.06, 0.16],
+      [783.99, 0.12, 0.18],
+      [1046.5, 0.18, 0.25],
+      [1318.51, 0.26, 0.34],
+      [1567.98, 0.34, 0.42],
+    ];
+    for (const [freq, delay, dur] of notes) {
+      this.playTone(freq, dur, 'triangle', 0.14, delay);
+      this.playTone(freq * 1.5, dur * 0.6, 'sine', 0.045, delay + 0.02);
+    }
+  }
+
+  playFishSplash(): void {
+    this.playTone(420, 0.1, 'sine', 0.13, 0, 740);
+    this.playTone(760, 0.08, 'triangle', 0.08, 0.06, 520);
+    this.playTone(580, 0.12, 'sine', 0.1, 0.12, 920);
+  }
+
+  playTrainToot(): void {
+    this.playTone(440, 0.14, 'triangle', 0.12, 0);
+    this.playTone(554.37, 0.14, 'triangle', 0.1, 0);
+    this.playTone(440, 0.22, 'triangle', 0.12, 0.18);
+    this.playTone(554.37, 0.22, 'triangle', 0.1, 0.18);
+  }
+
+  playStickerBoop(variant = 0): void {
+    const bases = [523.25, 659.25, 783.99, 880, 587.33];
+    const f = bases[Math.abs(variant) % bases.length];
+    this.playTone(f, 0.1, 'sine', 0.13, 0, f * 1.28);
+    this.playTone(f * 1.5, 0.09, 'triangle', 0.07, 0.055, f * 1.65);
+  }
+
+  // ---- Maze Tales (storybook chimes, footsteps, portals, keys, switches, fireflies) ----
+
+  playFootstep(surface: 'normal' | 'ice' | 'syrup' | 'water' = 'normal'): void {
+    if (surface === 'ice') {
+      this.playTone(980, 0.08, 'sine', 0.055, 0, 1420);
+      this.playTone(1320, 0.06, 'triangle', 0.035, 0.02, 1680);
+      return;
+    }
+    if (surface === 'syrup') {
+      this.playTone(250, 0.09, 'sine', 0.09, 0, 150);
+      this.playTone(190, 0.07, 'triangle', 0.05, 0.04, 290);
+      return;
+    }
+    if (surface === 'water') {
+      this.playTone(460, 0.08, 'sine', 0.07, 0, 720);
+      return;
+    }
+    // Soft padded tap
+    this.playTone(320, 0.04, 'sine', 0.045, 0, 260);
+  }
+
+  playPortalWhoosh(): void {
+    const notes = [392, 523.25, 659.25, 880, 1174.66];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.14, 'sine', 0.1, i * 0.035, n * 1.18);
+    });
+  }
+
+  playKeyPickup(): void {
+    const notes = [783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.16, 'triangle', 0.13, i * 0.045);
+      this.playTone(n * 1.5, 0.1, 'sine', 0.05, i * 0.045 + 0.015);
+    });
+  }
+
+  playGateUnlock(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.18, 'triangle', 0.14, i * 0.055);
+      this.playTone(n * 0.5, 0.14, 'sine', 0.06, i * 0.055);
+    });
+  }
+
+  playSwitchPress(): void {
+    this.playTone(420, 0.08, 'triangle', 0.14, 0, 620);
+    this.playTone(660, 0.14, 'sine', 0.12, 0.06, 880);
+  }
+
+  playFireflyChime(): void {
+    this.playTone(1046.5, 0.16, 'sine', 0.1, 0, 1318.5);
+    this.playTone(1567.98, 0.2, 'sine', 0.08, 0.05, 1760);
+  }
+
+  playStoryBeat(mood: 'curious' | 'surprise' | 'happy' | 'cliffhanger'): void {
+    if (mood === 'surprise') {
+      this.playTone(440, 0.08, 'triangle', 0.12, 0, 680);
+      this.playTone(680, 0.12, 'sine', 0.12, 0.07, 940);
+      return;
+    }
+    if (mood === 'curious') {
+      this.playTone(523.25, 0.12, 'sine', 0.1, 0);
+      this.playTone(587.33, 0.12, 'sine', 0.1, 0.11);
+      this.playTone(659.25, 0.16, 'triangle', 0.1, 0.22);
+      return;
+    }
+    if (mood === 'cliffhanger') {
+      this.playTone(587.33, 0.14, 'triangle', 0.1, 0);
+      this.playTone(659.25, 0.14, 'triangle', 0.1, 0.12);
+      this.playTone(783.99, 0.22, 'sine', 0.11, 0.24, 880);
+      return;
+    }
+    // happy
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.16, 'triangle', 0.12, i * 0.055);
+    });
+  }
+
+  playStickerPop(): void {
+    const notes = [587.33, 739.99, 880, 1174.66];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.15, 'triangle', 0.13, i * 0.045, n * 1.06);
+    });
+  }
+
+  playChaserAlert(): void {
+    // Cheeky playful "!" chirp when a critter spots the hero
+    this.playTone(540, 0.07, 'triangle', 0.11, 0, 820);
+    this.playTone(860, 0.09, 'sine', 0.09, 0.055, 980);
+  }
+
+  playRainbowPower(): void {
+    // Sparkling Pac-Man Rainbow Super Star fanfare!
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.2, 'triangle', 0.14, i * 0.042, n * 1.05);
+      this.playTone(n * 1.5, 0.14, 'sine', 0.055, i * 0.042 + 0.015);
+    });
+  }
+
+  playChaserPop(): void {
+    // Joyful cartoon bubble-POP when catching a scared blue critter!
+    this.playTone(320, 0.08, 'sine', 0.16, 0, 880);
+    this.playTone(783.99, 0.14, 'triangle', 0.14, 0.05, 1174.66);
+    this.playTone(1318.5, 0.18, 'sine', 0.1, 0.11);
+  }
+
+  playCaughtPoof(): void {
+    // Silly cartoon slide-whistle boing back to Start (playful, never scary!)
+    this.playTone(560, 0.16, 'sine', 0.14, 0, 240);
+    this.playTone(320, 0.18, 'triangle', 0.12, 0.1, 180);
+    this.playTone(260, 0.14, 'sine', 0.1, 0.22, 420);
+  }
+
+  // ---- Pixel Pals Procedural SFX ----
+
+  playPaintNote(step: number): void {
+    // Ascending C-major pentatonic xylophone notes so long drags sing!
+    const scale = [
+      392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51,
+    ];
+    const idx = Math.abs(step) % scale.length;
+    const freq = scale[idx];
+    this.playTone(freq, 0.11, 'triangle', 0.12, 0, freq * 1.03);
+    this.playTone(freq * 2, 0.07, 'sine', 0.045, 0.01);
+  }
+
+  playWrongBoop(): void {
+    // Gentle soft woodblock boop — never scary or jarring
+    this.playTone(240, 0.1, 'sine', 0.12, 0, 185);
+    this.playTone(195, 0.09, 'triangle', 0.08, 0.045, 165);
+  }
+
+  playColorClear(): void {
+    // Cheerful swatch pop + bell triad!
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.16, 'triangle', 0.13, i * 0.045);
+      this.playTone(n * 2, 0.1, 'sine', 0.04, i * 0.045 + 0.01);
+    });
+  }
+
+  playSparkle(): void {
+    // Magical bling shimmer for hidden Sparkle Hunt cells
+    const notes = [880, 1174.66, 1567.98, 2093.0];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.18, 'sine', 0.12, i * 0.04, n * 1.04);
+    });
+  }
+
+  playPowerUpGet(): void {
+    // Bouncy rising chime when combo meter awards a power-up
+    const notes = [440, 587.33, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.15, 'triangle', 0.14, i * 0.05, n * 1.06);
+    });
+  }
+
+  playPowerUpUse(kind: 'bucket' | 'row' | 'bomb' | 'rainbow'): void {
+    if (kind === 'bucket') {
+      // Splashy liquid fill arpeggio
+      this.playTone(340, 0.12, 'sine', 0.14, 0, 680);
+      this.playTone(520, 0.14, 'triangle', 0.13, 0.06, 920);
+      this.playTone(760, 0.16, 'sine', 0.11, 0.12, 1120);
+    } else if (kind === 'row') {
+      // Fast paint roller zip across the row
+      this.playTone(380, 0.18, 'triangle', 0.13, 0, 960);
+      this.playTone(560, 0.14, 'sine', 0.09, 0.05, 1180);
+    } else if (kind === 'bomb') {
+      // Fun cartoon confetti pop!
+      this.playTone(220, 0.12, 'triangle', 0.18, 0, 95);
+      this.playTone(540, 0.12, 'sine', 0.14, 0.04, 1040);
+      this.playTone(880, 0.16, 'triangle', 0.1, 0.09, 1320);
+    } else {
+      // Rainbow burst glissando
+      const notes = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1318.51];
+      notes.forEach((n, i) => {
+        this.playTone(n, 0.18, 'triangle', 0.13, i * 0.036);
+      });
+    }
+  }
+
+  playRevealWhoosh(): void {
+    // Shimmering reveal sweep (Mystery 50%, Layer Stage 2, finished art reveal)
+    const notes = [392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.22, 'sine', 0.11, i * 0.045, n * 1.06);
+    });
+  }
+
+  playStarDing(index: number): void {
+    // Ascending "ding-ding-DING!" for 1st, 2nd, 3rd star drop
+    const freqs = [659.25, 783.99, 1046.5];
+    const f = freqs[Math.max(0, Math.min(2, index))];
+    this.playTone(f, 0.24, 'triangle', 0.16, 0, f * 1.02);
+    this.playTone(f * 2, 0.22, 'sine', 0.08, 0.02);
+    if (index === 2) {
+      this.playTone(1318.51, 0.3, 'sine', 0.11, 0.09);
+      this.playTone(1567.98, 0.34, 'triangle', 0.11, 0.15);
+    }
+  }
+
+  playPictureJingle(worldId = 1): void {
+    // Playful short victory jingle tuned per world
+    const motifs: Record<number, number[]> = {
+      1: [523.25, 659.25, 783.99, 1046.5],
+      2: [349.23, 440.0, 523.25, 698.46],
+      3: [392.0, 493.88, 587.33, 783.99],
+      4: [587.33, 739.99, 880.0, 1174.66],
+      5: [440.0, 554.37, 659.25, 880.0],
+      6: [440.0, 523.25, 659.25, 880.0, 1046.5],
+    };
+    const notes = motifs[worldId] ?? motifs[1];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.22, 'triangle', 0.14, i * 0.09);
+      this.playTone(n * 0.5, 0.2, 'sine', 0.06, i * 0.09);
+    });
+  }
+
+  private syncMusicLoop(): void {
+    if (this.canPlayMusic()) {
+      if (this.musicTimer === null && typeof window !== 'undefined') {
+        this.musicTimer = window.setInterval(() => this.tickMusicNote(), 520);
+      }
+    } else {
+      this.stopMusicLoop();
+    }
+  }
+
+  private stopMusicLoop(): void {
+    if (this.musicTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  private tickMusicNote(): void {
+    if (!this.canPlayMusic()) {
+      this.stopMusicLoop();
+      return;
+    }
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const freq = LULLABY_NOTES[this.musicStep % LULLABY_NOTES.length];
+    this.musicStep++;
+    if (freq <= 0) return;
+
+    const start = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, start);
+
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(0.032, start + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.44);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.46);
+  }
+}
+
+export const audioManager = new AudioManager();

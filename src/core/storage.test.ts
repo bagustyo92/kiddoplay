@@ -1,0 +1,656 @@
+import { describe, expect, it } from 'vitest';
+import { ALL_BALL_SKIN_IDS } from '../games/bouncy-roll/skins';
+import { ALL_MATH_STICKER_IDS } from '../games/math-play/stickers';
+import { ALL_MAZE_HAT_IDS } from '../games/maze-tales/hats';
+import { ALL_PIXEL_EFFECT_IDS } from '../games/pixel-pals/effects';
+import { ALL_TURBO_CAR_IDS } from '../games/tiny-turbo/garage';
+import { AppStore, DEFAULT_MATH_STARTER_STICKERS, ROLL_CAPSULE_COST } from './storage';
+import type { StorageLike } from './types';
+
+function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+describe('AppStore', () => {
+  it('initializes separate defaults for all 3 sibling profiles across both games', () => {
+    const store = new AppStore(createMemoryStorage());
+    const state = store.getState();
+    expect(state.activeProfileId).toBeNull();
+    expect(state.profiles.dino.snake.highestUnlockedLevel).toBe(1);
+    expect(state.profiles.bunny.snake.highestUnlockedLevel).toBe(1);
+    expect(state.profiles.fox.snake.highestUnlockedLevel).toBe(1);
+    expect(state.profiles.dino.roll.highestUnlockedLevel).toBe(1);
+    expect(state.profiles.dino.roll.unlockedSkinIds).toEqual(['rainbow', 'watermelon']);
+    expect(state.profiles.dino.roll.coinBank).toBe(0);
+  });
+
+  it('tracks high scores, unlocks next stage at 1+ star, and never downgrades best records', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    // Run without hitting Star 1 still saves High Score, does not unlock Stage 2 yet
+    const r0 = store.recordSnakeRun('dino', 1, 35, 0, 8);
+    expect(r0.isNewHighScore).toBe(true);
+    expect(r0.unlockedNextStage).toBe(false);
+    expect(store.getProfile('dino').snake.highScoresByLevel[1]).toBe(35);
+    expect(store.getProfile('dino').snake.highestUnlockedLevel).toBe(1);
+
+    // Passing Star 1+ unlocks Stage 2 and updates High Score
+    const r1 = store.recordSnakeRun('dino', 1, 210, 2, 8);
+    expect(r1.isNewHighScore).toBe(true);
+    expect(r1.unlockedNextStage).toBe(true);
+    expect(store.getProfile('dino').snake.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('dino').snake.starsByLevel[1]).toBe(2);
+    expect(store.getProfile('dino').snake.highScoresByLevel[1]).toBe(210);
+    // Sibling profile untouched
+    expect(store.getProfile('bunny').snake.highestUnlockedLevel).toBe(1);
+
+    // Lower replay score never downgrades saved High Score or Stars
+    const r2 = store.recordSnakeRun('dino', 1, 80, 1, 8);
+    expect(r2.isNewHighScore).toBe(false);
+    expect(store.getProfile('dino').snake.highScoresByLevel[1]).toBe(210);
+    expect(store.getProfile('dino').snake.starsByLevel[1]).toBe(2);
+
+    // Reloading from storage restores saved High Score & stars
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getProfile('dino').snake.highScoresByLevel[1]).toBe(210);
+    expect(reloaded.getProfile('dino').snake.starsByLevel[1]).toBe(2);
+  });
+
+  it('tracks Bouncy Roll runs, coin bank, surprise capsule unlocks, and skin selection', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    const run1 = store.recordRollRun('bunny', 1, 50, 2, 24);
+    expect(run1.unlockedNextStage).toBe(true);
+    expect(run1.capsuleReady).toBe(false);
+    expect(store.getProfile('bunny').roll.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('bunny').roll.coinBank).toBe(50);
+
+    // Cannot pop capsule before reaching ROLL_CAPSULE_COST (85)
+    expect(store.openRollCapsule('bunny', ALL_BALL_SKIN_IDS)).toBeNull();
+
+    const run2 = store.recordRollRun('bunny', 2, 48, 3, 24);
+    expect(run2.capsuleReady).toBe(true);
+    expect(store.getProfile('bunny').roll.coinBank).toBe(98);
+
+    // Opening surprise capsule deducts cost, unlocks a new skin, and equips it
+    const pop = store.openRollCapsule('bunny', ALL_BALL_SKIN_IDS, () => 0);
+    expect(pop).not.toBeNull();
+    expect(pop!.unlockedSkinId).toBe('donut');
+    expect(pop!.remainingBank).toBe(98 - ROLL_CAPSULE_COST);
+    expect(store.getProfile('bunny').roll.selectedSkinId).toBe('donut');
+    expect(store.getProfile('bunny').roll.unlockedSkinIds).toContain('donut');
+
+    // Sibling profile untouched
+    expect(store.getProfile('dino').roll.coinBank).toBe(0);
+    expect(store.getProfile('dino').roll.unlockedSkinIds).toEqual(['rainbow', 'watermelon']);
+
+    // Selecting locked skin is ignored; unlocked skin succeeds
+    store.setRollSkin('bunny', 'galaxy');
+    expect(store.getProfile('bunny').roll.selectedSkinId).toBe('donut');
+    store.setRollSkin('bunny', 'watermelon');
+    expect(store.getProfile('bunny').roll.selectedSkinId).toBe('watermelon');
+
+    // Persists cleanly across reload
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getProfile('bunny').roll.unlockedSkinIds).toContain('donut');
+    expect(reloaded.getProfile('bunny').roll.selectedSkinId).toBe('watermelon');
+  });
+
+  it('migrates legacy v2 localStorage cleanly without losing Snake Journey progress', () => {
+    const legacyV2 = JSON.stringify({
+      version: 2,
+      activeProfileId: 'dino',
+      audio: { muted: false, sfxEnabled: true, musicEnabled: true },
+      profiles: {
+        dino: {
+          id: 'dino',
+          snake: {
+            highestUnlockedLevel: 5,
+            starsByLevel: { 1: 3, 2: 2 },
+            highScoresByLevel: { 1: 420 },
+            selectedSkinId: 'dino',
+            selectedHatId: 'crown',
+          },
+        },
+      },
+    });
+    const store = new AppStore(createMemoryStorage({ kiddoplay_state_v1: legacyV2 }));
+    expect(store.getProfile('dino').snake.highestUnlockedLevel).toBe(5);
+    expect(store.getProfile('dino').snake.starsByLevel[1]).toBe(3);
+    expect(store.getProfile('dino').roll.highestUnlockedLevel).toBe(1);
+    expect(store.getProfile('dino').roll.unlockedSkinIds).toEqual(['rainbow', 'watermelon']);
+  });
+
+  it('supports parent unlock shortcuts for both games and per-profile reset', () => {
+    const store = new AppStore(createMemoryStorage());
+    store.unlockSnakeLevelsUpTo('fox', 8, 8);
+    store.setSnakeCosmetics('fox', 'rainbow', 'crown');
+    store.unlockRollLevelsUpTo('fox', 24, 24);
+    store.unlockAllRollSkins('fox', ALL_BALL_SKIN_IDS);
+
+    expect(store.getProfile('fox').snake.highestUnlockedLevel).toBe(8);
+    expect(store.getProfile('fox').roll.highestUnlockedLevel).toBe(24);
+    expect(store.getProfile('fox').roll.unlockedSkinIds.length).toBe(16);
+
+    store.resetProfile('fox');
+    expect(store.getProfile('fox').snake.highestUnlockedLevel).toBe(1);
+    expect(store.getProfile('fox').snake.selectedSkinId).toBe('sunny');
+    expect(store.getProfile('fox').roll.highestUnlockedLevel).toBe(1);
+    expect(store.getProfile('fox').roll.unlockedSkinIds).toEqual(['rainbow', 'watermelon']);
+  });
+
+  it('recovers cleanly from corrupted localStorage JSON', () => {
+    const store = new AppStore(createMemoryStorage({ kiddoplay_state_v1: '{bad json' }));
+    expect(store.getState().profiles.dino.snake.highestUnlockedLevel).toBe(1);
+    expect(store.getState().profiles.dino.roll.highestUnlockedLevel).toBe(1);
+    expect(store.getState().profiles.dino.jellyBlocks.bestScoreFalling).toBe(0);
+  });
+
+  it('tracks Jelly Blocks best scores and stars per mode and persists across reload', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    const r1 = store.recordJellyBlocksRun('dino', 'falling', 720, 2);
+    expect(r1.isNewHighScore).toBe(true);
+    expect(store.getProfile('dino').jellyBlocks.bestScoreFalling).toBe(720);
+    expect(store.getProfile('dino').jellyBlocks.starsFalling).toBe(2);
+
+    // Lower score never downgrades saved best score or stars
+    const r2 = store.recordJellyBlocksRun('dino', 'falling', 300, 1);
+    expect(r2.isNewHighScore).toBe(false);
+    expect(store.getProfile('dino').jellyBlocks.bestScoreFalling).toBe(720);
+    expect(store.getProfile('dino').jellyBlocks.starsFalling).toBe(2);
+
+    // Placement mode tracked independently
+    const r3 = store.recordJellyBlocksRun('dino', 'placement', 1300, 3);
+    expect(r3.isNewHighScore).toBe(true);
+    expect(store.getProfile('dino').jellyBlocks.bestScorePlacement).toBe(1300);
+    expect(store.getProfile('dino').jellyBlocks.starsPlacement).toBe(3);
+
+    // Sibling profile untouched & reload preserves records
+    expect(store.getProfile('bunny').jellyBlocks.bestScoreFalling).toBe(0);
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getProfile('dino').jellyBlocks).toEqual({
+      bestScoreFalling: 720,
+      bestScorePlacement: 1300,
+      starsFalling: 2,
+      starsPlacement: 3,
+    });
+  });
+  it('defaults Tiny Turbo progress and Arcade difficulty for every profile', () => {
+    const store = new AppStore(createMemoryStorage());
+    const state = store.getState();
+    expect(state.tinyTurboDifficulty).toBe('arcade');
+    expect(state.tinyTurboToddlerAssist).toBe(false);
+    for (const id of ['dino', 'bunny', 'fox'] as const) {
+      const t = state.profiles[id].turbo;
+      expect(t.highestUnlockedLevel).toBe(1);
+      expect(t.coinBank).toBe(0);
+      expect(t.unlockedCarIds).toEqual(['classic', 'fire-truck']);
+      expect(t.selectedCarId).toBe('classic');
+      expect(t.selectedPaintId).toBe('sunny-red');
+      expect(t.selectedTrailId).toBe('rainbow');
+    }
+  });
+
+  it('records Tiny Turbo runs, banks coins, buys cars with coins, and persists', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    const r1 = store.recordTurboRun('fox', 1, 34, 2, 16);
+    expect(r1).toEqual({ isNewHighScore: true, unlockedNextStage: true });
+    expect(store.getProfile('fox').turbo.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('fox').turbo.coinBank).toBe(34);
+    expect(store.getProfile('fox').turbo.starsByLevel[1]).toBe(2);
+
+    // Worse replay never downgrades stars / best coins, but still banks coins
+    const r2 = store.recordTurboRun('fox', 1, 30, 1, 16);
+    expect(r2).toEqual({ isNewHighScore: false, unlockedNextStage: false });
+    expect(store.getProfile('fox').turbo.starsByLevel[1]).toBe(2);
+    expect(store.getProfile('fox').turbo.highScoresByLevel[1]).toBe(34);
+    expect(store.getProfile('fox').turbo.coinBank).toBe(64);
+    expect(store.getProfile('fox').turbo.totalCoinsEarned).toBe(64);
+
+    // Last stage never unlocks beyond total
+    store.recordTurboRun('fox', 16, 10, 3, 16);
+    expect(store.getProfile('fox').turbo.highestUnlockedLevel).toBe(2);
+
+    // Insufficient coins fails; affordable unlock deducts + equips
+    expect(store.unlockTurboCar('fox', 'police', 100)).toBe(false);
+    expect(store.unlockTurboCar('fox', 'monster-truck', 60)).toBe(true);
+    expect(store.getProfile('fox').turbo.coinBank).toBe(14);
+    expect(store.getProfile('fox').turbo.selectedCarId).toBe('monster-truck');
+    // Already owned fails without charging
+    expect(store.unlockTurboCar('fox', 'monster-truck', 0)).toBe(false);
+    expect(store.getProfile('fox').turbo.coinBank).toBe(14);
+
+    // Cosmetics: locked car ignored, paint/trail applied
+    store.setTurboCosmetics('fox', { carId: 'rocket', paintId: 'galaxy-purple', trailId: 'stars' });
+    expect(store.getProfile('fox').turbo.selectedCarId).toBe('monster-truck');
+    expect(store.getProfile('fox').turbo.selectedPaintId).toBe('galaxy-purple');
+    expect(store.getProfile('fox').turbo.selectedTrailId).toBe('stars');
+    store.setTurboCosmetics('fox', { carId: 'fire-truck' });
+    expect(store.getProfile('fox').turbo.selectedCarId).toBe('fire-truck');
+
+    // Sibling untouched
+    expect(store.getProfile('dino').turbo.coinBank).toBe(0);
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getProfile('fox').turbo.unlockedCarIds).toContain('monster-truck');
+    expect(reloaded.getProfile('fox').turbo.selectedCarId).toBe('fire-truck');
+    expect(reloaded.getProfile('fox').turbo.coinBank).toBe(14);
+  });
+
+  it('supports Tiny Turbo parent helpers, difficulty tiers, 0-star coin banking, and reset', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+    store.setTinyTurboDifficulty('pro');
+    expect(store.getState().tinyTurboDifficulty).toBe('pro');
+    expect(store.getState().tinyTurboToddlerAssist).toBe(false);
+    expect(new AppStore(mem).getState().tinyTurboDifficulty).toBe('pro');
+
+    store.setTinyTurboDifficulty('toddler');
+    expect(store.getState().tinyTurboDifficulty).toBe('toddler');
+    expect(store.getState().tinyTurboToddlerAssist).toBe(true);
+    expect(new AppStore(mem).getState().tinyTurboToddlerAssist).toBe(true);
+
+    // 0-star finish still banks road coins without unlocking next stage
+    const failed = store.recordTurboRun('dino', 1, 18, 0, 16);
+    expect(failed.unlockedNextStage).toBe(false);
+    expect(store.getProfile('dino').turbo.highestUnlockedLevel).toBe(1);
+    expect(store.getProfile('dino').turbo.coinBank).toBe(18);
+    expect(store.getProfile('dino').turbo.starsByLevel[1]).toBeUndefined();
+
+    store.unlockTurboLevelsUpTo('bunny', 99, 16);
+    expect(store.getProfile('bunny').turbo.highestUnlockedLevel).toBe(16);
+    store.unlockAllTurboCars('bunny', ALL_TURBO_CAR_IDS);
+    expect(store.getProfile('bunny').turbo.unlockedCarIds.length).toBe(6);
+
+    store.resetProfile('bunny');
+    expect(store.getProfile('bunny').turbo.highestUnlockedLevel).toBe(1);
+    expect(store.getProfile('bunny').turbo.unlockedCarIds).toEqual(['classic', 'fire-truck']);
+  });
+
+  it('migrates v5 storage to v6 keeping all old data and adding Tiny Turbo defaults', () => {
+    const legacyV5 = JSON.stringify({
+      version: 5,
+      activeProfileId: 'bunny',
+      audio: { muted: true, sfxEnabled: true, musicEnabled: false },
+      starPopToddlerMode: true,
+      profiles: {
+        bunny: {
+          id: 'bunny',
+          snake: {
+            highestUnlockedLevel: 4,
+            starsByLevel: { 1: 3 },
+            highScoresByLevel: { 1: 300 },
+            selectedSkinId: 'rainbow',
+            selectedHatId: 'crown',
+          },
+          roll: {
+            highestUnlockedLevel: 7,
+            starsByLevel: { 1: 2 },
+            highScoresByLevel: { 1: 40 },
+            coinBank: 77,
+            totalCoinsEarned: 300,
+            unlockedSkinIds: ['rainbow', 'watermelon', 'donut'],
+            selectedSkinId: 'donut',
+          },
+          starPop: {
+            highestUnlockedLevel: 3,
+            starsByLevel: {},
+            highScoresByLevel: {},
+            selectedShipId: 'star-rocket',
+            selectedShotId: 'starlight',
+          },
+          jellyBlocks: { bestScoreFalling: 900, bestScorePlacement: 0, starsFalling: 3, starsPlacement: 0 },
+        },
+      },
+    });
+    const mem = createMemoryStorage({ kiddoplay_state_v1: legacyV5 });
+    const store = new AppStore(mem);
+    const state = store.getState();
+    expect(state.version).toBeGreaterThanOrEqual(6);
+    expect(state.activeProfileId).toBe('bunny');
+    expect(state.audio.muted).toBe(true);
+    expect(state.starPopToddlerMode).toBe(true);
+    expect(state.tinyTurboDifficulty).toBe('arcade');
+    expect(state.tinyTurboToddlerAssist).toBe(false);
+    const bunny = store.getProfile('bunny');
+    expect(bunny.snake.highestUnlockedLevel).toBe(4);
+    expect(bunny.snake.selectedHatId).toBe('crown');
+    expect(bunny.roll.coinBank).toBe(77);
+    expect(bunny.roll.selectedSkinId).toBe('donut');
+    expect(bunny.starPop.highestUnlockedLevel).toBe(3);
+    expect(bunny.jellyBlocks.bestScoreFalling).toBe(900);
+    expect(bunny.turbo.highestUnlockedLevel).toBe(1);
+    expect(bunny.turbo.unlockedCarIds).toEqual(['classic', 'fire-truck']);
+  });
+
+  it('sanitizes corrupted Tiny Turbo data', () => {
+    const raw = JSON.stringify({
+      version: 6,
+      tinyTurboDifficulty: 'mega-hard',
+      tinyTurboToddlerAssist: 'yes',
+      profiles: {
+        dino: {
+          turbo: {
+            highestUnlockedLevel: -3,
+            starsByLevel: { 1: 9, 2: 2 },
+            coinBank: -50,
+            unlockedCarIds: ['rocket', 42],
+            selectedCarId: 'police',
+            selectedPaintId: 7,
+          },
+        },
+      },
+    });
+    const store = new AppStore(createMemoryStorage({ kiddoplay_state_v1: raw }));
+    const t = store.getProfile('dino').turbo;
+    expect(store.getState().tinyTurboDifficulty).toBe('arcade');
+    expect(store.getState().tinyTurboToddlerAssist).toBe(false);
+    expect(t.highestUnlockedLevel).toBe(1);
+    expect(t.starsByLevel).toEqual({ 2: 2 });
+    expect(t.coinBank).toBe(0);
+    expect(t.unlockedCarIds).toEqual(['classic', 'fire-truck', 'rocket']);
+    expect(t.selectedCarId).toBe('classic');
+    expect(t.selectedPaintId).toBe('sunny-red');
+  });
+
+  it('defaults Math Play progress, settings (id voice, max 10), and starter stickers per profile', () => {
+    const store = new AppStore(createMemoryStorage());
+    const state = store.getState();
+    expect(state.version).toBeGreaterThanOrEqual(7);
+    expect(state.mathPlaySettings).toEqual({
+      voiceLang: 'id',
+      maxNumber: 10,
+      allowWritingToggle: true,
+    });
+    for (const id of ['dino', 'bunny', 'fox'] as const) {
+      const mp = state.profiles[id].mathPlay;
+      expect(mp.unlockedStageByWorld).toEqual({ 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 });
+      expect(mp.unlockedStickerIds).toEqual([...DEFAULT_MATH_STARTER_STICKERS]);
+      expect(mp.pickAndTraceEnabled).toBe(false);
+      expect(mp.totalEggsHatched).toBe(0);
+    }
+  });
+
+  it('records Math Play stage completion, hatches stickers, saves diorama placements, and accumulates report stats', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    const res = store.recordMathPlayStage({
+      profileId: 'dino',
+      worldId: 1,
+      stageInWorld: 1,
+      stageId: 1,
+      starsEarned: 3,
+      skillDeltas: { counting: { answered: 5, firstTryCorrect: 4 } },
+      allStickerIds: ALL_MATH_STICKER_IDS,
+      rng: () => 0,
+    });
+
+    expect(res.unlockedNextStage).toBe(true);
+    expect(res.hatchedStickerId).toBeTruthy();
+    expect(DEFAULT_MATH_STARTER_STICKERS).not.toContain(res.hatchedStickerId);
+
+    const mp = store.getProfile('dino').mathPlay;
+    expect(mp.unlockedStageByWorld[1]).toBe(2);
+    expect(mp.starsByStage[1]).toBe(3);
+    expect(mp.totalEggsHatched).toBe(1);
+    expect(mp.statsBySkill.counting).toEqual({ answered: 5, firstTryCorrect: 4 });
+    expect(mp.unseenStickerIds).toContain(res.hatchedStickerId);
+
+    // Place a sticker in the diorama and verify persistence
+    store.placeMathSticker('dino', {
+      instanceId: 'p-1',
+      stickerId: res.hatchedStickerId!,
+      backdropId: 'meadow',
+      xPct: 50,
+      yPct: 40,
+    });
+    store.markMathStickersSeen('dino');
+    store.setMathPlaySettings({ voiceLang: 'en', maxNumber: 5 });
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().mathPlaySettings).toEqual({
+      voiceLang: 'en',
+      maxNumber: 5,
+      allowWritingToggle: true,
+    });
+    expect(reloaded.getProfile('dino').mathPlay.stickerPlacements).toHaveLength(1);
+    expect(reloaded.getProfile('dino').mathPlay.unseenStickerIds).toEqual([]);
+    expect(reloaded.getProfile('bunny').mathPlay.totalEggsHatched).toBe(0);
+  });
+
+  it('supports Math Play parent unlocks and v6 -> v7 migration without losing prior data', () => {
+    const v6Raw = JSON.stringify({
+      version: 6,
+      activeProfileId: 'fox',
+      audio: { muted: false, sfxEnabled: true, musicEnabled: true },
+      tinyTurboToddlerAssist: false,
+      profiles: {
+        fox: {
+          id: 'fox',
+          turbo: { highestUnlockedLevel: 9, coinBank: 120 },
+        },
+      },
+    });
+    const store = new AppStore(createMemoryStorage({ kiddoplay_state_v1: v6Raw }));
+    expect(store.getState().version).toBeGreaterThanOrEqual(7);
+    expect(store.getProfile('fox').turbo.highestUnlockedLevel).toBe(9);
+    expect(store.getProfile('fox').mathPlay.unlockedStageByWorld[1]).toBe(1);
+
+    store.unlockAllMathStages('fox');
+    store.unlockAllMathStickers('fox', ALL_MATH_STICKER_IDS);
+    expect(store.getProfile('fox').mathPlay.unlockedStageByWorld).toEqual({
+      1: 5,
+      2: 5,
+      3: 5,
+      4: 5,
+      5: 5,
+      6: 5,
+    });
+    expect(store.getProfile('fox').mathPlay.unlockedStickerIds.length).toBe(
+      ALL_MATH_STICKER_IDS.length
+    );
+  });
+
+  it('defaults Maze Tales with all 8 chapters open at Ep 1, Story Music ON, Toddler Assist ON, Compact OFF', () => {
+    const store = new AppStore(createMemoryStorage());
+    const state = store.getState();
+    expect(state.version).toBeGreaterThanOrEqual(8);
+    expect(state.mazeTalesToddlerAssist).toBe(true);
+    expect(state.mazeTalesCompactMazes).toBe(false);
+    expect(state.mazeTalesStoryMusic).toBe(true);
+    expect(state.mazeTalesPeacefulMode).toBe(false);
+    for (const id of ['dino', 'bunny', 'fox'] as const) {
+      const mt = state.profiles[id].mazeTales;
+      expect(mt.unlockedEpisodeByChapter).toEqual({
+        1: 1,
+        2: 1,
+        3: 1,
+        4: 1,
+        5: 1,
+        6: 1,
+        7: 1,
+        8: 1,
+      });
+      expect(mt.unlockedHatIds).toEqual([]);
+      expect(mt.selectedHatId).toBe('none');
+      expect(mt.dpadEnabled).toBe(false);
+    }
+  });
+
+  it('records Maze Tales episodes, unlocks chapter gift hats on Ep 5, toggles settings, and migrates v7 -> v8', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    const r1 = store.recordMazeTalesRun('dino', 1, 1, 1, 2, 'carrot-crown');
+    expect(r1).toEqual({ isNewSticker: true, unlockedNextEpisode: true, unlockedHatId: null });
+    expect(store.getProfile('dino').mazeTales.unlockedEpisodeByChapter[1]).toBe(2);
+    expect(store.getProfile('dino').mazeTales.starsByLevel[1]).toBe(2);
+
+    // Lower star replay never downgrades stars
+    const r1b = store.recordMazeTalesRun('dino', 1, 1, 1, 1, 'carrot-crown');
+    expect(r1b.isNewSticker).toBe(false);
+    expect(store.getProfile('dino').mazeTales.starsByLevel[1]).toBe(2);
+
+    // Completing Episode 5 unlocks Chapter Hat gift!
+    const r5 = store.recordMazeTalesRun('dino', 5, 1, 5, 3, 'carrot-crown');
+    expect(r5.unlockedHatId).toBe('carrot-crown');
+    expect(store.getProfile('dino').mazeTales.unlockedHatIds).toEqual(['carrot-crown']);
+
+    // Equip unlocked hat succeeds; locked hat ignored
+    store.setMazeTalesHat('dino', 'astro-helmet');
+    expect(store.getProfile('dino').mazeTales.selectedHatId).toBe('none');
+    store.setMazeTalesHat('dino', 'carrot-crown');
+    expect(store.getProfile('dino').mazeTales.selectedHatId).toBe('carrot-crown');
+
+    // Toggle D-Pad & parent helpers
+    store.setMazeTalesDpad('dino', true);
+    store.setMazeTalesCompactMazes(true);
+    store.setMazeTalesStoryMusic(false);
+    store.setMazeTalesPeacefulMode(true);
+    store.unlockAllMazeTalesEpisodes('bunny');
+    store.unlockAllMazeTalesHats('bunny', ALL_MAZE_HAT_IDS);
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getProfile('dino').mazeTales.selectedHatId).toBe('carrot-crown');
+    expect(reloaded.getProfile('dino').mazeTales.dpadEnabled).toBe(true);
+    expect(reloaded.getState().mazeTalesCompactMazes).toBe(true);
+    expect(reloaded.getState().mazeTalesStoryMusic).toBe(false);
+    expect(reloaded.getState().mazeTalesPeacefulMode).toBe(true);
+    expect(reloaded.getProfile('bunny').mazeTales.unlockedEpisodeByChapter[8]).toBe(5);
+    expect(reloaded.getProfile('bunny').mazeTales.unlockedHatIds).toHaveLength(ALL_MAZE_HAT_IDS.length);
+
+    // Profile reset clears Maze Tales progress cleanly
+    reloaded.resetProfile('dino');
+    expect(reloaded.getProfile('dino').mazeTales.unlockedHatIds).toEqual([]);
+    expect(reloaded.getProfile('dino').mazeTales.starsByLevel).toEqual({});
+  });
+
+  it('defaults Pixel Pals with v9, Hint Tint / World Music / Auto Hint ON, and classic brush unlocked', () => {
+    const store = new AppStore(createMemoryStorage());
+    const state = store.getState();
+    expect(state.version).toBeGreaterThanOrEqual(9);
+    expect(state.pixelPalsHintTint).toBe(true);
+    expect(state.pixelPalsWorldMusic).toBe(true);
+    expect(state.pixelPalsAutoHint).toBe(true);
+    for (const id of ['dino', 'bunny', 'fox'] as const) {
+      const pp = state.profiles[id].pixelPals;
+      expect(pp.highestUnlockedLevel).toBe(1);
+      expect(pp.starsByLevel).toEqual({});
+      expect(pp.bestScoreByLevel).toEqual({});
+      expect(pp.bestTimeByLevel).toEqual({});
+      expect(pp.snapshotsByLevel).toEqual({});
+      expect(pp.unlockedEffectIds).toEqual(['classic']);
+      expect(pp.selectedEffectId).toBe('classic');
+    }
+  });
+
+  it('migrates v8 -> v9, records Pixel Pals runs, snapshots, boss brush unlocks, and toggles', () => {
+    const v8Raw = JSON.stringify({
+      version: 8,
+      activeProfileId: 'bunny',
+      audio: { muted: false, sfxEnabled: true, musicEnabled: false },
+      mazeTalesStoryMusic: false,
+      profiles: {
+        bunny: {
+          id: 'bunny',
+          mazeTales: { unlockedHatIds: ['carrot-crown'], selectedHatId: 'carrot-crown' },
+        },
+      },
+    });
+    const mem = createMemoryStorage({ kiddoplay_state_v1: v8Raw });
+    const store = new AppStore(mem);
+    expect(store.getState().version).toBe(9);
+    expect(store.getProfile('bunny').mazeTales.selectedHatId).toBe('carrot-crown');
+    expect(store.getProfile('bunny').pixelPals.highestUnlockedLevel).toBe(1);
+
+    // Save mid-picture snapshot
+    store.savePixelPalsSnapshot('bunny', {
+      levelId: 1,
+      painted: '111000',
+      stage: 1,
+      selectedColor: 0,
+      streak: 3,
+      bestStreak: 3,
+      cellPoints: 30,
+      colorClearPoints: 0,
+      sparklePoints: 0,
+      sparkleFound: [],
+      mistakes: 0,
+      magnifierUses: 0,
+      comboMeter: 3,
+      powerUps: ['bucket'],
+      elapsed: 12.4,
+      mysteryRevealed: false,
+      rngState: 42,
+    });
+    expect(store.getProfile('bunny').pixelPals.snapshotsByLevel[1]?.painted).toBe('111000');
+
+    // Completing level 1 clears snapshot, unlocks level 2, saves best score & time
+    const run1 = store.recordPixelPalsRun('bunny', 1, 1400, 28.5, 2);
+    expect(run1).toEqual({
+      isNewBestScore: true,
+      isNewBestTime: true,
+      isFirstClear: true,
+      unlockedNextLevel: true,
+      unlockedEffectId: null,
+    });
+    expect(store.getProfile('bunny').pixelPals.snapshotsByLevel[1]).toBeUndefined();
+    expect(store.getProfile('bunny').pixelPals.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('bunny').pixelPals.bestScoreByLevel[1]).toBe(1400);
+    expect(store.getProfile('bunny').pixelPals.bestTimeByLevel[1]).toBe(28.5);
+
+    // Slower / lower replay keeps bests; faster / higher updates them
+    const run1b = store.recordPixelPalsRun('bunny', 1, 1100, 40.0, 1);
+    expect(run1b.isNewBestScore).toBe(false);
+    expect(run1b.isNewBestTime).toBe(false);
+    expect(store.getProfile('bunny').pixelPals.starsByLevel[1]).toBe(2);
+    expect(store.getProfile('bunny').pixelPals.bestScoreByLevel[1]).toBe(1400);
+    expect(store.getProfile('bunny').pixelPals.bestTimeByLevel[1]).toBe(28.5);
+
+    // Boss level 6 unlocks 'glitter' paint effect
+    const boss = store.recordPixelPalsRun('bunny', 6, 3200, 45.2, 3, 'glitter');
+    expect(boss.unlockedEffectId).toBe('glitter');
+    expect(store.getProfile('bunny').pixelPals.unlockedEffectIds).toEqual(['classic', 'glitter']);
+
+    // Equipping unlocked effect works; locked effect ignored
+    store.setPixelPalsEffect('bunny', 'flames');
+    expect(store.getProfile('bunny').pixelPals.selectedEffectId).toBe('classic');
+    store.setPixelPalsEffect('bunny', 'glitter');
+    expect(store.getProfile('bunny').pixelPals.selectedEffectId).toBe('glitter');
+
+    // Parent toggles & unlocks
+    store.setPixelPalsHintTint(false);
+    store.setPixelPalsWorldMusic(false);
+    store.setPixelPalsAutoHint(false);
+    store.unlockAllPixelPalsLevels('fox', 36);
+    store.unlockAllPixelPalsEffects('fox', ALL_PIXEL_EFFECT_IDS);
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().pixelPalsHintTint).toBe(false);
+    expect(reloaded.getState().pixelPalsWorldMusic).toBe(false);
+    expect(reloaded.getState().pixelPalsAutoHint).toBe(false);
+    expect(reloaded.getProfile('bunny').pixelPals.selectedEffectId).toBe('glitter');
+    expect(reloaded.getProfile('fox').pixelPals.highestUnlockedLevel).toBe(36);
+    expect(reloaded.getProfile('fox').pixelPals.unlockedEffectIds).toHaveLength(
+      ALL_PIXEL_EFFECT_IDS.length
+    );
+
+    // Profile reset clears Pixel Pals cleanly
+    reloaded.resetProfile('bunny');
+    expect(reloaded.getProfile('bunny').pixelPals.highestUnlockedLevel).toBe(1);
+    expect(reloaded.getProfile('bunny').pixelPals.unlockedEffectIds).toEqual(['classic']);
+  });
+});
