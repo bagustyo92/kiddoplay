@@ -669,7 +669,7 @@ describe('AppStore', () => {
     });
     const mem = createMemoryStorage({ kiddoplay_state_v1: v9Raw });
     const store = new AppStore(mem);
-    expect(store.getState().version).toBe(10);
+    expect(store.getState().version).toBeGreaterThanOrEqual(10);
     expect(store.getState().magicTraceTrackWidth).toBe('toddler');
     expect(store.getProfile('fox').pixelPals.selectedEffectId).toBe('glitter');
 
@@ -733,5 +733,115 @@ describe('AppStore', () => {
     reloaded.resetProfile('fox');
     expect(reloaded.getProfile('fox').magicTrace.completedSheetIds).toEqual([]);
     expect(reloaded.getProfile('fox').magicTrace.unlockedGuideIds).toEqual(['star']);
+  });
+
+  it('migrates v10 storage to v11 cleanly and persists Logic Land stages, chests, achievements, and Wonder Island', () => {
+    const legacyV10 = JSON.stringify({
+      version: 10,
+      activeProfileId: 'dino',
+      audio: { muted: false, sfxEnabled: true, musicEnabled: false },
+      magicTraceTrackWidth: 'standard',
+      profiles: {
+        dino: {
+          id: 'dino',
+          magicTrace: {
+            completedSheetIds: ['line-01'],
+            totalCompletions: 1,
+            chestProgress: 1,
+            unlockedBrushIds: ['rainbow'],
+            selectedBrushId: 'rainbow',
+            unlockedGuideIds: ['star'],
+            selectedGuideId: 'star',
+            unseenStickerIds: [],
+          },
+        },
+      },
+    });
+
+    const mem = createMemoryStorage({ kiddoplay_state_v1: legacyV10 });
+    const store = new AppStore(mem);
+    expect(store.getState().version).toBeGreaterThanOrEqual(11);
+    expect(store.getState().magicTraceTrackWidth).toBe('standard');
+    expect(store.getProfile('dino').magicTrace.completedSheetIds).toEqual(['line-01']);
+
+    // Default Logic Land settings & profile progress
+    expect(store.getState().logicLandSettings).toEqual({
+      labelLang: 'id',
+      toddlerAssist: true,
+      bgmEnabled: true,
+    });
+    const ll0 = store.getProfile('dino').logicLand;
+    expect(ll0.unlockedStageByWorld.numbers).toBe(1);
+    expect(ll0.unlockedStageByWorld.countries).toBe(1);
+    expect(ll0.unlockedToyIds).toEqual(['colors-fountain']);
+
+    // Record puzzle answers & streak
+    store.recordLogicLandPuzzleResult('dino', 'numbers', true);
+    store.recordLogicLandPuzzleResult('dino', 'numbers', true);
+    store.recordLogicLandPuzzleResult('dino', 'numbers', false);
+    expect(store.getProfile('dino').logicLand.statsByWorld.numbers).toEqual({
+      answered: 3,
+      firstTryCorrect: 2,
+    });
+    expect(store.getProfile('dino').logicLand.bestFirstTryStreak).toBe(2);
+    expect(store.getProfile('dino').logicLand.currentFirstTryStreak).toBe(0);
+
+    // Stage 1 clear -> unlocks Stage 2, chestProgress = 1
+    const s1 = store.recordLogicLandStageComplete('dino', {
+      stageId: 1,
+      worldId: 'numbers',
+      stageNumber: 1,
+      starsEarned: 3,
+      isMix: false,
+      preferredToyIds: ['numbers-rocket'],
+      allToyIds: ['colors-fountain', 'numbers-rocket', 'countries-borobudur'],
+    });
+    expect(s1.unlockedNextStage).toBe(true);
+    expect(s1.chestTriggered).toBe(false);
+    expect(store.getProfile('dino').logicLand.unlockedStageByWorld.numbers).toBe(2);
+    expect(store.getProfile('dino').logicLand.starsByStage[1]).toBe(3);
+
+    // 2nd completion (Mix Adventure) -> triggers Surprise Chest & unlocks preferred/next toy!
+    const s2 = store.recordLogicLandStageComplete('dino', {
+      stageId: null,
+      worldId: null,
+      stageNumber: null,
+      starsEarned: 2,
+      isMix: true,
+      preferredToyIds: ['numbers-rocket'],
+      allToyIds: ['colors-fountain', 'numbers-rocket', 'countries-borobudur'],
+    });
+    expect(s2.chestTriggered).toBe(true);
+    expect(s2.unlockedToyId).toBe('numbers-rocket');
+    expect(store.getProfile('dino').logicLand.mixCompletedCount).toBe(1);
+
+    // Achievements & Wonder Island placement
+    const addedAch = store.grantLogicLandAchievements('dino', ['first-puzzle', 'first-stage']);
+    expect(addedAch).toEqual(['first-puzzle', 'first-stage']);
+    expect(store.grantLogicLandAchievements('dino', ['first-puzzle'])).toEqual([]);
+
+    const placed = store.placeLogicIslandToy('dino', 'numbers-rocket', 40, 62);
+    expect(placed).not.toBeNull();
+    store.moveLogicIslandToy('dino', placed!.instanceId, 72, 55);
+
+    // Parent Gate helpers
+    store.setLogicLandSettings({ labelLang: 'en', bgmEnabled: false });
+    store.unlockAllLogicLandStages('bunny');
+    store.unlockAllLogicLandToys('bunny', ['colors-fountain', 'countries-borobudur']);
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().logicLandSettings.labelLang).toBe('en');
+    expect(reloaded.getState().logicLandSettings.bgmEnabled).toBe(false);
+    expect(reloaded.getProfile('dino').logicLand.unlockedToyIds).toContain('numbers-rocket');
+    expect(reloaded.getProfile('dino').logicLand.unlockedAchievementIds).toEqual([
+      'first-puzzle',
+      'first-stage',
+    ]);
+    expect(
+      reloaded.getProfile('dino').logicLand.islandPlacements.find((p) => p.instanceId === placed!.instanceId)
+        ?.xPct
+    ).toBe(72);
+    expect(reloaded.getProfile('bunny').logicLand.unlockedStageByWorld.countries).toBe(10);
+    expect(reloaded.getProfile('bunny').logicLand.unlockedToyIds).toContain('countries-borobudur');
   });
 });

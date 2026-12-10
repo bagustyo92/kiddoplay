@@ -986,6 +986,166 @@ export class AudioManager {
     }
   }
 
+  // ---- Logic Land Procedural Instruments, Puzzle & Achievement SFX ----
+
+  playInstrumentNote(
+    instrument: 'piano' | 'xylophone' | 'drum' | 'guitar' | 'trumpet' | 'bell',
+    freq: number,
+    delay = 0,
+    duration = 0.36
+  ): void {
+    if (!this.canPlaySfx()) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const start = ctx.currentTime + delay;
+
+    if (instrument === 'drum') {
+      // Warm resonant toy drum + snappy stick transient
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(Math.max(85, freq), start);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(46, freq * 0.42), start + 0.18);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.24, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + Math.max(0.18, duration * 0.65));
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + Math.max(0.2, duration * 0.7));
+
+      // Crisp skin slap
+      this.playTone(freq * 2.1, 0.045, 'triangle', 0.09, delay, freq * 0.8);
+      return;
+    }
+
+    if (instrument === 'xylophone') {
+      // Bright woody bar tone + ringing 3rd harmonic overtone
+      this.playTone(freq, Math.min(0.28, duration), 'sine', 0.18, delay);
+      this.playTone(freq * 3, 0.075, 'triangle', 0.055, delay);
+      return;
+    }
+
+    if (instrument === 'bell') {
+      // Shimmering metallic chimes with glassy harmonics
+      this.playTone(freq, Math.max(0.45, duration * 1.4), 'sine', 0.15, delay);
+      this.playTone(freq * 2.0, Math.max(0.32, duration), 'sine', 0.07, delay + 0.005);
+      this.playTone(freq * 3.01, 0.22, 'triangle', 0.035, delay + 0.01);
+      return;
+    }
+
+    if (instrument === 'guitar') {
+      // Warm plucked string via lowpass-filtered sawtooth sweep
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2200, start);
+      filter.frequency.exponentialRampToValueAtTime(480, start + duration);
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.14, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.03);
+      return;
+    }
+
+    if (instrument === 'trumpet') {
+      // Cheerful brassy toy horn with bright formant swell
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(700, start);
+      filter.frequency.linearRampToValueAtTime(2100, start + 0.08);
+      filter.frequency.exponentialRampToValueAtTime(1100, start + duration);
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.12, start + 0.045);
+      gain.gain.setValueAtTime(0.11, start + duration * 0.72);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.03);
+      return;
+    }
+
+    // Default: warm toy piano
+    this.playTone(freq, duration, 'triangle', 0.16, delay);
+    this.playTone(freq * 2, duration * 0.55, 'sine', 0.055, delay);
+    this.playTone(freq * 0.5, duration * 0.7, 'sine', 0.045, delay);
+  }
+
+  playAchievementUnlock(): void {
+    // Gleaming trophy milestone fanfare (sparkling golden chord cascade!)
+    const notes: Array<[number, number, number]> = [
+      [523.25, 0, 0.14],
+      [659.25, 0.065, 0.14],
+      [783.99, 0.13, 0.16],
+      [1046.5, 0.2, 0.34],
+      [1318.51, 0.26, 0.36],
+      [1567.98, 0.32, 0.44],
+    ];
+    for (const [freq, delay, dur] of notes) {
+      this.playTone(freq, dur, 'triangle', 0.14, delay);
+      this.playTone(freq * 2, dur * 0.55, 'sine', 0.045, delay + 0.015);
+    }
+  }
+
+  playMixSplash(): void {
+    // Bubbly color-mixing cauldron swirl & splash
+    this.playTone(320, 0.1, 'sine', 0.13, 0, 560);
+    this.playTone(460, 0.11, 'sine', 0.13, 0.06, 780);
+    this.playTone(640, 0.14, 'triangle', 0.14, 0.12, 1046.5);
+    this.playTone(1046.5, 0.2, 'sine', 0.1, 0.18);
+  }
+
+  playSlotSnap(): void {
+    // Satisfying crisp wooden puzzle-piece snap
+    this.playTone(540, 0.075, 'triangle', 0.14, 0, 820);
+    this.playTone(880, 0.08, 'sine', 0.09, 0.03, 1046.5);
+  }
+
+  playToyBoop(variant = 0): void {
+    const idx = Math.abs(variant) % 8;
+    if (idx === 0) {
+      this.playInstrumentNote('piano', 523.25, 0, 0.22);
+      this.playInstrumentNote('piano', 659.25, 0.09, 0.22);
+      this.playInstrumentNote('piano', 783.99, 0.18, 0.3);
+    } else if (idx === 1) {
+      this.playInstrumentNote('xylophone', 587.33, 0, 0.16);
+      this.playInstrumentNote('xylophone', 783.99, 0.07, 0.16);
+      this.playInstrumentNote('xylophone', 1046.5, 0.14, 0.24);
+    } else if (idx === 2) {
+      this.playInstrumentNote('drum', 165, 0, 0.2);
+      this.playInstrumentNote('drum', 210, 0.11, 0.22);
+    } else if (idx === 3) {
+      this.playInstrumentNote('bell', 880, 0, 0.45);
+      this.playInstrumentNote('bell', 1318.51, 0.08, 0.45);
+    } else if (idx === 4) {
+      this.playInstrumentNote('trumpet', 523.25, 0, 0.16);
+      this.playInstrumentNote('trumpet', 659.25, 0.14, 0.24);
+    } else if (idx === 5) {
+      this.playInstrumentNote('guitar', 392.0, 0, 0.26);
+      this.playInstrumentNote('guitar', 493.88, 0.08, 0.26);
+      this.playInstrumentNote('guitar', 587.33, 0.16, 0.3);
+    } else if (idx === 6) {
+      this.playMixSplash();
+    } else {
+      this.playMagicStickerBoop(variant);
+    }
+  }
+
   private syncMusicLoop(): void {
     if (this.canPlayMusic()) {
       if (this.musicTimer === null && typeof window !== 'undefined') {

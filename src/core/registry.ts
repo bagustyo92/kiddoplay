@@ -1,6 +1,7 @@
 import type { MiniGameDefinition } from './types';
 import { bouncyRollGame } from '../games/bouncy-roll';
 import { jellyBlocksGame } from '../games/jelly-blocks';
+import { logicLandGame } from '../games/logic-land';
 import { magicTraceGame } from '../games/magic-trace';
 import { mathPlayGame } from '../games/math-play';
 import { mazeTalesGame } from '../games/maze-tales';
@@ -24,4 +25,5 @@ export const MINI_GAMES: readonly MiniGameDefinition[] = [
   mazeTalesGame,
   pixelPalsGame,
   magicTraceGame,
+  logicLandGame,
 ];

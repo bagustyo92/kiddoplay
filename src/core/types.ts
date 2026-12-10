@@ -183,6 +183,66 @@ export interface MagicTraceProgress {
   unseenStickerIds: string[];
 }
 
+export type LogicWorldId =
+  | 'numbers'
+  | 'letters'
+  | 'colors'
+  | 'shapes'
+  | 'logic'
+  | 'art'
+  | 'music'
+  | 'nature'
+  | 'countries';
+
+export type LogicLabelLang = 'id' | 'en' | 'off';
+
+export interface LogicIslandPlacement {
+  instanceId: string;
+  toyId: string;
+  xPct: number;
+  yPct: number;
+}
+
+export interface LogicWorldStats {
+  answered: number;
+  firstTryCorrect: number;
+}
+
+export interface LogicLandProgress {
+  /** Highest unlocked stage (1..10) per world. All 9 worlds start at 1 unlocked. */
+  unlockedStageByWorld: Record<LogicWorldId, number>;
+  /** Stage ID (1..90) -> best stars (1..3) */
+  starsByStage: Record<number, number>;
+  /** Per-world practice stats for Parent Gate 9-World Mini Report Card */
+  statsByWorld: Record<LogicWorldId, LogicWorldStats>;
+  /** Unlocked Wonder Island interactive toy IDs (up to 36) */
+  unlockedToyIds: string[];
+  /** Newly unlocked toys not yet viewed in Wonder Island */
+  unseenToyIds: string[];
+  /** Placed interactive toys on Wonder Island */
+  islandPlacements: LogicIslandPlacement[];
+  /** Unlocked achievement IDs */
+  unlockedAchievementIds: string[];
+  /** Newly unlocked achievements not yet viewed in Trophy Room */
+  unseenAchievementIds: string[];
+  /** Total stage completions (including Mix & replays) */
+  totalStagesCompleted: number;
+  /** Total Mix Adventure completions */
+  mixCompletedCount: number;
+  /** Counter toward next Wonder Island Surprise Chest (0..1; triggers at 2) */
+  chestProgress: number;
+  /** Current consecutive first-try correct answers */
+  currentFirstTryStreak: number;
+  /** All-time best first-try streak */
+  bestFirstTryStreak: number;
+}
+
+export interface LogicLandSettings {
+  labelLang: LogicLabelLang;
+  toddlerAssist: boolean;
+  bgmEnabled: boolean;
+}
+
 export interface ProfileData {
   id: ProfileId;
   snake: SnakeProgress;
@@ -194,6 +254,7 @@ export interface ProfileData {
   mazeTales: MazeTalesProgress;
   pixelPals: PixelPalsProgress;
   magicTrace: MagicTraceProgress;
+  logicLand: LogicLandProgress;
 }
 
 export interface AudioSettings {
@@ -229,6 +290,8 @@ export interface AppStorageState {
   pixelPalsAutoHint: boolean;
   /** Magic Trace corridor width ('toddler' wide vs 'standard' tighter). Default 'toddler'. */
   magicTraceTrackWidth: MagicTraceTrackWidth;
+  /** Logic Land global parent-configurable settings */
+  logicLandSettings: LogicLandSettings;
   profiles: Record<ProfileId, ProfileData>;
 }
 
