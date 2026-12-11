@@ -1794,6 +1794,25 @@ export function renderStarPopGame(
   }
 
   for (const b of state.playerBullets) {
+    if (b.isFeverShot) {
+      // Glowing rainbow Star Fever homing mini-missile!
+      const hue = (t * 360 + b.id * 45) % 360;
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(Math.atan2(b.vy, b.vx) + Math.PI / 2);
+      ctx.fillStyle = `hsla(${hue}, 96%, 66%, 0.4)`;
+      ctx.beginPath();
+      ctx.arc(0, 6, b.radius * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `hsl(${hue}, 95%, 64%)`;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.2;
+      drawFivePointStar(ctx, 0, 0, b.radius * 1.25, b.radius * 0.56, t * 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     const style = getShotStyleById(b.kind);
     drawShotProjectile(ctx, style, b.x, b.y, b.radius, b.colorIndex, t);
   }
@@ -1865,6 +1884,31 @@ export function renderStarPopGame(
     ctx.beginPath();
     ctx.arc(p.x, p.y, 62 + Math.sin(t * 8) * 6, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  if (state.feverTimer > 0) {
+    // Vibrant rotating Star Fever Overdrive Aura + Wing Pods!
+    ctx.save();
+    const hue = (t * 280) % 360;
+    const pulse = 1 + Math.sin(t * 16) * 0.08;
+    ctx.strokeStyle = `hsl(${hue}, 98%, 64%)`;
+    ctx.fillStyle = `hsla(${hue}, 98%, 66%, 0.2)`;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, (p.radius + 26) * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    for (const side of [-1, 1]) {
+      const podX = p.x + side * 34;
+      const podY = p.y + 2 + Math.sin(t * 14 + side) * 3;
+      ctx.fillStyle = `hsl(${(hue + (side > 0 ? 90 : 210)) % 360}, 95%, 65%)`;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.5;
+      drawFivePointStar(ctx, podX, podY, 12, 5.5, t * 6 * side);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

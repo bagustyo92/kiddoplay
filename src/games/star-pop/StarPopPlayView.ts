@@ -59,12 +59,18 @@ export function mountStarPopPlayView({
             <div class="hearts-pill starpop-hearts-pill" aria-label="Hearts"></div>
             <div class="weapon-lv-pill" aria-label="Weapon Power">
               <span class="weapon-type-badge">${shotStyle.icon}</span>
-              ${[1, 2, 3, 4]
+              ${[1, 2, 3, 4, 5]
                 .map(
                   (n) =>
-                    `<span class="weapon-pip ${n === 1 ? 'active' : ''}" data-lv="${n}">⚡</span>`
+                    `<span class="weapon-pip ${n === 5 ? 'super-pip' : ''} ${n === 1 ? 'active' : ''}" data-lv="${n}">${n === 5 ? '🌟' : '⚡'}</span>`
                 )
                 .join('')}
+            </div>
+            <div class="starpop-fever-bar" aria-label="Star Fever">
+              <span class="starpop-fever-icon">🔥</span>
+              <div class="starpop-fever-track">
+                <div class="starpop-fever-fill"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -103,14 +109,17 @@ export function mountStarPopPlayView({
   const progressFill = container.querySelector<HTMLElement>('.starpop-progress-fill')!;
   const progressIcon = container.querySelector<HTMLElement>('.starpop-progress-icon')!;
   const weaponPips = container.querySelectorAll<HTMLElement>('.weapon-pip');
+  const feverBarEl = container.querySelector<HTMLElement>('.starpop-fever-bar')!;
+  const feverFillEl = container.querySelector<HTMLElement>('.starpop-fever-fill')!;
   const powerRow = container.querySelector<HTMLElement>('.powerup-pill-row')!;
   const toastHost = container.querySelector<HTMLElement>('.milestone-toast-host')!;
   const backBtn = container.querySelector<HTMLButtonElement>('.back-btn')!;
   const muteBtn = container.querySelector<HTMLButtonElement>('.mute-btn')!;
 
-  let viewWidth = window.innerWidth;
-  let viewHeight = window.innerHeight;
-  let lastVp: StarPopViewport = computeStarPopViewport(engine.state, viewWidth, viewHeight);
+  let viewWidth = 0;
+  let viewHeight = 0;
+  let lastDpr = 0;
+  let lastVp: StarPopViewport = computeStarPopViewport(engine.state, window.innerWidth || 720, window.innerHeight || 960);
   let rafId = 0;
   let lastTime = performance.now();
   let summaryShown = false;
@@ -126,16 +135,33 @@ export function mountStarPopPlayView({
 
   const resize = () => {
     const rect = screenEl.getBoundingClientRect();
-    viewWidth = Math.max(300, rect.width || window.innerWidth);
-    viewHeight = Math.max(300, rect.height || window.innerHeight);
-    engine.setViewportAspect(viewWidth / viewHeight);
+    const nextW = Math.max(260, Math.round(rect.width || window.innerWidth));
+    const nextH = Math.max(260, Math.round(rect.height || window.innerHeight));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(viewWidth * dpr);
-    canvas.height = Math.round(viewHeight * dpr);
+    const targetW = Math.round(nextW * dpr);
+    const targetH = Math.round(nextH * dpr);
+    if (
+      nextW === viewWidth &&
+      nextH === viewHeight &&
+      dpr === lastDpr &&
+      canvas.width === targetW &&
+      canvas.height === targetH
+    ) {
+      return;
+    }
+    viewWidth = nextW;
+    viewHeight = nextH;
+    lastDpr = dpr;
+    engine.setViewportAspect(viewWidth / viewHeight);
+    canvas.width = targetW;
+    canvas.height = targetH;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
 
   resize();
+  const resizeObserver =
+    typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
+  resizeObserver?.observe(screenEl);
 
   const onPointerDown = (e: PointerEvent) => {
     audioManager.unlock();
@@ -172,6 +198,8 @@ export function mountStarPopPlayView({
   canvas.addEventListener('pointerup', onPointerEnd);
   canvas.addEventListener('pointercancel', onPointerEnd);
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', resize);
+  window.visualViewport?.addEventListener('resize', resize);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
@@ -394,6 +422,14 @@ export function mountStarPopPlayView({
       });
     }
 
+    // Star Fever Overdrive Bar
+    const isFever = s.feverTimer > 0;
+    const feverPct = isFever
+      ? Math.max(0, Math.min(100, Math.round((s.feverTimer / 6.5) * 100)))
+      : Math.max(0, Math.min(100, Math.round(s.feverCharge)));
+    feverFillEl.style.width = `${feverPct}%`;
+    feverBarEl.classList.toggle('is-fever', isFever);
+
     // Wave Progress Bar vs Boss HP Bar
     const isBossMode = s.stagePhase === 'boss' && s.boss !== null;
     if (isBossMode !== lastBossMode) {
@@ -479,10 +515,12 @@ export function mountStarPopPlayView({
           audioManager.playPowerUp();
           if (ev.kind === 'weapon') {
             const style = getShotStyleById(ev.weaponType ?? engine.state.player.weaponType);
+            const lvNow = engine.state.player.weaponLevel;
+            const lvLabel = lvNow >= 5 ? 'SUPER MAX!' : `LV ${lvNow}!`;
             showToast(
               ev.switchedWeapon
-                ? `${style.icon} ${style.name.toUpperCase()}!`
-                : `${style.icon} POWER UP!`
+                ? `${style.icon} ${style.name.toUpperCase()} ${lvLabel}`
+                : `${style.icon} POWER ${lvLabel}`
             );
           } else {
             const iconMap: Record<string, string> = {
@@ -494,6 +532,9 @@ export function mountStarPopPlayView({
             showToast(iconMap[ev.kind] ?? '⭐ POWER UP!');
           }
         }
+      } else if (ev.type === 'fever_start') {
+        audioManager.playNova();
+        showToast('🌈🔥 STAR FEVER OVERDRIVE!');
       } else if (ev.type === 'nova') {
         audioManager.playNova();
         showToast('💥 STAR NOVA!');
@@ -523,6 +564,7 @@ export function mountStarPopPlayView({
       }
     }
 
+    resize();
     lastVp = renderStarPopGame(ctx, engine.state, viewWidth, viewHeight);
     updateHud();
     rafId = requestAnimationFrame(loop);
@@ -534,12 +576,15 @@ export function mountStarPopPlayView({
     unmounted = true;
     cancelAnimationFrame(rafId);
     unsubStore();
+    resizeObserver?.disconnect();
     if (toastTimer !== null) window.clearTimeout(toastTimer);
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerEnd);
     canvas.removeEventListener('pointercancel', onPointerEnd);
     window.removeEventListener('resize', resize);
+    window.removeEventListener('orientationchange', resize);
+    window.visualViewport?.removeEventListener('resize', resize);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
   };
