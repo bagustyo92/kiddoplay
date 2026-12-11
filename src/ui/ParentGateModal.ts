@@ -2,11 +2,25 @@ import { audioManager } from '../core/audio';
 import { getProfileDef } from '../core/profiles';
 import { appStore } from '../core/storage';
 import type {
+  LogicLabelLang,
+  LogicWorldId,
   MathPlaySkillId,
   ProfileId,
   TinyTurboDifficulty,
 } from '../core/types';
 import { renderAvatarSvg } from './icons';
+
+const LOGIC_WORLD_LABELS: ReadonlyArray<{ id: LogicWorldId; label: string }> = [
+  { id: 'numbers', label: '🔢 Numbers' },
+  { id: 'letters', label: '🔤 Letters' },
+  { id: 'colors', label: '🎨 Colors' },
+  { id: 'shapes', label: '🔷 Shapes' },
+  { id: 'logic', label: '🧠 Logic' },
+  { id: 'art', label: '🖌️ Art' },
+  { id: 'music', label: '🎵 Music' },
+  { id: 'nature', label: '🌿 Nature' },
+  { id: 'countries', label: '🌍 Countries' },
+];
 
 const MATH_SKILL_LABELS: ReadonlyArray<{ id: MathPlaySkillId; label: string }> = [
   { id: 'counting', label: 'Counting' },
@@ -58,6 +72,8 @@ export interface ParentGateOptions {
   totalMagicTraceSheets?: number;
   allMagicTraceBrushIds?: readonly string[];
   allMagicTraceGuideIds?: readonly string[];
+  totalLogicLandStages?: number;
+  allLogicLandToyIds?: readonly string[];
   onClose: () => void;
 }
 
@@ -76,6 +92,8 @@ export function openParentGateModal({
   totalMagicTraceSheets = 114,
   allMagicTraceBrushIds = [],
   allMagicTraceGuideIds = [],
+  totalLogicLandStages = 90,
+  allLogicLandToyIds = [],
   onClose,
 }: ParentGateOptions): () => void {
   const overlay = document.createElement('div');
@@ -151,6 +169,10 @@ export function openParentGateModal({
     const pixelStarsTotal = Object.values(pixelProg.starsByLevel).reduce((sum, s) => sum + s, 0);
     const pixelDoneCount = Object.keys(pixelProg.starsByLevel).length;
     const magicTraceProg = state.profiles[activeId].magicTrace;
+    const logicProg = state.profiles[activeId].logicLand;
+    const logicSettings = state.logicLandSettings;
+    const logicStarsTotal = Object.values(logicProg.starsByStage).reduce((sum, s) => sum + s, 0);
+    const logicDoneCount = Object.keys(logicProg.starsByStage).length;
 
     overlay.innerHTML = `
       <div class="modal-card parent-card" role="dialog" aria-modal="true" aria-label="Parent Settings">
@@ -392,6 +414,50 @@ export function openParentGateModal({
         </div>
 
         <div class="parent-section">
+          <div class="parent-profile-heading">
+            <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
+            <h3>${profileDef.label}'s Logic Land (${logicStarsTotal}/${totalLogicLandStages * 3} ★ · ${logicDoneCount}/${totalLogicLandStages} Stages · ${logicProg.unlockedToyIds.length}/${allLogicLandToyIds.length || 36} Toys)</h3>
+          </div>
+          <p class="parent-hint">Card Label Language (Zero TTS — visual first):</p>
+          <div class="parent-tier-group" role="group" aria-label="Logic Land Label Language">
+            <button type="button" class="parent-tier-btn ${logicSettings.labelLang === 'id' ? 'active' : ''}" data-ll-lang="id">🇮🇩 ID</button>
+            <button type="button" class="parent-tier-btn ${logicSettings.labelLang === 'en' ? 'active' : ''}" data-ll-lang="en">🇬🇧 EN</button>
+            <button type="button" class="parent-tier-btn ${logicSettings.labelLang === 'off' ? 'active' : ''}" data-ll-lang="off">🖼️ Icon Only</button>
+          </div>
+          <div class="parent-row" style="margin: 8px 0;">
+            <label class="toggle-chip">
+              <input type="checkbox" class="ll-toddler-toggle" ${logicSettings.toddlerAssist ? 'checked' : ''} />
+              <span>Toddler Assist (Faster Visual Hints)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" class="ll-bgm-toggle" ${logicSettings.bgmEnabled ? 'checked' : ''} />
+              <span>Gentle BGM (Auto-Pauses in Music)</span>
+            </label>
+          </div>
+          <div class="mp-report-card">
+            ${LOGIC_WORLD_LABELS.map(({ id, label }) => {
+              const stat = logicProg.statsByWorld[id] ?? { answered: 0, firstTryCorrect: 0 };
+              const pct = stat.answered > 0 ? Math.round((stat.firstTryCorrect / stat.answered) * 100) : 0;
+              return `
+                <div class="mp-report-row">
+                  <span class="mp-report-label">${label}</span>
+                  <div class="mp-report-bar"><span style="width: ${pct}%"></span></div>
+                  <span class="mp-report-val">${stat.answered > 0 ? `${stat.answered} (${pct}%)` : '—'}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="unlock-grid" style="margin-top: 10px;">
+            <button class="small-action-btn primary" data-unlock-ll-stages="1" type="button">Unlock All ${totalLogicLandStages} Stages</button>
+            ${
+              allLogicLandToyIds.length > 0
+                ? `<button class="small-action-btn primary" data-unlock-ll-toys="1" type="button">Unlock All ${allLogicLandToyIds.length} Island Toys</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="parent-section">
           <h3>Install on iPad / iPhone</h3>
           <p class="parent-hint">
             Open in Safari → tap <strong>Share</strong> → <strong>Add to Home Screen</strong> for full-screen offline play.
@@ -613,6 +679,41 @@ export function openParentGateModal({
     overlay.querySelector<HTMLButtonElement>('[data-unlock-mt-rewards]')?.addEventListener('click', () => {
       appStore.unlockAllMagicTraceRewards(activeId, allMagicTraceBrushIds, allMagicTraceGuideIds);
       audioManager.playCapsulePop();
+      renderSettings();
+    });
+
+    overlay.querySelectorAll<HTMLButtonElement>('[data-ll-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lang = btn.dataset.llLang as LogicLabelLang | undefined;
+        if (lang === 'id' || lang === 'en' || lang === 'off') {
+          appStore.setLogicLandSettings({ labelLang: lang });
+          audioManager.playTap();
+          renderSettings();
+        }
+      });
+    });
+
+    overlay.querySelector<HTMLInputElement>('.ll-toddler-toggle')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      appStore.setLogicLandSettings({ toddlerAssist: checked });
+      audioManager.playTap();
+    });
+
+    overlay.querySelector<HTMLInputElement>('.ll-bgm-toggle')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      appStore.setLogicLandSettings({ bgmEnabled: checked });
+      audioManager.playTap();
+    });
+
+    overlay.querySelector<HTMLButtonElement>('[data-unlock-ll-stages]')?.addEventListener('click', () => {
+      appStore.unlockAllLogicLandStages(activeId);
+      audioManager.playPowerUp();
+      renderSettings();
+    });
+
+    overlay.querySelector<HTMLButtonElement>('[data-unlock-ll-toys]')?.addEventListener('click', () => {
+      appStore.unlockAllLogicLandToys(activeId, allLogicLandToyIds);
+      audioManager.playAchievementUnlock();
       renderSettings();
     });
 

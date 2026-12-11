@@ -1,3 +1,4 @@
+import { getUnseenNewGames } from '../core/announcements';
 import { audioManager } from '../core/audio';
 import { PROFILES } from '../core/profiles';
 import { MINI_GAMES } from '../core/registry';
@@ -43,6 +44,7 @@ export function mountProfilePicker({
               (sum, game) => sum + game.getStarsSummary(pData).earned,
               0
             );
+            const hasNewGame = getUnseenNewGames(MINI_GAMES, pData).length > 0;
             return `
               <button
                 class="profile-card"
@@ -51,6 +53,7 @@ export function mountProfilePicker({
                 style="--card-bg: ${profile.softBg}; --card-border: ${profile.borderColor}; --card-accent: ${profile.color};"
                 aria-label="${profile.label}"
               >
+                <span class="profile-new-pill ${hasNewGame ? '' : 'is-hidden'}" aria-hidden="${hasNewGame ? 'false' : 'true'}">✨ NEW</span>
                 <div class="profile-avatar-wrap">
                   ${renderAvatarSvg(profile.id)}
                 </div>
@@ -108,6 +111,12 @@ export function mountProfilePicker({
       const stars = MINI_GAMES.reduce((sum, game) => sum + game.getStarsSummary(pData).earned, 0);
       const countEl = card.querySelector('.profile-stars-badge span:last-child');
       if (countEl) countEl.textContent = String(stars);
+      const newPill = card.querySelector('.profile-new-pill');
+      if (newPill) {
+        const hasNewGame = getUnseenNewGames(MINI_GAMES, pData).length > 0;
+        newPill.classList.toggle('is-hidden', !hasNewGame);
+        newPill.setAttribute('aria-hidden', hasNewGame ? 'false' : 'true');
+      }
     });
   });
 

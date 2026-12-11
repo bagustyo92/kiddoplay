@@ -3,6 +3,12 @@ import type {
   AudioSettings,
   JellyBlocksMode,
   JellyBlocksProgress,
+  LogicIslandPlacement,
+  LogicLabelLang,
+  LogicLandProgress,
+  LogicLandSettings,
+  LogicWorldId,
+  LogicWorldStats,
   MagicTraceProgress,
   MagicTraceTrackWidth,
   MagicTraceUnlockReward,
@@ -27,7 +33,38 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 10;
+const CURRENT_VERSION = 12;
+
+/**
+ * Legacy mini-games shipped before the New Game announcement system.
+ * Any game appended to MINI_GAMES after these (starting with 'logic-land' and future games #11+)
+ * automatically triggers the New Game announcement per profile until opened.
+ */
+export const BASELINE_SEEN_GAME_IDS: readonly string[] = [
+  'snake-journey',
+  'star-pop',
+  'bouncy-roll',
+  'jelly-blocks',
+  'tiny-turbo',
+  'math-play',
+  'maze-tales',
+  'pixel-pals',
+  'magic-trace',
+];
+
+export const LOGIC_WORLD_IDS: readonly LogicWorldId[] = [
+  'numbers',
+  'letters',
+  'colors',
+  'shapes',
+  'logic',
+  'art',
+  'music',
+  'nature',
+  'countries',
+];
+export const LOGIC_LAND_CHEST_CADENCE = 2;
+export const DEFAULT_LOGIC_STARTER_TOYS: readonly string[] = ['colors-fountain'];
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
 export const DEFAULT_MAGIC_TRACE_BRUSH_ID = 'rainbow';
@@ -178,9 +215,64 @@ export function createDefaultMagicTraceProgress(): MagicTraceProgress {
   };
 }
 
+export function createDefaultLogicLandProgress(): LogicLandProgress {
+  return {
+    unlockedStageByWorld: {
+      numbers: 1,
+      letters: 1,
+      colors: 1,
+      shapes: 1,
+      logic: 1,
+      art: 1,
+      music: 1,
+      nature: 1,
+      countries: 1,
+    },
+    starsByStage: {},
+    statsByWorld: {
+      numbers: { answered: 0, firstTryCorrect: 0 },
+      letters: { answered: 0, firstTryCorrect: 0 },
+      colors: { answered: 0, firstTryCorrect: 0 },
+      shapes: { answered: 0, firstTryCorrect: 0 },
+      logic: { answered: 0, firstTryCorrect: 0 },
+      art: { answered: 0, firstTryCorrect: 0 },
+      music: { answered: 0, firstTryCorrect: 0 },
+      nature: { answered: 0, firstTryCorrect: 0 },
+      countries: { answered: 0, firstTryCorrect: 0 },
+    },
+    unlockedToyIds: [...DEFAULT_LOGIC_STARTER_TOYS],
+    unseenToyIds: [],
+    islandPlacements: [
+      {
+        instanceId: 'starter-fountain',
+        toyId: 'colors-fountain',
+        xPct: 50,
+        yPct: 58,
+      },
+    ],
+    unlockedAchievementIds: [],
+    unseenAchievementIds: [],
+    totalStagesCompleted: 0,
+    mixCompletedCount: 0,
+    chestProgress: 0,
+    currentFirstTryStreak: 0,
+    bestFirstTryStreak: 0,
+  };
+}
+
+export function createDefaultLogicLandSettings(): LogicLandSettings {
+  return {
+    labelLang: 'id',
+    toddlerAssist: true,
+    bgmEnabled: true,
+  };
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
+    seenGameIds: [...BASELINE_SEEN_GAME_IDS],
+    dismissedAnnouncementIds: [],
     snake: createDefaultSnakeProgress(),
     roll: createDefaultRollProgress(),
     starPop: createDefaultStarPopProgress(),
@@ -190,6 +282,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     mazeTales: createDefaultMazeTalesProgress(),
     pixelPals: createDefaultPixelPalsProgress(),
     magicTrace: createDefaultMagicTraceProgress(),
+    logicLand: createDefaultLogicLandProgress(),
   };
 }
 
@@ -214,6 +307,7 @@ export function createDefaultState(): AppStorageState {
     pixelPalsWorldMusic: true,
     pixelPalsAutoHint: true,
     magicTraceTrackWidth: 'toddler',
+    logicLandSettings: createDefaultLogicLandSettings(),
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -746,6 +840,159 @@ function sanitizeMagicTraceProgress(raw: unknown): MagicTraceProgress {
   };
 }
 
+function sanitizeLogicLandSettings(raw: unknown): LogicLandSettings {
+  const def = createDefaultLogicLandSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<LogicLandSettings>;
+  const labelLang: LogicLabelLang =
+    obj.labelLang === 'id' || obj.labelLang === 'en' || obj.labelLang === 'off'
+      ? obj.labelLang
+      : def.labelLang;
+  const toddlerAssist =
+    typeof obj.toddlerAssist === 'boolean' ? obj.toddlerAssist : def.toddlerAssist;
+  const bgmEnabled = typeof obj.bgmEnabled === 'boolean' ? obj.bgmEnabled : def.bgmEnabled;
+  return { labelLang, toddlerAssist, bgmEnabled };
+}
+
+function sanitizeLogicLandProgress(raw: unknown): LogicLandProgress {
+  const def = createDefaultLogicLandProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<LogicLandProgress>;
+
+  const unlockedStageByWorld: Record<LogicWorldId, number> = { ...def.unlockedStageByWorld };
+  if (obj.unlockedStageByWorld && typeof obj.unlockedStageByWorld === 'object') {
+    for (const w of LOGIC_WORLD_IDS) {
+      const val = Number((obj.unlockedStageByWorld as Record<string, unknown>)[w]);
+      if (Number.isFinite(val) && val >= 1) {
+        unlockedStageByWorld[w] = Math.min(10, Math.floor(val));
+      }
+    }
+  }
+
+  const starsByStage = sanitizeNumberMap(obj.starsByStage, (stageId, val) =>
+    Number.isInteger(stageId) && stageId >= 1 && stageId <= 90 && val >= 1 && val <= 3
+      ? Math.round(val)
+      : null
+  );
+
+  const statsByWorld: Record<LogicWorldId, LogicWorldStats> = {
+    numbers: { answered: 0, firstTryCorrect: 0 },
+    letters: { answered: 0, firstTryCorrect: 0 },
+    colors: { answered: 0, firstTryCorrect: 0 },
+    shapes: { answered: 0, firstTryCorrect: 0 },
+    logic: { answered: 0, firstTryCorrect: 0 },
+    art: { answered: 0, firstTryCorrect: 0 },
+    music: { answered: 0, firstTryCorrect: 0 },
+    nature: { answered: 0, firstTryCorrect: 0 },
+    countries: { answered: 0, firstTryCorrect: 0 },
+  };
+  if (obj.statsByWorld && typeof obj.statsByWorld === 'object') {
+    for (const w of LOGIC_WORLD_IDS) {
+      const s = (obj.statsByWorld as Partial<Record<LogicWorldId, Partial<LogicWorldStats>>>)[w];
+      if (s && typeof s === 'object') {
+        const answered =
+          typeof s.answered === 'number' && Number.isFinite(s.answered) && s.answered >= 0
+            ? Math.floor(s.answered)
+            : 0;
+        const firstTryCorrect =
+          typeof s.firstTryCorrect === 'number' &&
+          Number.isFinite(s.firstTryCorrect) &&
+          s.firstTryCorrect >= 0
+            ? Math.min(answered, Math.floor(s.firstTryCorrect))
+            : 0;
+        statsByWorld[w] = { answered, firstTryCorrect };
+      }
+    }
+  }
+
+  const toySet = new Set<string>(DEFAULT_LOGIC_STARTER_TOYS);
+  if (Array.isArray(obj.unlockedToyIds)) {
+    for (const id of obj.unlockedToyIds) {
+      if (typeof id === 'string' && id.length > 0) toySet.add(id);
+    }
+  }
+
+  const unseenToySet = new Set<string>();
+  if (Array.isArray(obj.unseenToyIds)) {
+    for (const id of obj.unseenToyIds) {
+      if (typeof id === 'string' && toySet.has(id)) unseenToySet.add(id);
+    }
+  }
+
+  const islandPlacements: LogicIslandPlacement[] = [];
+  if (Array.isArray(obj.islandPlacements)) {
+    for (const rawItem of obj.islandPlacements) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = rawItem as Partial<LogicIslandPlacement>;
+      if (
+        typeof item.instanceId === 'string' &&
+        item.instanceId.length > 0 &&
+        typeof item.toyId === 'string' &&
+        toySet.has(item.toyId) &&
+        typeof item.xPct === 'number' &&
+        Number.isFinite(item.xPct) &&
+        typeof item.yPct === 'number' &&
+        Number.isFinite(item.yPct)
+      ) {
+        islandPlacements.push({
+          instanceId: item.instanceId,
+          toyId: item.toyId,
+          xPct: Math.max(8, Math.min(92, item.xPct)),
+          yPct: Math.max(14, Math.min(88, item.yPct)),
+        });
+      }
+      if (islandPlacements.length >= 60) break;
+    }
+  } else if (obj.islandPlacements === undefined) {
+    islandPlacements.push(...def.islandPlacements);
+  }
+
+  const achievementSet = new Set<string>();
+  if (Array.isArray(obj.unlockedAchievementIds)) {
+    for (const id of obj.unlockedAchievementIds) {
+      if (typeof id === 'string' && id.length > 0) achievementSet.add(id);
+    }
+  }
+
+  const unseenAchievementSet = new Set<string>();
+  if (Array.isArray(obj.unseenAchievementIds)) {
+    for (const id of obj.unseenAchievementIds) {
+      if (typeof id === 'string' && achievementSet.has(id)) unseenAchievementSet.add(id);
+    }
+  }
+
+  const cleanNonNeg = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
+  const currentFirstTryStreak = cleanNonNeg(obj.currentFirstTryStreak);
+  const bestFirstTryStreak = Math.max(currentFirstTryStreak, cleanNonNeg(obj.bestFirstTryStreak));
+
+  return {
+    unlockedStageByWorld,
+    starsByStage,
+    statsByWorld,
+    unlockedToyIds: Array.from(toySet),
+    unseenToyIds: Array.from(unseenToySet),
+    islandPlacements,
+    unlockedAchievementIds: Array.from(achievementSet),
+    unseenAchievementIds: Array.from(unseenAchievementSet),
+    totalStagesCompleted: cleanNonNeg(obj.totalStagesCompleted),
+    mixCompletedCount: cleanNonNeg(obj.mixCompletedCount),
+    chestProgress: cleanNonNeg(obj.chestProgress) % LOGIC_LAND_CHEST_CADENCE,
+    currentFirstTryStreak,
+    bestFirstTryStreak,
+  };
+}
+
+function sanitizeStringIdList(raw: unknown, fallback: readonly string[]): string[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string' && item.length > 0) out.add(item);
+  }
+  return Array.from(out);
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -763,6 +1010,8 @@ function sanitizeState(raw: unknown): AppStorageState {
   const profiles: Record<ProfileId, ProfileData> = {
     dino: {
       id: 'dino',
+      seenGameIds: sanitizeStringIdList(obj.profiles?.dino?.seenGameIds, BASELINE_SEEN_GAME_IDS),
+      dismissedAnnouncementIds: sanitizeStringIdList(obj.profiles?.dino?.dismissedAnnouncementIds, []),
       snake: sanitizeSnakeProgress(obj.profiles?.dino?.snake),
       roll: sanitizeRollProgress(obj.profiles?.dino?.roll),
       starPop: sanitizeStarPopProgress(obj.profiles?.dino?.starPop),
@@ -772,9 +1021,12 @@ function sanitizeState(raw: unknown): AppStorageState {
       mazeTales: sanitizeMazeTalesProgress(obj.profiles?.dino?.mazeTales),
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.dino?.pixelPals),
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.dino?.magicTrace),
+      logicLand: sanitizeLogicLandProgress(obj.profiles?.dino?.logicLand),
     },
     bunny: {
       id: 'bunny',
+      seenGameIds: sanitizeStringIdList(obj.profiles?.bunny?.seenGameIds, BASELINE_SEEN_GAME_IDS),
+      dismissedAnnouncementIds: sanitizeStringIdList(obj.profiles?.bunny?.dismissedAnnouncementIds, []),
       snake: sanitizeSnakeProgress(obj.profiles?.bunny?.snake),
       roll: sanitizeRollProgress(obj.profiles?.bunny?.roll),
       starPop: sanitizeStarPopProgress(obj.profiles?.bunny?.starPop),
@@ -784,9 +1036,12 @@ function sanitizeState(raw: unknown): AppStorageState {
       mazeTales: sanitizeMazeTalesProgress(obj.profiles?.bunny?.mazeTales),
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.bunny?.pixelPals),
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.bunny?.magicTrace),
+      logicLand: sanitizeLogicLandProgress(obj.profiles?.bunny?.logicLand),
     },
     fox: {
       id: 'fox',
+      seenGameIds: sanitizeStringIdList(obj.profiles?.fox?.seenGameIds, BASELINE_SEEN_GAME_IDS),
+      dismissedAnnouncementIds: sanitizeStringIdList(obj.profiles?.fox?.dismissedAnnouncementIds, []),
       snake: sanitizeSnakeProgress(obj.profiles?.fox?.snake),
       roll: sanitizeRollProgress(obj.profiles?.fox?.roll),
       starPop: sanitizeStarPopProgress(obj.profiles?.fox?.starPop),
@@ -796,6 +1051,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       mazeTales: sanitizeMazeTalesProgress(obj.profiles?.fox?.mazeTales),
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.fox?.pixelPals),
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.fox?.magicTrace),
+      logicLand: sanitizeLogicLandProgress(obj.profiles?.fox?.logicLand),
     },
   };
 
@@ -828,6 +1084,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       typeof obj.pixelPalsAutoHint === 'boolean' ? obj.pixelPalsAutoHint : true,
     magicTraceTrackWidth:
       obj.magicTraceTrackWidth === 'standard' ? 'standard' : 'toddler',
+    logicLandSettings: sanitizeLogicLandSettings(obj.logicLandSettings),
     profiles,
   };
 }
@@ -2014,6 +2271,282 @@ export class AppStore {
       unlockedBrushIds: Array.from(new Set([...prev.unlockedBrushIds, ...allBrushIds])),
       unlockedGuideIds: Array.from(new Set([...prev.unlockedGuideIds, ...allGuideIds])),
     });
+  }
+
+  // ---- Logic Land ----
+
+  setLogicLandSettings(patch: Partial<LogicLandSettings>): void {
+    this.state = {
+      ...this.state,
+      logicLandSettings: sanitizeLogicLandSettings({
+        ...this.state.logicLandSettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  private updateLogicLand(profileId: ProfileId, next: LogicLandProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          logicLand: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordLogicLandPuzzleResult(
+    profileId: ProfileId,
+    worldId: LogicWorldId,
+    firstTryCorrect: boolean
+  ): { currentStreak: number; bestStreak: number } {
+    const prev = this.state.profiles[profileId].logicLand;
+    const prevStat = prev.statsByWorld[worldId] ?? { answered: 0, firstTryCorrect: 0 };
+    const nextCurrentStreak = firstTryCorrect ? prev.currentFirstTryStreak + 1 : 0;
+    const nextBestStreak = Math.max(prev.bestFirstTryStreak, nextCurrentStreak);
+
+    this.updateLogicLand(profileId, {
+      ...prev,
+      statsByWorld: {
+        ...prev.statsByWorld,
+        [worldId]: {
+          answered: prevStat.answered + 1,
+          firstTryCorrect: prevStat.firstTryCorrect + (firstTryCorrect ? 1 : 0),
+        },
+      },
+      currentFirstTryStreak: nextCurrentStreak,
+      bestFirstTryStreak: nextBestStreak,
+    });
+
+    return { currentStreak: nextCurrentStreak, bestStreak: nextBestStreak };
+  }
+
+  recordLogicLandStageComplete(
+    profileId: ProfileId,
+    options: {
+      stageId: number | null;
+      worldId: LogicWorldId | null;
+      stageNumber: number | null;
+      starsEarned: number;
+      isMix: boolean;
+      preferredToyIds: readonly string[];
+      allToyIds: readonly string[];
+    }
+  ): {
+    unlockedNextStage: boolean;
+    chestTriggered: boolean;
+    chestProgress: number;
+    unlockedToyId: string | null;
+  } {
+    const prev = this.state.profiles[profileId].logicLand;
+    const cleanStars = Math.max(1, Math.min(3, Math.round(options.starsEarned)));
+
+    const nextStarsByStage = { ...prev.starsByStage };
+    const nextUnlockedByWorld = { ...prev.unlockedStageByWorld };
+    let unlockedNextStage = false;
+
+    if (!options.isMix && options.stageId !== null && options.worldId !== null && options.stageNumber !== null) {
+      const prevStars = prev.starsByStage[options.stageId] ?? 0;
+      nextStarsByStage[options.stageId] = Math.max(prevStars, cleanStars);
+
+      const prevUnlocked = prev.unlockedStageByWorld[options.worldId] ?? 1;
+      const targetUnlocked = Math.min(10, Math.max(prevUnlocked, options.stageNumber + 1));
+      if (targetUnlocked > prevUnlocked) {
+        unlockedNextStage = true;
+      }
+      nextUnlockedByWorld[options.worldId] = targetUnlocked;
+    }
+
+    const rawChest = prev.chestProgress + 1;
+    const chestTriggered = rawChest >= LOGIC_LAND_CHEST_CADENCE;
+    const nextChestProgress = chestTriggered ? 0 : rawChest;
+
+    const nextToys = [...prev.unlockedToyIds];
+    const nextUnseenToys = [...prev.unseenToyIds];
+    let unlockedToyId: string | null = null;
+
+    if (chestTriggered) {
+      const pool = [...options.preferredToyIds, ...options.allToyIds];
+      for (const candidate of pool) {
+        if (!nextToys.includes(candidate)) {
+          nextToys.push(candidate);
+          nextUnseenToys.push(candidate);
+          unlockedToyId = candidate;
+          break;
+        }
+      }
+    }
+
+    this.updateLogicLand(profileId, {
+      ...prev,
+      unlockedStageByWorld: nextUnlockedByWorld,
+      starsByStage: nextStarsByStage,
+      unlockedToyIds: nextToys,
+      unseenToyIds: nextUnseenToys,
+      totalStagesCompleted: prev.totalStagesCompleted + 1,
+      mixCompletedCount: prev.mixCompletedCount + (options.isMix ? 1 : 0),
+      chestProgress: nextChestProgress,
+    });
+
+    return {
+      unlockedNextStage,
+      chestTriggered,
+      chestProgress: nextChestProgress,
+      unlockedToyId,
+    };
+  }
+
+  grantLogicLandAchievements(profileId: ProfileId, achievementIds: readonly string[]): string[] {
+    if (achievementIds.length === 0) return [];
+    const prev = this.state.profiles[profileId].logicLand;
+    const newlyAdded = achievementIds.filter((id) => !prev.unlockedAchievementIds.includes(id));
+    if (newlyAdded.length === 0) return [];
+
+    this.updateLogicLand(profileId, {
+      ...prev,
+      unlockedAchievementIds: [...prev.unlockedAchievementIds, ...newlyAdded],
+      unseenAchievementIds: Array.from(new Set([...prev.unseenAchievementIds, ...newlyAdded])),
+    });
+    return newlyAdded;
+  }
+
+  placeLogicIslandToy(
+    profileId: ProfileId,
+    toyId: string,
+    xPct: number,
+    yPct: number
+  ): LogicIslandPlacement | null {
+    const prev = this.state.profiles[profileId].logicLand;
+    if (!prev.unlockedToyIds.includes(toyId)) return null;
+    const placement: LogicIslandPlacement = {
+      instanceId: `${toyId}-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      toyId,
+      xPct: Math.max(8, Math.min(92, xPct)),
+      yPct: Math.max(14, Math.min(88, yPct)),
+    };
+    const nextPlacements = [...prev.islandPlacements, placement].slice(-60);
+    this.updateLogicLand(profileId, {
+      ...prev,
+      islandPlacements: nextPlacements,
+    });
+    return placement;
+  }
+
+  moveLogicIslandToy(profileId: ProfileId, instanceId: string, xPct: number, yPct: number): void {
+    const prev = this.state.profiles[profileId].logicLand;
+    const nextPlacements = prev.islandPlacements.map((p) =>
+      p.instanceId === instanceId
+        ? {
+            ...p,
+            xPct: Math.max(8, Math.min(92, xPct)),
+            yPct: Math.max(14, Math.min(88, yPct)),
+          }
+        : p
+    );
+    this.updateLogicLand(profileId, {
+      ...prev,
+      islandPlacements: nextPlacements,
+    });
+  }
+
+  removeLogicIslandToy(profileId: ProfileId, instanceId: string): void {
+    const prev = this.state.profiles[profileId].logicLand;
+    this.updateLogicLand(profileId, {
+      ...prev,
+      islandPlacements: prev.islandPlacements.filter((p) => p.instanceId !== instanceId),
+    });
+  }
+
+  clearLogicIsland(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].logicLand;
+    this.updateLogicLand(profileId, {
+      ...prev,
+      islandPlacements: [],
+    });
+  }
+
+  markLogicToysSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].logicLand;
+    if (prev.unseenToyIds.length === 0) return;
+    this.updateLogicLand(profileId, { ...prev, unseenToyIds: [] });
+  }
+
+  markLogicAchievementsSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].logicLand;
+    if (prev.unseenAchievementIds.length === 0) return;
+    this.updateLogicLand(profileId, { ...prev, unseenAchievementIds: [] });
+  }
+
+  unlockAllLogicLandStages(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].logicLand;
+    this.updateLogicLand(profileId, {
+      ...prev,
+      unlockedStageByWorld: {
+        numbers: 10,
+        letters: 10,
+        colors: 10,
+        shapes: 10,
+        logic: 10,
+        art: 10,
+        music: 10,
+        nature: 10,
+        countries: 10,
+      },
+    });
+  }
+
+  unlockAllLogicLandToys(profileId: ProfileId, allToyIds: readonly string[]): void {
+    const prev = this.state.profiles[profileId].logicLand;
+    this.updateLogicLand(profileId, {
+      ...prev,
+      unlockedToyIds: Array.from(new Set([...prev.unlockedToyIds, ...allToyIds])),
+    });
+  }
+
+  // ---- New Game Announcements (Per-Profile) ----
+
+  markGameSeen(profileId: ProfileId, gameId: string): void {
+    if (!gameId) return;
+    const prev = this.state.profiles[profileId];
+    const alreadySeen = prev.seenGameIds.includes(gameId);
+    const hasDismissed = prev.dismissedAnnouncementIds.includes(gameId);
+    if (alreadySeen && !hasDismissed) return;
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...prev,
+          seenGameIds: alreadySeen ? prev.seenGameIds : [...prev.seenGameIds, gameId],
+          dismissedAnnouncementIds: prev.dismissedAnnouncementIds.filter((id) => id !== gameId),
+        },
+      },
+    };
+    this.persist();
+  }
+
+  dismissGameAnnouncement(profileId: ProfileId, gameId: string): void {
+    if (!gameId) return;
+    const prev = this.state.profiles[profileId];
+    if (prev.dismissedAnnouncementIds.includes(gameId)) return;
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...prev,
+          dismissedAnnouncementIds: [...prev.dismissedAnnouncementIds, gameId],
+        },
+      },
+    };
+    this.persist();
   }
 
   resetProfile(profileId: ProfileId): void {
