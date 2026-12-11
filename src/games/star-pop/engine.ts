@@ -30,7 +30,7 @@ const PLAYER_RADIUS = 28;
 const PLAYER_CORE_HIT_RADIUS = 10;
 const BASE_GRAZE_RADIUS = 38;
 const BASE_PLAYER_MAX_SPEED = 940;
-const PLAYER_MIN_Y = 270;
+const PLAYER_MIN_Y = 335;
 const PLAYER_MAX_Y = ARENA_HEIGHT - 84;
 const BASE_MAX_HEARTS = 5;
 const MAX_WEAPON_LEVEL = 5;
@@ -609,12 +609,12 @@ export class StarPopEngine {
         const rowCount = row === rows - 1 ? count - row * cols : cols;
         const frac = rowCount === 1 ? 0.5 : col / (rowCount - 1);
         const homeX = padX + frac * usableW;
-        const homeY = 122 + row * 72;
+        const homeY = 232 + row * 70;
 
-        // Twin flank curved entry from left and right upper corners!
+        // Twin flank curved entry from left and right upper corners (below HUD safe zone)!
         const fromLeft = col < rowCount / 2;
         const startX = fromLeft ? -45 : w + 45;
-        const startY = 40 + row * 55;
+        const startY = 175 + row * 52;
         const kind =
           row === 0 && wave.secondaryKind ? wave.secondaryKind : wave.enemyKind;
         const archetype = getEnemyArchetype(kind);
@@ -639,7 +639,7 @@ export class StarPopEngine {
           orbitAngle: 0,
           orbitRadius: 0,
           orbitCenterX: w * 0.5,
-          orbitCenterY: 220,
+          orbitCenterY: 300,
           entryTimer: 0,
           entryDuration: 1.05,
           entryDelay: col * 0.08 + row * 0.16,
@@ -668,12 +668,12 @@ export class StarPopEngine {
       }
     } else if (wave.formation === 'figure-8') {
       const centerX = w * 0.5;
-      const centerY = 235;
+      const centerY = 305;
       for (let i = 0; i < count; i++) {
         const kind = i % 3 === 0 && wave.secondaryKind ? wave.secondaryKind : wave.enemyKind;
         const archetype = getEnemyArchetype(kind);
         const startX = i % 2 === 0 ? -40 : w + 40;
-        const startY = 80;
+        const startY = 210;
         const enemyHp = Math.round(wave.hp * getEnemyHpMultiplier(kind));
         s.enemies.push({
           id: this.nextId++,
@@ -719,8 +719,8 @@ export class StarPopEngine {
     } else if (wave.formation === 'carousel' || wave.formation === 'captain-escort') {
       const isCaptainWave = wave.formation === 'captain-escort';
       const centerX = w * 0.5;
-      const centerY = 235;
-      const orbitR = isCaptainWave ? Math.min(135, w * 0.24) : Math.min(165, w * 0.28);
+      const centerY = 325;
+      const orbitR = isCaptainWave ? Math.min(130, w * 0.23) : Math.min(155, w * 0.26);
 
       // Center Captain (or center star enemy)
       const capKind = wave.enemyKind;
@@ -777,7 +777,7 @@ export class StarPopEngine {
       for (let i = 0; i < escortCount; i++) {
         const ang = (i / escortCount) * Math.PI * 2;
         const startX = i % 2 === 0 ? -40 : w + 40;
-        const startY = 120;
+        const startY = 225;
         const escortHp = Math.round(wave.hp * getEnemyHpMultiplier(escortKind));
         s.enemies.push({
           id: this.nextId++,
@@ -825,7 +825,7 @@ export class StarPopEngine {
         const fromLeft = i < half;
         const idxInSide = fromLeft ? i : i - half;
         const startX = fromLeft ? -36 : w + 36;
-        const startY = 65 + (idxInSide % 2) * 32;
+        const startY = 188 + (idxInSide % 2) * 38;
         const vx = (fromLeft ? 1 : -1) * (wave.speed * 1.45);
         const vy = wave.speed * 0.72;
         const kind = wave.enemyKind;
@@ -840,11 +840,11 @@ export class StarPopEngine {
           startX,
           startY,
           homeX: w * 0.5,
-          homeY: 200,
+          homeY: 280,
           orbitAngle: 0,
           orbitRadius: 0,
           orbitCenterX: w * 0.5,
-          orbitCenterY: 200,
+          orbitCenterY: 280,
           entryTimer: 0,
           entryDuration: 0.1,
           entryDelay: idxInSide * 0.24,
@@ -886,11 +886,11 @@ export class StarPopEngine {
         startX: w * 0.5,
         startY: -70,
         homeX: w * 0.5,
-        homeY: 165,
+        homeY: 258,
         orbitAngle: 0,
         orbitRadius: 0,
         orbitCenterX: w * 0.5,
-        orbitCenterY: 165,
+        orbitCenterY: 258,
         entryTimer: 0,
         entryDuration: 1.1,
         entryDelay: 0.4,
@@ -929,7 +929,7 @@ export class StarPopEngine {
       def,
       x: s.arenaWidth * 0.5,
       y: -def.radius - 40,
-      targetY: def.isGiant ? 182 : 172,
+      targetY: def.isGiant ? 268 : 252,
       vx: def.moveSpeed,
       hp: def.maxHp,
       maxHp: def.maxHp,
