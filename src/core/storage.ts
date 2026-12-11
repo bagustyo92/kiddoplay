@@ -33,7 +33,24 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 11;
+const CURRENT_VERSION = 12;
+
+/**
+ * Legacy mini-games shipped before the New Game announcement system.
+ * Any game appended to MINI_GAMES after these (starting with 'logic-land' and future games #11+)
+ * automatically triggers the New Game announcement per profile until opened.
+ */
+export const BASELINE_SEEN_GAME_IDS: readonly string[] = [
+  'snake-journey',
+  'star-pop',
+  'bouncy-roll',
+  'jelly-blocks',
+  'tiny-turbo',
+  'math-play',
+  'maze-tales',
+  'pixel-pals',
+  'magic-trace',
+];
 
 export const LOGIC_WORLD_IDS: readonly LogicWorldId[] = [
   'numbers',
@@ -254,6 +271,8 @@ export function createDefaultLogicLandSettings(): LogicLandSettings {
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
+    seenGameIds: [...BASELINE_SEEN_GAME_IDS],
+    dismissedAnnouncementIds: [],
     snake: createDefaultSnakeProgress(),
     roll: createDefaultRollProgress(),
     starPop: createDefaultStarPopProgress(),
@@ -965,6 +984,15 @@ function sanitizeLogicLandProgress(raw: unknown): LogicLandProgress {
   };
 }
 
+function sanitizeStringIdList(raw: unknown, fallback: readonly string[]): string[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string' && item.length > 0) out.add(item);
+  }
+  return Array.from(out);
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -982,6 +1010,8 @@ function sanitizeState(raw: unknown): AppStorageState {
   const profiles: Record<ProfileId, ProfileData> = {
     dino: {
       id: 'dino',
+      seenGameIds: sanitizeStringIdList(obj.profiles?.dino?.seenGameIds, BASELINE_SEEN_GAME_IDS),
+      dismissedAnnouncementIds: sanitizeStringIdList(obj.profiles?.dino?.dismissedAnnouncementIds, []),
       snake: sanitizeSnakeProgress(obj.profiles?.dino?.snake),
       roll: sanitizeRollProgress(obj.profiles?.dino?.roll),
       starPop: sanitizeStarPopProgress(obj.profiles?.dino?.starPop),
@@ -995,6 +1025,8 @@ function sanitizeState(raw: unknown): AppStorageState {
     },
     bunny: {
       id: 'bunny',
+      seenGameIds: sanitizeStringIdList(obj.profiles?.bunny?.seenGameIds, BASELINE_SEEN_GAME_IDS),
+      dismissedAnnouncementIds: sanitizeStringIdList(obj.profiles?.bunny?.dismissedAnnouncementIds, []),
       snake: sanitizeSnakeProgress(obj.profiles?.bunny?.snake),
       roll: sanitizeRollProgress(obj.profiles?.bunny?.roll),
       starPop: sanitizeStarPopProgress(obj.profiles?.bunny?.starPop),
@@ -1008,6 +1040,8 @@ function sanitizeState(raw: unknown): AppStorageState {
     },
     fox: {
       id: 'fox',
+      seenGameIds: sanitizeStringIdList(obj.profiles?.fox?.seenGameIds, BASELINE_SEEN_GAME_IDS),
+      dismissedAnnouncementIds: sanitizeStringIdList(obj.profiles?.fox?.dismissedAnnouncementIds, []),
       snake: sanitizeSnakeProgress(obj.profiles?.fox?.snake),
       roll: sanitizeRollProgress(obj.profiles?.fox?.roll),
       starPop: sanitizeStarPopProgress(obj.profiles?.fox?.starPop),
@@ -2472,6 +2506,47 @@ export class AppStore {
       ...prev,
       unlockedToyIds: Array.from(new Set([...prev.unlockedToyIds, ...allToyIds])),
     });
+  }
+
+  // ---- New Game Announcements (Per-Profile) ----
+
+  markGameSeen(profileId: ProfileId, gameId: string): void {
+    if (!gameId) return;
+    const prev = this.state.profiles[profileId];
+    const alreadySeen = prev.seenGameIds.includes(gameId);
+    const hasDismissed = prev.dismissedAnnouncementIds.includes(gameId);
+    if (alreadySeen && !hasDismissed) return;
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...prev,
+          seenGameIds: alreadySeen ? prev.seenGameIds : [...prev.seenGameIds, gameId],
+          dismissedAnnouncementIds: prev.dismissedAnnouncementIds.filter((id) => id !== gameId),
+        },
+      },
+    };
+    this.persist();
+  }
+
+  dismissGameAnnouncement(profileId: ProfileId, gameId: string): void {
+    if (!gameId) return;
+    const prev = this.state.profiles[profileId];
+    if (prev.dismissedAnnouncementIds.includes(gameId)) return;
+
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...prev,
+          dismissedAnnouncementIds: [...prev.dismissedAnnouncementIds, gameId],
+        },
+      },
+    };
+    this.persist();
   }
 
   resetProfile(profileId: ProfileId): void {

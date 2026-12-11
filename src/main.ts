@@ -105,6 +105,7 @@ function showHub(profileId: ProfileId): void {
 
 function launchGame(profileId: ProfileId, game: MiniGameDefinition): void {
   clearCurrentView();
+  appStore.markGameSeen(profileId, game.id);
   activeGameHandle = game.mount({
     container: root!,
     profileId,

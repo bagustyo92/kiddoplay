@@ -227,6 +227,27 @@ button:active {
   box-shadow: 0 3px 0 rgba(190, 130, 0, 0.25);
 }
 
+.profile-new-pill {
+  position: absolute;
+  top: -11px;
+  right: -8px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%);
+  color: #ffffff;
+  border: 3px solid #ffffff;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow: 0 5px 12px rgba(139, 92, 246, 0.34);
+  z-index: 3;
+  animation: newBadgeBob 2.4s ease-in-out infinite;
+}
+
+.profile-new-pill.is-hidden {
+  display: none;
+}
+
 .inline-star {
   width: 20px;
   height: 20px;
@@ -242,13 +263,135 @@ button:active {
 .hub-body {
   flex: 1;
   display: flex;
-  align-items: safe center;
-  justify-content: center;
-  padding: 12px 0 24px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe flex-start;
+  gap: 18px;
+  padding: 10px 0 28px;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
+}
+
+/* Elegant, noticeable New Game Announcement Banner */
+.new-game-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 860px;
+  padding: 8px 10px 8px 10px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3.5px solid var(--banner-accent, #8b5cf6);
+  box-shadow: 0 8px 0 rgba(139, 92, 246, 0.16), 0 14px 28px rgba(15, 23, 42, 0.1);
+  gap: 8px;
+  flex-shrink: 0;
+  animation: bannerSlideIn 0.38s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.new-game-banner-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 2px 4px;
+  border-radius: 20px;
+  transition: transform 0.14s ease;
+}
+
+.new-game-banner-main:active,
+.new-game-banner-main.is-activating {
+  transform: scale(0.985);
+}
+
+.new-game-thumb {
+  width: 82px;
+  height: 52px;
+  border-radius: 14px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 2.5px solid rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
+}
+
+.new-game-thumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.new-game-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.new-game-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--banner-accent, #8b5cf6);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
+.new-game-title {
+  font-size: 1.18rem;
+  font-weight: 900;
+  color: #1e293b;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.new-game-go {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #5be384 0%, #2ec462 100%);
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 0 #1f9a49;
+  display: grid;
+  place-items: center;
+  animation: newPlayPulse 1.9s ease-in-out infinite;
+}
+
+.new-game-go svg {
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+}
+
+.new-game-dismiss {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: #94a3b8;
+  background: #f1f5f9;
+  font-size: 0.9rem;
+  font-weight: 900;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.new-game-dismiss:hover {
+  background: #e2e8f0;
+  color: #475569;
 }
 
 .game-shelf {
@@ -265,6 +408,7 @@ button:active {
 }
 
 .game-card {
+  position: relative;
   width: 100%;
   max-width: 440px;
   border-radius: 34px;
@@ -274,7 +418,82 @@ button:active {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: transform 0.16s cubic-bezier(0.2, 1.4, 0.4, 1);
+  transition: transform 0.16s cubic-bezier(0.2, 1.4, 0.4, 1), box-shadow 0.2s ease;
+}
+
+.game-card.is-new-game {
+  box-shadow: 0 12px 0 rgba(139, 92, 246, 0.24), 0 0 0 4px rgba(139, 92, 246, 0.22),
+    0 18px 34px rgba(0, 0, 0, 0.12);
+}
+
+.game-card.is-announce-spotlight {
+  transform: scale(1.045);
+  box-shadow: 0 0 0 7px rgba(250, 204, 21, 0.85), 0 14px 36px rgba(139, 92, 246, 0.38);
+  animation: cardSpotlightPop 0.65s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.game-new-pill {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--game-accent, #8b5cf6);
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.22);
+  z-index: 4;
+}
+
+@keyframes newBadgeBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes bannerSlideIn {
+  0% { opacity: 0; transform: translateY(-10px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes newPlayPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
+@keyframes cardSpotlightPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.06); }
+  100% { transform: scale(1.03); }
+}
+
+@media (max-width: 520px) {
+  .new-game-banner {
+    padding: 7px 8px;
+    border-radius: 22px;
+  }
+
+  .new-game-thumb {
+    width: 66px;
+    height: 44px;
+    border-radius: 12px;
+  }
+
+  .new-game-title {
+    font-size: 1.02rem;
+  }
+
+  .new-game-go {
+    width: 40px;
+    height: 40px;
+  }
+
+  .new-game-go svg {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 .game-card:hover {

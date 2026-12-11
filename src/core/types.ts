@@ -245,6 +245,10 @@ export interface LogicLandSettings {
 
 export interface ProfileData {
   id: ProfileId;
+  /** Game IDs this profile has already opened (drives automatic New Game announcements) */
+  seenGameIds: string[];
+  /** Game IDs whose top Hub announcement banner was dismissed by this profile */
+  dismissedAnnouncementIds: string[];
   snake: SnakeProgress;
   roll: RollProgress;
   starPop: StarPopProgress;

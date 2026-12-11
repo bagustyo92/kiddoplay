@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { getActiveHubBannerGame, getUnseenNewGames } from './announcements';
+import { MINI_GAMES } from './registry';
 import { ALL_BALL_SKIN_IDS } from '../games/bouncy-roll/skins';
 import { ALL_MATH_STICKER_IDS } from '../games/math-play/stickers';
 import { ALL_MAZE_HAT_IDS } from '../games/maze-tales/hats';
@@ -843,5 +845,49 @@ describe('AppStore', () => {
     ).toBe(72);
     expect(reloaded.getProfile('bunny').logicLand.unlockedStageByWorld.countries).toBe(10);
     expect(reloaded.getProfile('bunny').logicLand.unlockedToyIds).toContain('countries-borobudur');
+  });
+
+  it('auto-announces newly added games per profile, handles banner dismiss vs game open, and supports future games', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    // Fresh / migrated profiles automatically detect logic-land as unseen NEW game
+    const dinoUnseen = getUnseenNewGames(MINI_GAMES, store.getProfile('dino'));
+    expect(dinoUnseen.map((g) => g.id)).toEqual(['logic-land']);
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('logic-land');
+
+    // Dismissing banner hides top banner while keeping NEW badge on card until opened
+    store.dismissGameAnnouncement('dino', 'logic-land');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
+    expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino')).map((g) => g.id)).toEqual([
+      'logic-land',
+    ]);
+
+    // Sibling profile (bunny) still sees the banner independently
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe('logic-land');
+
+    // Opening the game marks it seen permanently for dino (clears badge & dismissed state)
+    store.markGameSeen('dino', 'logic-land');
+    expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino'))).toEqual([]);
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
+    expect(store.getProfile('dino').dismissedAnnouncementIds).toEqual([]);
+
+    // Persists across reload
+    const reloaded = new AppStore(mem);
+    expect(getUnseenNewGames(MINI_GAMES, reloaded.getProfile('dino'))).toEqual([]);
+    expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe('logic-land');
+
+    // Future Game #11 appended to MINI_GAMES is automatically announced without any migration
+    const futureGames = [
+      ...MINI_GAMES,
+      {
+        ...MINI_GAMES[0],
+        id: 'future-quest-11',
+        title: 'Future Quest',
+      },
+    ];
+    expect(getActiveHubBannerGame(futureGames, reloaded.getProfile('dino'))?.id).toBe(
+      'future-quest-11'
+    );
   });
 });
