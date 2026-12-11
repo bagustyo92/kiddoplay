@@ -11,6 +11,7 @@ import { TOTAL_MAGIC_TRACE_SHEETS } from './games/magic-trace/catalog';
 import { ALL_CHARACTER_GUIDE_IDS, ALL_MAGIC_BRUSH_IDS } from './games/magic-trace/cosmetics';
 import { ALL_MATH_STICKER_IDS } from './games/math-play/stickers';
 import { ALL_MAZE_HAT_IDS } from './games/maze-tales/hats';
+import { ALL_PET_ACCESSORY_IDS } from './games/pet-pals/catalog';
 import { ALL_PIXEL_EFFECT_IDS } from './games/pixel-pals/effects';
 import { TOTAL_PIXEL_LEVELS } from './games/pixel-pals/levels';
 import { TOTAL_SNAKE_LEVELS } from './games/snake-journey/levels';
@@ -73,6 +74,7 @@ function openParentSettings(): void {
     allMagicTraceGuideIds: ALL_CHARACTER_GUIDE_IDS,
     totalLogicLandStages: TOTAL_LOGIC_LAND_STAGES,
     allLogicLandToyIds: ALL_WONDER_TOY_IDS,
+    allPetAccessoryIds: ALL_PET_ACCESSORY_IDS,
     onClose: () => {
       closeParentGate = null;
     },

@@ -1146,6 +1146,152 @@ export class AudioManager {
     }
   }
 
+  // ---- Pet Pals Cozy Tactile SFX & Synthesized Pet Voices ----
+
+  playPetVoice(
+    petId: 'mochi' | 'bobo' | 'lulu' | 'pipi' | 'koko' | 'dodo',
+    mood: 'happy' | 'giggle' | 'sneeze' | 'sleepy' | 'yum' = 'happy'
+  ): void {
+    if (mood === 'sneeze') {
+      // Cute tiny cartoon "ah... choo!"
+      this.playTone(460, 0.08, 'sine', 0.1, 0, 620);
+      this.playTone(920, 0.11, 'triangle', 0.14, 0.12, 340);
+      return;
+    }
+    if (mood === 'sleepy') {
+      // Warm gentle downward sigh/purr
+      this.playTone(390, 0.24, 'sine', 0.08, 0, 270);
+      this.playTone(310, 0.28, 'triangle', 0.055, 0.12, 230);
+      return;
+    }
+    if (mood === 'yum') {
+      this.playTone(420, 0.08, 'triangle', 0.11, 0, 580);
+      this.playTone(580, 0.12, 'sine', 0.12, 0.09, 760);
+      return;
+    }
+
+    const lift = mood === 'giggle' ? 1.12 : 1.0;
+    if (petId === 'mochi') {
+      // Soft melodic cat "mew~"
+      this.playTone(580 * lift, 0.11, 'triangle', 0.13, 0, 790 * lift);
+      this.playTone(790 * lift, 0.18, 'sine', 0.11, 0.09, 540 * lift);
+    } else if (petId === 'bobo') {
+      // Playful puppy double "woof-yip!"
+      this.playTone(310 * lift, 0.085, 'triangle', 0.14, 0, 440 * lift);
+      this.playTone(350 * lift, 0.1, 'triangle', 0.13, 0.11, 520 * lift);
+    } else if (petId === 'lulu') {
+      // Sweet bunny high chirp-squeak
+      this.playTone(740 * lift, 0.075, 'sine', 0.11, 0, 1020 * lift);
+      this.playTone(880 * lift, 0.09, 'sine', 0.1, 0.08, 1140 * lift);
+    } else if (petId === 'pipi') {
+      // Tiny rapid hamster "squeak-squeak!"
+      this.playTone(960 * lift, 0.055, 'sine', 0.1, 0, 1260 * lift);
+      this.playTone(1040 * lift, 0.06, 'sine', 0.1, 0.07, 1340 * lift);
+      this.playTone(1120 * lift, 0.07, 'sine', 0.09, 0.14, 1420 * lift);
+    } else if (petId === 'koko') {
+      // Cozy round panda "mhm-boo!"
+      this.playTone(280 * lift, 0.12, 'sine', 0.13, 0, 380 * lift);
+      this.playTone(360 * lift, 0.16, 'triangle', 0.11, 0.1, 460 * lift);
+    } else {
+      // Cheerful duckling "quack-quack!"
+      this.playTone(520 * lift, 0.075, 'sawtooth', 0.075, 0, 680 * lift);
+      this.playTone(560 * lift, 0.09, 'sawtooth', 0.075, 0.1, 720 * lift);
+    }
+  }
+
+  playBubblePop(): void {
+    const jitter = 0.92 + Math.random() * 0.24;
+    this.playTone(540 * jitter, 0.065, 'sine', 0.13, 0, 1180 * jitter);
+    this.playTone(980 * jitter, 0.05, 'triangle', 0.07, 0.02, 1420 * jitter);
+  }
+
+  playWaterSplash(): void {
+    const ctx = this.getContext();
+    if (!ctx || !this.canPlaySfx()) return;
+    const now = ctx.currentTime;
+    const dur = 0.14;
+    const sampleCount = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600, now);
+    filter.Q.setValueAtTime(1.4, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.065, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    const dropPitch = 780 + Math.random() * 340;
+    this.playTone(dropPitch, 0.06, 'sine', 0.07, 0.02, dropPitch * 1.45);
+  }
+
+  playSoapSquish(): void {
+    const jitter = 0.9 + Math.random() * 0.22;
+    this.playTone(340 * jitter, 0.075, 'sine', 0.1, 0, 620 * jitter);
+    this.playTone(580 * jitter, 0.065, 'triangle', 0.07, 0.04, 420 * jitter);
+  }
+
+  playCrunchyMunch(): void {
+    this.playTone(250, 0.055, 'triangle', 0.13, 0, 390);
+    this.playTone(360, 0.06, 'triangle', 0.12, 0.085, 510);
+    this.playTone(480, 0.07, 'sine', 0.09, 0.16, 620);
+  }
+
+  playBrushScrub(): void {
+    const jitter = 0.92 + Math.random() * 0.18;
+    this.playTone(620 * jitter, 0.06, 'triangle', 0.085, 0, 880 * jitter);
+    this.playTone(1040 * jitter, 0.055, 'sine', 0.06, 0.03, 1320 * jitter);
+  }
+
+  playHairdryerPuff(): void {
+    const ctx = this.getContext();
+    if (!ctx || !this.canPlaySfx()) return;
+    const now = ctx.currentTime;
+    const dur = 0.2;
+    const sampleCount = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const env = Math.sin((i / sampleCount) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(920, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    this.playTone(660, 0.1, 'sine', 0.065, 0.05, 980);
+  }
+
+  playCameraShutter(): void {
+    // Crisp Polaroid mechanical click + warm chime
+    this.playTone(960, 0.035, 'square', 0.08, 0, 420);
+    this.playTone(640, 0.04, 'triangle', 0.1, 0.045, 320);
+    this.playTone(1046.5, 0.16, 'sine', 0.11, 0.09, 1318.5);
+  }
+
+  playHeartbeat(): void {
+    // Cozy rhythmic lub-dub heartbeat
+    this.playTone(135, 0.09, 'sine', 0.16, 0, 95);
+    this.playTone(165, 0.11, 'sine', 0.14, 0.14, 105);
+    this.playTone(523.25, 0.12, 'triangle', 0.06, 0.24, 659.25);
+  }
+
   private syncMusicLoop(): void {
     if (this.canPlayMusic()) {
       if (this.musicTimer === null && typeof window !== 'undefined') {

@@ -243,6 +243,49 @@ export interface LogicLandSettings {
   bgmEnabled: boolean;
 }
 
+export type PetId = 'mochi' | 'bobo' | 'lulu' | 'pipi' | 'koko' | 'dodo';
+
+export type PetStationId = 'bath' | 'bento' | 'care' | 'play';
+
+export type PetLabelLang = 'off' | 'id' | 'en';
+
+export type PetAccessorySlot = 'hat' | 'face' | 'neck';
+
+export interface PetEquippedAccessories {
+  hat: string | null;
+  face: string | null;
+  neck: string | null;
+}
+
+export interface PetPhotoEntry {
+  id: string;
+  petId: PetId;
+  station: PetStationId;
+  dataUrl: string;
+  createdAt: number;
+}
+
+export interface PetPalsProgress {
+  selectedPetId: PetId;
+  unlockedPetIds: PetId[];
+  /** Pet ID -> best care stars earned for that pet (0..3; 18 stars total on Hub card) */
+  starsByPet: Record<PetId, number>;
+  /** Total care stars earned across all cycles (unlocks Lulu, Pipi, Koko, Dodo) */
+  totalStarsEarned: number;
+  /** Total completed full care celebrations */
+  totalCareCycles: number;
+  unlockedAccessoryIds: string[];
+  unseenAccessoryIds: string[];
+  equippedByPet: Record<PetId, PetEquippedAccessories>;
+  /** Local in-game Polaroid Canvas snapshots (max 18) */
+  photos: PetPhotoEntry[];
+}
+
+export interface PetPalsSettings {
+  labelLang: PetLabelLang;
+  bgmEnabled: boolean;
+}
+
 export interface ProfileData {
   id: ProfileId;
   /** Game IDs this profile has already opened (drives automatic New Game announcements) */
@@ -259,6 +302,7 @@ export interface ProfileData {
   pixelPals: PixelPalsProgress;
   magicTrace: MagicTraceProgress;
   logicLand: LogicLandProgress;
+  petPals: PetPalsProgress;
 }
 
 export interface AudioSettings {
@@ -296,6 +340,8 @@ export interface AppStorageState {
   magicTraceTrackWidth: MagicTraceTrackWidth;
   /** Logic Land global parent-configurable settings */
   logicLandSettings: LogicLandSettings;
+  /** Pet Pals global parent-configurable settings */
+  petPalsSettings: PetPalsSettings;
   profiles: Record<ProfileId, ProfileData>;
 }
 

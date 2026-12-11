@@ -5,6 +5,7 @@ import type {
   LogicLabelLang,
   LogicWorldId,
   MathPlaySkillId,
+  PetLabelLang,
   ProfileId,
   TinyTurboDifficulty,
 } from '../core/types';
@@ -74,6 +75,7 @@ export interface ParentGateOptions {
   allMagicTraceGuideIds?: readonly string[];
   totalLogicLandStages?: number;
   allLogicLandToyIds?: readonly string[];
+  allPetAccessoryIds?: readonly string[];
   onClose: () => void;
 }
 
@@ -94,6 +96,7 @@ export function openParentGateModal({
   allMagicTraceGuideIds = [],
   totalLogicLandStages = 90,
   allLogicLandToyIds = [],
+  allPetAccessoryIds = [],
   onClose,
 }: ParentGateOptions): () => void {
   const overlay = document.createElement('div');
@@ -173,6 +176,9 @@ export function openParentGateModal({
     const logicSettings = state.logicLandSettings;
     const logicStarsTotal = Object.values(logicProg.starsByStage).reduce((sum, s) => sum + s, 0);
     const logicDoneCount = Object.keys(logicProg.starsByStage).length;
+    const petProg = state.profiles[activeId].petPals;
+    const petSettings = state.petPalsSettings;
+    const petStarsTotal = Object.values(petProg.starsByPet).reduce((sum, s) => sum + s, 0);
 
     overlay.innerHTML = `
       <div class="modal-card parent-card" role="dialog" aria-modal="true" aria-label="Parent Settings">
@@ -458,6 +464,28 @@ export function openParentGateModal({
         </div>
 
         <div class="parent-section">
+          <div class="parent-profile-heading">
+            <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
+            <h3>${profileDef.label}'s Pet Pals (${petProg.unlockedPetIds.length}/6 Pets • ${petStarsTotal} ★ • ${petProg.unlockedAccessoryIds.length}/${allPetAccessoryIds.length || 16} Outfits)</h3>
+          </div>
+          <p class="parent-hint">Tool &amp; Food Labels (Icon-Only by default for non-readers):</p>
+          <div class="parent-tier-group" role="group" aria-label="Pet Pals Label Language">
+            <button type="button" class="parent-tier-btn ${petSettings.labelLang === 'off' ? 'active' : ''}" data-pp-lang="off">🖼️ Icon Only</button>
+            <button type="button" class="parent-tier-btn ${petSettings.labelLang === 'id' ? 'active' : ''}" data-pp-lang="id">🇮🇩 ID</button>
+            <button type="button" class="parent-tier-btn ${petSettings.labelLang === 'en' ? 'active' : ''}" data-pp-lang="en">🇬🇧 EN</button>
+          </div>
+          <div class="parent-row" style="margin: 8px 0;">
+            <label class="toggle-chip">
+              <input type="checkbox" class="pp-bgm-toggle" ${petSettings.bgmEnabled ? 'checked' : ''} />
+              <span>Cozy Room Music</span>
+            </label>
+          </div>
+          <div class="unlock-grid" style="margin-top: 8px;">
+            <button class="small-action-btn primary" data-unlock-pet-pals="1" type="button" style="grid-column: 1 / -1;">Unlock All 6 Pets &amp; ${allPetAccessoryIds.length || 16} Accessories</button>
+          </div>
+        </div>
+
+        <div class="parent-section">
           <h3>Install on iPad / iPhone</h3>
           <p class="parent-hint">
             Open in Safari → tap <strong>Share</strong> → <strong>Add to Home Screen</strong> for full-screen offline play.
@@ -713,6 +741,29 @@ export function openParentGateModal({
 
     overlay.querySelector<HTMLButtonElement>('[data-unlock-ll-toys]')?.addEventListener('click', () => {
       appStore.unlockAllLogicLandToys(activeId, allLogicLandToyIds);
+      audioManager.playAchievementUnlock();
+      renderSettings();
+    });
+
+    overlay.querySelectorAll<HTMLButtonElement>('[data-pp-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lang = btn.dataset.ppLang as PetLabelLang | undefined;
+        if (lang === 'off' || lang === 'id' || lang === 'en') {
+          appStore.setPetPalsSettings({ labelLang: lang });
+          audioManager.playTap();
+          renderSettings();
+        }
+      });
+    });
+
+    overlay.querySelector<HTMLInputElement>('.pp-bgm-toggle')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      appStore.setPetPalsSettings({ bgmEnabled: checked });
+      audioManager.playTap();
+    });
+
+    overlay.querySelector<HTMLButtonElement>('[data-unlock-pet-pals]')?.addEventListener('click', () => {
+      appStore.unlockAllPetPals(activeId, allPetAccessoryIds);
       audioManager.playAchievementUnlock();
       renderSettings();
     });
