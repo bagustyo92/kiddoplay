@@ -123,16 +123,16 @@ export function getEnemyHpMultiplier(kind: EnemyKind): number {
     case 'gummy-tank':
     case 'bubble-clam':
     case 'crystal-captain':
-      return 2.0;
+      return 2.3;
     case 'windmill-spinner':
     case 'donut-ufo':
     case 'space-jelly':
     case 'starfish':
     case 'goofy-alien':
     case 'prism-drone':
-      return 1.3;
+      return 1.4;
     case 'bonus-pinata':
-      return 2.2;
+      return 2.5;
     default:
       // balloon-cloud, paper-bird, swirl-candy, mini-comet, meteor-crab
       return 1.0;
@@ -144,8 +144,8 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
     worldId: 'cloudy',
     bulletTier: 1,
     baseHp: 3,
-    baseBulletSpeed: 154,
-    baseFireInterval: 3.05,
+    baseBulletSpeed: 168,
+    baseFireInterval: 2.82,
     enemies: ['balloon-cloud', 'paper-bird', 'windmill-spinner'],
     stageNames: ['Cloud Squadron', 'Breezy Loops', 'Windmill Fleet', 'King Puff Cloud'],
     miniBoss: {
@@ -153,22 +153,22 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
       name: 'Fluffy Blimp',
       isGiant: false,
       radius: 62,
-      moveSpeed: 94,
+      moveSpeed: 98,
       patterns: ['wide-fan', 'radial-ring'],
       phase2Patterns: ['wide-fan', 'radial-ring', 'aimed-volley'],
       laserColor: '#7BDFF2',
     },
-    miniBossBaseHp: 78,
+    miniBossBaseHp: 98,
     giantBoss: {
       kind: 'king-puff',
       name: 'King Puff Cloud',
       isGiant: true,
-      maxHp: 142,
+      maxHp: 175,
       radius: 76,
-      fireInterval: 2.2,
-      bulletSpeed: 172,
-      bulletCount: 5,
-      moveSpeed: 102,
+      fireInterval: 2.1,
+      bulletSpeed: 184,
+      bulletCount: 6,
+      moveSpeed: 106,
       patterns: ['wide-fan', 'radial-ring', 'laser-beam'],
       phase2Patterns: ['wide-fan', 'laser-beam', 'radial-ring', 'sweeping-cross'],
       laserColor: '#64DFDF',
@@ -178,8 +178,8 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
     worldId: 'candy',
     bulletTier: 2,
     baseHp: 4,
-    baseBulletSpeed: 172,
-    baseFireInterval: 2.75,
+    baseBulletSpeed: 184,
+    baseFireInterval: 2.6,
     enemies: ['swirl-candy', 'donut-ufo', 'gummy-tank'],
     stageNames: ['Sprinkle Grid', 'Donut Swoopers', 'Gummy Fortress', 'Captain Donut UFO'],
     miniBoss: {
@@ -187,22 +187,22 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
       name: 'Lollipop Turret',
       isGiant: false,
       radius: 64,
-      moveSpeed: 104,
+      moveSpeed: 106,
       patterns: ['rotating-spiral', 'sweeping-cross'],
       phase2Patterns: ['rotating-spiral', 'sweeping-cross', 'wide-fan'],
       laserColor: '#FF8FAB',
     },
-    miniBossBaseHp: 108,
+    miniBossBaseHp: 132,
     giantBoss: {
       kind: 'captain-donut',
       name: 'Captain Donut UFO',
       isGiant: true,
-      maxHp: 185,
+      maxHp: 225,
       radius: 78,
-      fireInterval: 2.05,
-      bulletSpeed: 186,
-      bulletCount: 6,
-      moveSpeed: 112,
+      fireInterval: 1.96,
+      bulletSpeed: 198,
+      bulletCount: 7,
+      moveSpeed: 116,
       patterns: ['rotating-spiral', 'sweeping-cross', 'twin-laser'],
       phase2Patterns: ['rotating-spiral', 'twin-laser', 'split-barrage', 'radial-ring'],
       laserColor: '#FF9A44',
@@ -211,9 +211,9 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
   {
     worldId: 'bubble',
     bulletTier: 3,
-    baseHp: 4,
-    baseBulletSpeed: 188,
-    baseFireInterval: 2.55,
+    baseHp: 5,
+    baseBulletSpeed: 198,
+    baseFireInterval: 2.45,
     enemies: ['space-jelly', 'starfish', 'bubble-clam'],
     stageNames: ['Jelly Carousel', 'Starfish Swirl', 'Pearl Guard', 'Giggle Octo'],
     miniBoss: {
@@ -221,22 +221,22 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
       name: 'Starfish Spinner',
       isGiant: false,
       radius: 66,
-      moveSpeed: 112,
+      moveSpeed: 114,
       patterns: ['radial-ring', 'sweeping-cross'],
       phase2Patterns: ['radial-ring', 'rotating-spiral', 'split-barrage'],
       laserColor: '#64DFDF',
     },
-    miniBossBaseHp: 138,
+    miniBossBaseHp: 168,
     giantBoss: {
       kind: 'giggle-octo',
       name: 'Giggle Octo',
       isGiant: true,
-      maxHp: 225,
+      maxHp: 275,
       radius: 80,
-      fireInterval: 1.92,
-      bulletSpeed: 198,
-      bulletCount: 7,
-      moveSpeed: 120,
+      fireInterval: 1.86,
+      bulletSpeed: 210,
+      bulletCount: 8,
+      moveSpeed: 124,
       patterns: ['sweeping-cross', 'radial-ring', 'laser-beam', 'split-barrage'],
       phase2Patterns: ['laser-beam', 'radial-ring', 'rotating-spiral', 'aimed-volley'],
       laserColor: '#C77DFF',
@@ -245,9 +245,9 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
   {
     worldId: 'galaxy',
     bulletTier: 4,
-    baseHp: 5,
-    baseBulletSpeed: 202,
-    baseFireInterval: 2.4,
+    baseHp: 6,
+    baseBulletSpeed: 212,
+    baseFireInterval: 2.32,
     enemies: ['goofy-alien', 'mini-comet', 'meteor-crab'],
     stageNames: ['Alien Armada', 'Comet Crossfire', 'Crab Nebula', 'Disco Alien King'],
     miniBoss: {
@@ -255,22 +255,22 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
       name: 'UFO Twins',
       isGiant: false,
       radius: 68,
-      moveSpeed: 124,
+      moveSpeed: 128,
       patterns: ['wide-fan', 'aimed-volley', 'sweeping-cross'],
       phase2Patterns: ['wide-fan', 'rotating-spiral', 'aimed-volley'],
       laserColor: '#FFD93D',
     },
-    miniBossBaseHp: 168,
+    miniBossBaseHp: 205,
     giantBoss: {
       kind: 'disco-king',
       name: 'Disco Alien King',
       isGiant: true,
-      maxHp: 270,
+      maxHp: 330,
       radius: 84,
-      fireInterval: 1.82,
-      bulletSpeed: 210,
-      bulletCount: 8,
-      moveSpeed: 132,
+      fireInterval: 1.76,
+      bulletSpeed: 222,
+      bulletCount: 9,
+      moveSpeed: 136,
       patterns: ['rotating-spiral', 'wide-fan', 'laser-beam', 'radial-ring'],
       phase2Patterns: ['rotating-spiral', 'twin-laser', 'radial-ring', 'split-barrage', 'aimed-volley'],
       laserColor: '#FFD93D',
@@ -279,9 +279,9 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
   {
     worldId: 'cosmos',
     bulletTier: 5,
-    baseHp: 6,
-    baseBulletSpeed: 214,
-    baseFireInterval: 2.28,
+    baseHp: 7,
+    baseBulletSpeed: 224,
+    baseFireInterval: 2.2,
     enemies: ['prism-drone', 'crystal-captain', 'meteor-crab'],
     stageNames: ['Prism Vanguard', 'Aurora Spiral', 'Crystal Citadel', 'Empress Nova'],
     miniBoss: {
@@ -289,22 +289,22 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
       name: 'Prism Sentinel',
       isGiant: false,
       radius: 70,
-      moveSpeed: 132,
+      moveSpeed: 134,
       patterns: ['radial-ring', 'laser-beam', 'rotating-spiral'],
       phase2Patterns: ['twin-laser', 'rotating-spiral', 'split-barrage'],
       laserColor: '#72EFDD',
     },
-    miniBossBaseHp: 200,
+    miniBossBaseHp: 242,
     giantBoss: {
       kind: 'empress-nova',
       name: 'Empress Nova',
       isGiant: true,
-      maxHp: 320,
+      maxHp: 390,
       radius: 88,
-      fireInterval: 1.72,
-      bulletSpeed: 222,
-      bulletCount: 9,
-      moveSpeed: 140,
+      fireInterval: 1.66,
+      bulletSpeed: 234,
+      bulletCount: 10,
+      moveSpeed: 144,
       patterns: ['rotating-spiral', 'twin-laser', 'split-barrage', 'radial-ring', 'wide-fan'],
       phase2Patterns: [
         'twin-laser',
@@ -335,12 +335,12 @@ function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: n
     {
       formation: 'twin-flank-grid',
       enemyKind: e1,
-      count: 11 + (worldIndex >= 3 ? 2 : 0),
+      count: 12 + (worldIndex >= 3 ? 2 : 0),
       hp,
-      speed: 76,
+      speed: 78,
       shoots: true,
-      fireInterval: fi * 1.12,
-      bulletSpeed: bSpd * 0.94,
+      fireInterval: fi * 1.04,
+      bulletSpeed: bSpd * 0.96,
       rippleFire: ripple,
       guaranteedPowerUp: 'weapon',
       guaranteedWeaponType: w0,
@@ -439,10 +439,10 @@ export const STAR_POP_LEVELS: readonly StarPopStageConfig[] = WORLD_PACKS.flatMa
                 : worldIndex === 2
                   ? `Turbo ${pack.miniBoss.name}`
                   : `Super ${pack.miniBoss.name}`,
-            maxHp: pack.miniBossBaseHp + (worldIndex - 1) * 18,
-            bulletSpeed: pack.baseBulletSpeed + 6 + (worldIndex - 1) * 5,
-            bulletCount: 5 + Math.min(3, worldIdx + (worldIndex >= 3 ? 1 : 0)),
-            fireInterval: Math.max(1.78, 2.32 - worldIdx * 0.08 - (worldIndex - 1) * 0.08),
+            maxHp: pack.miniBossBaseHp + (worldIndex - 1) * 21,
+            bulletSpeed: pack.baseBulletSpeed + 7 + (worldIndex - 1) * 5,
+            bulletCount: 5 + Math.min(4, worldIdx + (worldIndex >= 3 ? 1 : 0)),
+            fireInterval: Math.max(1.72, 2.25 - worldIdx * 0.08 - (worldIndex - 1) * 0.09),
           };
 
       const waves = buildWavesForStage(pack, id, worldIndex);

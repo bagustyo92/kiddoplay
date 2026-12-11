@@ -425,7 +425,7 @@ export function mountStarPopPlayView({
     // Star Fever Overdrive Bar
     const isFever = s.feverTimer > 0;
     const feverPct = isFever
-      ? Math.max(0, Math.min(100, Math.round((s.feverTimer / 6.5) * 100)))
+      ? Math.max(0, Math.min(100, Math.round((s.feverTimer / 5.2) * 100)))
       : Math.max(0, Math.min(100, Math.round(s.feverCharge)));
     feverFillEl.style.width = `${feverPct}%`;
     feverBarEl.classList.toggle('is-fever', isFever);

@@ -175,11 +175,11 @@ describe('StarPopEngine 2.0', () => {
     });
     const feverEvents = engine.step(0.016, IDLE_INPUT);
     expect(feverEvents.some((e) => e.type === 'fever_start')).toBe(true);
-    expect(engine.state.feverTimer).toBeGreaterThan(5);
+    expect(engine.state.feverTimer).toBeGreaterThan(4.5);
 
     // During Star Fever, twin homing mini-missiles launch automatically!
     engine.state.playerBullets = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       engine.step(0.03, IDLE_INPUT);
     }
     expect(engine.state.playerBullets.some((b) => b.isFeverShot)).toBe(true);
@@ -191,12 +191,12 @@ describe('StarPopEngine 2.0', () => {
       stage1.step(0.03, IDLE_INPUT);
     }
     expect(stage1.state.enemies.every((e) => e.maxHp >= 3 && e.maxHp <= 8)).toBe(true);
-    expect(stage1.state.stage.boss.maxHp).toBeGreaterThanOrEqual(70);
-    expect(stage1.state.stage.boss.maxHp).toBeLessThanOrEqual(90);
+    expect(stage1.state.stage.boss.maxHp).toBeGreaterThanOrEqual(90);
+    expect(stage1.state.stage.boss.maxHp).toBeLessThanOrEqual(110);
 
     const stage20 = new StarPopEngine(20, getShipById('star-rocket'), getShotStyleById('starlight'));
-    expect(stage20.state.stage.boss.maxHp).toBeGreaterThanOrEqual(300);
-    expect(stage20.state.stage.boss.maxHp).toBeLessThanOrEqual(340);
+    expect(stage20.state.stage.boss.maxHp).toBeGreaterThanOrEqual(370);
+    expect(stage20.state.stage.boss.maxHp).toBeLessThanOrEqual(410);
 
     // Compressed Hangar ship unlock progression (0..28 stars)
     expect(STAR_POP_SHIPS[STAR_POP_SHIPS.length - 1].unlockAtStars).toBeLessThanOrEqual(30);

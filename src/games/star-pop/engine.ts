@@ -34,7 +34,7 @@ const PLAYER_MIN_Y = 335;
 const PLAYER_MAX_Y = ARENA_HEIGHT - 84;
 const BASE_MAX_HEARTS = 5;
 const MAX_WEAPON_LEVEL = 5;
-const FEVER_DURATION = 6.5;
+const FEVER_DURATION = 5.2;
 const MAX_ENEMY_BULLETS = 52;
 
 const CONFETTI_COLORS = [
@@ -63,7 +63,7 @@ export class StarPopEngine {
   private nextId = 1;
   private pewSoundCounter = 0;
   private diveCoordinatorTimer = 2.4;
-  private randomDropCooldown = 4.0;
+  private randomDropCooldown = 6.0;
 
   constructor(
     stageId: number,
@@ -302,7 +302,7 @@ export class StarPopEngine {
         p.feverFireCooldown -= dt;
         if (p.feverFireCooldown <= 0) {
           this.fireFeverMissiles();
-          p.feverFireCooldown = 0.24;
+          p.feverFireCooldown = 0.34;
         }
       }
     }
@@ -343,11 +343,11 @@ export class StarPopEngine {
         age: 0,
         wavePhase: 0,
         waveAmp: 0,
-        radius: 9.5,
-        damage: 1.25 * damageMult,
+        radius: 9,
+        damage: 0.85 * damageMult,
         pierceLeft: 0,
-        splashRadius: 34,
-        homingTurnRate: 7.5,
+        splashRadius: 28,
+        homingTurnRate: 7.2,
         colorIndex: side > 0 ? 1 : 3,
         isFeverShot: true,
       });
@@ -361,9 +361,9 @@ export class StarPopEngine {
     const kind = p.weaponType;
     const noseY = p.y - p.radius - 6;
 
-    const feverRateMult = s.feverTimer > 0 ? 0.65 : 1.0;
-    const fireRateMult = (s.ship.perk === 'rapid-fire' ? 0.85 : 1.0) * feverRateMult;
-    const damageMult = s.ship.perk === 'power-shots' ? 1.2 : 1.0;
+    const feverRateMult = s.feverTimer > 0 ? 0.8 : 1.0;
+    const fireRateMult = (s.ship.perk === 'rapid-fire' ? 0.87 : 1.0) * feverRateMult;
+    const damageMult = s.ship.perk === 'power-shots' ? 1.15 : 1.0;
 
     p.muzzleFlashTimer = s.feverTimer > 0 ? 0.11 : 0.085;
     p.recoilOffset = kind === 'bubble' ? 5.2 : kind === 'rainbow' ? 3.5 : 4.2;
@@ -388,51 +388,51 @@ export class StarPopEngine {
     };
 
     if (kind === 'starlight') {
-      // Punchy Spread Stars: Lv1 -> Lv5 SUPER 7-way golden fan + mega center star!
-      const speed = 820;
-      const dmgByLv = [1.15, 0.94, 0.86, 0.74, 0.7][lv - 1];
+      // Balanced Spread Stars: Lv1 (~4.4 DPS) -> Lv5 SUPER (~15.6 spread / ~10 focused)
+      const speed = 810;
+      const dmgByLv = [1.05, 0.78, 0.68, 0.52, 0.45][lv - 1];
       const fireAngle = (ox: number, oy: number, angle: number, ci: number, radiusOverride?: number, dmgMult = 1) =>
         pushShot({
           x: p.x + ox,
           y: noseY + oy,
           vx: Math.sin(angle) * speed,
           vy: -Math.cos(angle) * speed,
-          radius: radiusOverride ?? (lv >= 4 ? 11 : 10),
+          radius: radiusOverride ?? (lv >= 4 ? 10.5 : 9.8),
           damage: dmgByLv * dmgMult,
           colorIndex: ci,
         });
 
       if (lv === 1) {
-        fireAngle(0, 0, 0, 0, 10.5);
+        fireAngle(0, 0, 0, 0, 10.2);
       } else if (lv === 2) {
         fireAngle(-14, 4, -0.05, 0);
         fireAngle(14, 4, 0.05, 1);
       } else if (lv === 3) {
-        fireAngle(0, -3, 0, 0, 11);
-        fireAngle(-18, 6, -0.2, 1);
-        fireAngle(18, 6, 0.2, 2);
+        fireAngle(0, -3, 0, 0, 10.8);
+        fireAngle(-18, 6, -0.21, 1);
+        fireAngle(18, 6, 0.21, 2);
       } else if (lv === 4) {
-        fireAngle(0, -4, 0, 0, 11.5);
-        fireAngle(-16, 2, -0.14, 1);
-        fireAngle(16, 2, 0.14, 2);
-        fireAngle(-26, 10, -0.3, 3);
-        fireAngle(26, 10, 0.3, 4);
+        fireAngle(0, -4, 0, 0, 11);
+        fireAngle(-16, 2, -0.15, 1);
+        fireAngle(16, 2, 0.15, 2);
+        fireAngle(-26, 10, -0.31, 3);
+        fireAngle(26, 10, 0.31, 4);
       } else {
-        // Lv 5 SUPER: 7-way golden storm + big center star!
-        fireAngle(0, -6, 0, 0, 13.5, 1.35);
-        fireAngle(-14, 0, -0.11, 1, 11);
-        fireAngle(14, 0, 0.11, 2, 11);
-        fireAngle(-24, 6, -0.23, 3, 10.5);
-        fireAngle(24, 6, 0.23, 4, 10.5);
-        fireAngle(-32, 12, -0.37, 1, 10);
-        fireAngle(32, 12, 0.37, 2, 10);
+        // Lv 5 SUPER: 7-way golden storm + bright center star!
+        fireAngle(0, -6, 0, 0, 12.8, 1.28);
+        fireAngle(-14, 0, -0.12, 1, 10.5);
+        fireAngle(14, 0, 0.12, 2, 10.5);
+        fireAngle(-24, 6, -0.24, 3, 10);
+        fireAngle(24, 6, 0.24, 4, 10);
+        fireAngle(-32, 12, -0.38, 1, 9.6);
+        fireAngle(32, 12, 0.38, 2, 9.6);
       }
-      p.fireCooldown = [0.22, 0.22, 0.21, 0.2, 0.19][lv - 1] * fireRateMult;
+      p.fireCooldown = [0.24, 0.24, 0.23, 0.22, 0.21][lv - 1] * fireRateMult;
     } else if (kind === 'bubble') {
-      // Glossy Bubble Wave: juicy AoE splash bubbles up to Lv 5 SUPER 5-wave!
-      const speed = 680;
-      const dmgByLv = [1.45, 1.15, 1.0, 0.88, 0.84][lv - 1];
-      const splash = [56, 62, 68, 76, 88][lv - 1];
+      // Glossy Bubble Wave: balanced splash bubbles up to Lv 5 SUPER 5-wave
+      const speed = 665;
+      const dmgByLv = [1.3, 0.95, 0.8, 0.68, 0.6][lv - 1];
+      const splash = [52, 56, 60, 66, 74][lv - 1];
       const count = lv;
       for (let i = 0; i < count; i++) {
         const frac = count === 1 ? 0 : (i / (count - 1) - 0.5) * 2;
@@ -440,9 +440,9 @@ export class StarPopEngine {
         pushShot({
           x: p.x + ox,
           y: noseY,
-          vx: frac * 62,
+          vx: frac * 60,
           vy: -speed,
-          radius: lv >= 5 ? 14.5 : lv >= 3 ? 13 : 11.5,
+          radius: lv >= 5 ? 14 : lv >= 3 ? 12.8 : 11.2,
           damage: dmgByLv,
           splashRadius: splash,
           wavePhase: i * Math.PI * 0.75,
@@ -450,12 +450,12 @@ export class StarPopEngine {
           colorIndex: i,
         });
       }
-      p.fireCooldown = [0.29, 0.28, 0.27, 0.26, 0.24][lv - 1] * fireRateMult;
+      p.fireCooldown = [0.31, 0.3, 0.29, 0.28, 0.27][lv - 1] * fireRateMult;
     } else if (kind === 'rainbow') {
-      // Prismatic Rainbow Laser: crisp 2-shot burst + escalating pierce up to Lv 5 SUPER 5-lane!
-      const speed = 1080;
-      const dmgByLv = [1.0, 0.84, 0.76, 0.68, 0.64][lv - 1];
-      const pierce = lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
+      // Prismatic Rainbow Laser: crisp 2-shot burst + controlled pierce up to Lv 5 SUPER 5-lane
+      const speed = 1050;
+      const dmgByLv = [0.92, 0.68, 0.56, 0.48, 0.42][lv - 1];
+      const pierce = lv >= 4 ? 2 : 1;
       const cols =
         lv === 1
           ? [0]
@@ -472,7 +472,7 @@ export class StarPopEngine {
           y: noseY - 6,
           vx: 0,
           vy: -speed,
-          radius: lv >= 5 ? 9.8 : 8.8,
+          radius: lv >= 5 ? 9.4 : 8.6,
           damage: dmgByLv,
           pierceLeft: pierce,
           colorIndex: (idx + this.pewSoundCounter) % 5,
@@ -481,15 +481,15 @@ export class StarPopEngine {
 
       if (p.burstRemaining <= 0) {
         p.burstRemaining = 1;
-        p.fireCooldown = 0.085 * fireRateMult;
+        p.fireCooldown = 0.095 * fireRateMult;
       } else {
         p.burstRemaining = 0;
-        p.fireCooldown = [0.3, 0.29, 0.275, 0.26, 0.24][lv - 1] * fireRateMult;
+        p.fireCooldown = [0.33, 0.32, 0.31, 0.295, 0.28][lv - 1] * fireRateMult;
       }
     } else {
-      // Homing Hearts: swift tracking hearts up to Lv 5 SUPER (5 homing + twin center lances)!
-      const speed = 670;
-      const dmgByLv = [1.4, 1.12, 0.96, 0.86, 0.82][lv - 1];
+      // Homing Hearts: reliable tracking hearts up to Lv 5 SUPER (5 homing + twin center lances)
+      const speed = 655;
+      const dmgByLv = [1.28, 0.92, 0.76, 0.66, 0.58][lv - 1];
       const shots = lv;
       for (let i = 0; i < shots; i++) {
         const spread = shots === 1 ? 0 : (i / (shots - 1) - 0.5) * 0.82;
@@ -498,28 +498,28 @@ export class StarPopEngine {
           y: noseY + 2,
           vx: Math.sin(spread) * speed * 0.68,
           vy: -Math.cos(spread) * speed,
-          radius: lv >= 5 ? 11.5 : 10.5,
+          radius: lv >= 5 ? 11.2 : 10.5,
           damage: dmgByLv,
-          homingTurnRate: 5.4 + lv * 0.6,
+          homingTurnRate: 5.2 + lv * 0.55,
           colorIndex: i,
         });
       }
       if (lv >= 5) {
-        // Bonus twin forward heart lances at Lv 5 SUPER!
+        // Bonus twin forward heart lances at Lv 5 SUPER
         for (const side of [-1, 1]) {
           pushShot({
             x: p.x + side * 12,
             y: noseY - 4,
             vx: 0,
-            vy: -speed * 1.18,
-            radius: 10,
-            damage: dmgByLv * 0.85,
-            homingTurnRate: 3.2,
+            vy: -speed * 1.15,
+            radius: 9.6,
+            damage: 0.42,
+            homingTurnRate: 3.0,
             colorIndex: side > 0 ? 0 : 2,
           });
         }
       }
-      p.fireCooldown = [0.29, 0.28, 0.27, 0.26, 0.24][lv - 1] * fireRateMult;
+      p.fireCooldown = [0.31, 0.3, 0.29, 0.28, 0.27][lv - 1] * fireRateMult;
     }
 
     this.pewSoundCounter++;
@@ -1283,11 +1283,11 @@ export class StarPopEngine {
 
     b.dropHelperCooldown -= dt;
     if (b.dropHelperCooldown <= 0) {
-      b.dropHelperCooldown = 9.5;
+      b.dropHelperCooldown = 11.0;
       const dropX = clamp(s.arenaWidth * (0.22 + Math.random() * 0.56), 60, s.arenaWidth - 60);
       if (!s.toddlerMode && s.hearts <= s.maxHearts - 2 && Math.random() < 0.55) {
         this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, 'heart');
-      } else if (s.player.weaponLevel < 4 && Math.random() < 0.68) {
+      } else if (s.player.weaponLevel < 4 && Math.random() < 0.58) {
         const wType = WEAPON_TYPES[Math.floor(b.age + s.stage.id) % WEAPON_TYPES.length];
         this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, 'weapon', wType);
       } else {
@@ -1739,7 +1739,7 @@ export class StarPopEngine {
           }
           consumed = true;
           this.spawnHitSpark(b.x, b.y, '#FFD93D');
-          this.addFeverCharge(0.85, events);
+          this.addFeverCharge(0.45, events);
           events.push({ type: 'boss_hit' });
 
           if (boss.hp <= 0) {
@@ -1777,7 +1777,7 @@ export class StarPopEngine {
           s.score += grazePoints;
           p.grazeGlowTimer = 0.35;
           this.spawnHitSpark((p.x + eb.x) * 0.5, (p.y + eb.y) * 0.5, '#64DFDF');
-          this.addFeverCharge(5, events);
+          this.addFeverCharge(4, events);
           events.push({ type: 'graze', x: p.x, y: p.y });
         }
         survivingEnemyBullets.push(eb);
@@ -1915,9 +1915,9 @@ export class StarPopEngine {
 
     if (e.dropPowerUp) {
       this.spawnPowerUpPickup(e.x, e.y, e.dropPowerUp, e.dropWeaponType);
-    } else if (!isBonus && this.randomDropCooldown <= 0 && Math.random() < 0.11) {
-      this.randomDropCooldown = 6.5;
-      if (Math.random() < 0.6) {
+    } else if (!isBonus && this.randomDropCooldown <= 0 && Math.random() < 0.065) {
+      this.randomDropCooldown = 9.5;
+      if (Math.random() < 0.55) {
         const wType = WEAPON_TYPES[Math.floor(Math.random() * WEAPON_TYPES.length)];
         this.spawnPowerUpPickup(e.x, e.y, 'weapon', wType);
       } else {
@@ -1926,7 +1926,7 @@ export class StarPopEngine {
       }
     }
 
-    this.addFeverCharge(isBonus ? 14 : 6, events);
+    this.addFeverCharge(isBonus ? 9 : 3.5, events);
     events.push({ type: 'enemy_pop', combo: s.combo, isBonus });
   }
 
@@ -2111,9 +2111,9 @@ export class StarPopEngine {
       if (Math.hypot(p.x - item.x, p.y - item.y) <= p.radius + item.radius + 12) {
         if (item.kind === 'star') {
           s.score += item.value;
-          s.comboTimer = Math.max(s.comboTimer, 2.4);
+          s.comboTimer = Math.max(s.comboTimer, 2.3);
           this.spawnHitSpark(item.x, item.y, '#FFD93D');
-          this.addFeverCharge(2, events);
+          this.addFeverCharge(1, events);
           events.push({ type: 'star_collect', combo: s.combo });
         } else {
           this.applyPowerUp(item.kind, item.weaponType, events);
@@ -2151,7 +2151,7 @@ export class StarPopEngine {
         p.weaponLevel++;
       } else {
         s.score += 150;
-        this.addFeverCharge(35, events);
+        this.addFeverCharge(28, events);
       }
       this.spawnConfettiBurst(p.x, p.y, 16);
       events.push({ type: 'powerup', kind, weaponType: targetType, switchedWeapon });
