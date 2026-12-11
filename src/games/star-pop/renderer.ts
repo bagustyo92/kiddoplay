@@ -1539,166 +1539,348 @@ function drawLaserBeam(
   ctx.restore();
 }
 
+function drawFourPointSparkle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x, y - size);
+  ctx.quadraticCurveTo(x, y, x + size, y);
+  ctx.quadraticCurveTo(x, y, x, y + size);
+  ctx.quadraticCurveTo(x, y, x - size, y);
+  ctx.quadraticCurveTo(x, y, x, y - size);
+  ctx.closePath();
+}
+
+function drawSpikyCirclePath(
+  ctx: CanvasRenderingContext2D,
+  spikes: number,
+  outerR: number,
+  innerR: number,
+  rot: number
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < spikes * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = rot + (i * Math.PI) / spikes;
+    const px = Math.cos(a) * r;
+    const py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
 function drawEnemyBullet(ctx: CanvasRenderingContext2D, eb: EnemyBullet): void {
+  const speed = Math.hypot(eb.vx, eb.vy) || 1;
+  const dirX = eb.vx / speed;
+  const dirY = eb.vy / speed;
+  const flightAngle = Math.atan2(eb.vy, eb.vx);
+
+  // DANGER VISUAL LANGUAGE:
+  // Always dark charcoal-crimson core + blazing neon crimson-red sharp rim + motion trail
+  // (Zero yellow/gold/mint/friendly circles or stars!)
+  const dangerCore = '#2B0718';
+  const dangerMid = '#D90429';
+  const dangerNeon = '#FF2A5B';
+
   ctx.save();
   ctx.translate(eb.x, eb.y);
-  const pulse = 1 + Math.sin(eb.age * (eb.shape === 'split' ? 20 : 12)) * 0.1;
+
+  // 1. Short crisp danger trajectory trail behind the bullet
+  ctx.save();
+  const trailLen = eb.radius * 2.1;
+  const trailGrad = ctx.createLinearGradient(0, 0, -dirX * trailLen, -dirY * trailLen);
+  trailGrad.addColorStop(0, 'rgba(255, 42, 91, 0.58)');
+  trailGrad.addColorStop(1, 'rgba(43, 7, 24, 0)');
+  ctx.strokeStyle = trailGrad;
+  ctx.lineWidth = eb.radius * 0.9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-dirX * trailLen, -dirY * trailLen);
+  ctx.stroke();
+  ctx.restore();
+
+  const pulse = 1 + Math.sin(eb.age * (eb.shape === 'split' ? 22 : 13)) * 0.09;
   ctx.scale(pulse, pulse);
 
-  ctx.fillStyle = eb.ringColor;
-  ctx.globalAlpha = 0.36;
+  // Subtle dark-red warning aura for contrast on both light & dark worlds
+  ctx.fillStyle = 'rgba(255, 36, 76, 0.34)';
   ctx.beginPath();
   ctx.arc(0, 0, eb.radius + 4.5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.globalAlpha = 1;
 
   if (eb.shape === 'split') {
-    // Giant pulsing Split Orb about to burst into 4 diagonal stars!
-    ctx.fillStyle = eb.color;
-    ctx.strokeStyle = eb.ringColor;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(0, 0, eb.radius, 0, Math.PI * 2);
+    // Pulsing Spiky Mini-Bomb with flashing fuse spark & angry cartoon eyes!
+    ctx.fillStyle = dangerCore;
+    ctx.strokeStyle = dangerNeon;
+    ctx.lineWidth = 3.6;
+    drawSpikyCirclePath(ctx, 10, eb.radius * 1.25, eb.radius * 0.84, eb.age * 3.5);
     ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2.6;
-    ctx.rotate(eb.age * 4);
+    // Inner crimson danger ring
+    ctx.fillStyle = dangerMid;
     ctx.beginPath();
-    ctx.moveTo(-eb.radius * 0.65, -eb.radius * 0.65);
-    ctx.lineTo(eb.radius * 0.65, eb.radius * 0.65);
-    ctx.moveTo(eb.radius * 0.65, -eb.radius * 0.65);
-    ctx.lineTo(-eb.radius * 0.65, eb.radius * 0.65);
-    ctx.stroke();
+    ctx.arc(0, 0, eb.radius * 0.68, 0, Math.PI * 2);
+    ctx.fill();
 
+    // Flashing hazard spark on top
+    const sparkR = Math.floor(eb.age * 14) % 2 === 0 ? 5.5 : 3.2;
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(0, 0, eb.radius * 0.36, 0, Math.PI * 2);
+    ctx.arc(0, -eb.radius * 1.15, sparkR, 0, Math.PI * 2);
     ctx.fill();
-  } else if (eb.shape === 'diamond') {
-    ctx.fillStyle = eb.color;
-    ctx.strokeStyle = eb.ringColor;
-    ctx.lineWidth = 3.2;
+
+    // Grumpy furrowed eyes (> <) so kids instantly recognize "ouch! dodge!"
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, -eb.radius * 1.25);
-    ctx.lineTo(eb.radius * 0.9, 0);
-    ctx.lineTo(0, eb.radius * 1.25);
-    ctx.lineTo(-eb.radius * 0.9, 0);
+    ctx.moveTo(-6, -3);
+    ctx.lineTo(-1.5, 0);
+    ctx.lineTo(-6, 3);
+    ctx.moveTo(6, -3);
+    ctx.lineTo(1.5, 0);
+    ctx.lineTo(6, 3);
+    ctx.stroke();
+  } else if (eb.shape === 'diamond' || eb.shape === 'star') {
+    // Sharp Velocity-Aligned Danger Dart / Fang (replaces confusing enemy star shape!)
+    ctx.rotate(flightAngle);
+    const r = eb.radius;
+    ctx.fillStyle = dangerCore;
+    ctx.strokeStyle = dangerNeon;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(r * 1.48, 0); // Razor-sharp front tip
+    ctx.lineTo(-r * 0.4, r * 0.92);
+    ctx.lineTo(-r * 1.05, r * 0.45);
+    ctx.lineTo(-r * 0.65, 0);
+    ctx.lineTo(-r * 1.05, -r * 0.45);
+    ctx.lineTo(-r * 0.4, -r * 0.92);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#FFFFFF';
+    // Bright crimson inner core stripe
+    ctx.fillStyle = dangerNeon;
     ctx.beginPath();
-    ctx.arc(0, 0, eb.radius * 0.46, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (eb.shape === 'star') {
-    ctx.fillStyle = eb.color;
-    ctx.strokeStyle = eb.ringColor;
-    ctx.lineWidth = 3;
-    drawFivePointStar(ctx, 0, 0, eb.radius * 1.22, eb.radius * 0.62, eb.age * 5);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(0, 0, eb.radius * 0.48, 0, Math.PI * 2);
+    ctx.moveTo(r * 0.92, 0);
+    ctx.lineTo(-r * 0.2, r * 0.36);
+    ctx.lineTo(-r * 0.2, -r * 0.36);
+    ctx.closePath();
     ctx.fill();
   } else {
-    ctx.fillStyle = eb.color;
-    ctx.strokeStyle = eb.ringColor;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, eb.radius, 0, Math.PI * 2);
+    // Spinning 8-Spike Thorn Ball (clearly sharp & hazardous vs friendly gift boxes!)
+    ctx.fillStyle = dangerCore;
+    ctx.strokeStyle = dangerNeon;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    drawSpikyCirclePath(ctx, 8, eb.radius * 1.26, eb.radius * 0.74, eb.age * 4.8);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = dangerMid;
     ctx.beginPath();
     ctx.arc(0, 0, eb.radius * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute tiny grumpy eyes on regular spiky orbs
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(-eb.radius * 0.22, -1, 2.2, 0, Math.PI * 2);
+    ctx.arc(eb.radius * 0.22, -1, 2.2, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.restore();
 }
 
-function drawPickup(ctx: CanvasRenderingContext2D, item: PickupEntity, time: number): void {
+function drawPickup(
+  ctx: CanvasRenderingContext2D,
+  item: PickupEntity,
+  time: number,
+  playerX: number,
+  playerY: number,
+  magnetRadius: number
+): void {
+  const distToPlayer = Math.hypot(playerX - item.x, playerY - item.y);
+
+  // COLLECTIBLE CUE #1: Glowing emerald-gold magnetic tractor line when pulling toward ship!
+  if (distToPlayer < magnetRadius && distToPlayer > 28) {
+    ctx.save();
+    const alpha = Math.min(0.65, (1 - distToPlayer / magnetRadius) * 0.85 + 0.15);
+    ctx.strokeStyle =
+      item.kind === 'star'
+        ? `rgba(255, 224, 102, ${alpha.toFixed(2)})`
+        : `rgba(82, 229, 137, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = item.kind === 'star' ? 2.5 : 3.5;
+    ctx.setLineDash([7, 7]);
+    ctx.lineDashOffset = -time * 60;
+    ctx.beginPath();
+    ctx.moveTo(item.x, item.y);
+    ctx.lineTo(playerX, playerY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.save();
-  ctx.translate(item.x, item.y);
+  const swayX = Math.sin(time * 4.2 + item.id) * (item.kind === 'star' ? 2.5 : 5);
+  ctx.translate(item.x + swayX, item.y);
 
   if (item.kind === 'star') {
-    const pulse = 1 + Math.sin(time * 9 + item.id) * 0.1;
+    // Gleaming Faceted Golden Star-Coin with twinkling cross-sparkle (✦)
+    const pulse = 1 + Math.sin(time * 8 + item.id) * 0.09;
     ctx.scale(pulse, pulse);
-    ctx.fillStyle = '#FFD93D';
-    ctx.strokeStyle = '#D98B00';
-    ctx.lineWidth = 2.8;
-    drawFivePointStar(
-      ctx,
-      0,
-      0,
-      item.radius,
-      item.radius * 0.48,
-      Math.sin(time * 4 + item.id) * 0.25
-    );
+
+    // Radiant golden-white friendly halo
+    ctx.fillStyle = 'rgba(255, 243, 176, 0.45)';
+    ctx.beginPath();
+    ctx.arc(0, 0, item.radius + 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bright gold coin medallion
+    ctx.fillStyle = '#FFE066';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, item.radius * 0.88, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#FFF9DB';
-    ctx.beginPath();
-    ctx.arc(-3, -3, 3.5, 0, Math.PI * 2);
+
+    // Crisp inner 5-point star emblem
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#D98B00';
+    ctx.lineWidth = 1.8;
+    drawFivePointStar(ctx, 0, 0, item.radius * 0.56, item.radius * 0.27, 0);
+    ctx.fill();
+    ctx.stroke();
+
+    // Orbiting bright white sparkle ✦
+    const spX = Math.cos(time * 4 + item.id) * (item.radius + 3);
+    const spY = Math.sin(time * 4 + item.id) * (item.radius + 3);
+    ctx.fillStyle = '#FFFFFF';
+    drawFourPointSparkle(ctx, spX, spY, 5.5);
     ctx.fill();
   } else {
-    const bob = 1 + Math.sin(time * 7 + item.id) * 0.08;
+    // COLLECTIBLE CUE #2: Flapping Winged Gift Box (Rounded Square + Wings + Ribbon + UP badge!)
+    // Bright Emerald-Mint / Sunny-Gold / Sky-Cyan palette — ZERO dark/danger-red colors!
+    const bob = 1 + Math.sin(time * 6.5 + item.id) * 0.06;
     ctx.scale(bob, bob);
 
-    let bg = '#FF922B';
-    let border = '#FFF3B0';
+    let boxFill = '#38E58B'; // Luminous Mint Green
+    let ribbonColor = '#FFF3B0';
     let icon = '⚡';
 
     if (item.kind === 'weapon') {
       const style = getShotStyleById(item.weaponType ?? 'starlight');
-      bg = style.capsuleColor;
-      border = '#FFFFFF';
+      boxFill =
+        style.id === 'starlight'
+          ? '#FFD93D'
+          : style.id === 'bubble'
+            ? '#38E5C5'
+            : style.id === 'rainbow'
+              ? '#56B4FF'
+              : '#52E589';
+      ribbonColor = '#FFFFFF';
       icon = style.icon;
     } else if (item.kind === 'wingmen') {
-      bg = '#4D96FF';
-      border = '#D0EBFF';
+      boxFill = '#56B4FF';
+      ribbonColor = '#FFF3B0';
       icon = '🛸';
     } else if (item.kind === 'shield') {
-      bg = '#C77DFF';
-      border = '#F3D9FA';
+      boxFill = '#52E589';
+      ribbonColor = '#FFFFFF';
       icon = '🌈';
     } else if (item.kind === 'nova') {
-      bg = '#FF5D8F';
-      border = '#FFE066';
+      boxFill = '#FFD93D';
+      ribbonColor = '#FFFFFF';
       icon = '💥';
     } else if (item.kind === 'magnet') {
-      bg = '#2EC4B6';
-      border = '#CBF3F0';
+      boxFill = '#38E5C5';
+      ribbonColor = '#FFFFFF';
       icon = '🧲';
     } else if (item.kind === 'heart') {
-      bg = '#FF4D6D';
-      border = '#FFE5EC';
+      boxFill = '#52E589';
+      ribbonColor = '#FFF3B0';
       icon = '❤️';
     }
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    const r = item.radius;
+    const flap = Math.sin(time * 14 + item.id) * 0.28;
+
+    // Warm radiant friendly aura ring
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
     ctx.beginPath();
-    ctx.arc(0, 0, item.radius + 7, 0, Math.PI * 2);
+    ctx.arc(0, 0, r + 10, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = bg;
-    ctx.strokeStyle = border;
+    // Flapping cute angel wings on left & right!
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * (r * 0.85), -2);
+      ctx.rotate(side * (-0.2 + flap));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#2EC4B6';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(side * 10, -4, 13, 7.5, side * -0.25, 0, Math.PI * 2);
+      ctx.ellipse(side * 8, 4, 10, 5.5, side * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Rounded-Square Gift Box Silhouette (100% distinct from spiky round/dart bullets!)
+    ctx.fillStyle = boxFill;
+    ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(0, 0, item.radius, 0, Math.PI * 2);
+    ctx.roundRect(-r * 0.92, -r * 0.92, r * 1.84, r * 1.84, 11);
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = 'bold 24px sans-serif';
+    // Soft outer mint-gold outline so box pops even on bright clouds
+    ctx.strokeStyle = '#1E8A5B';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Gift Box Ribbon Cross-Stripes behind icon
+    ctx.fillStyle = ribbonColor;
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(-r * 0.9, -4, r * 1.8, 8);
+    ctx.fillRect(-4, -r * 0.9, 8, r * 1.8);
+    ctx.globalAlpha = 1;
+
+    // Bright center emoji icon
+    ctx.font = 'bold 23px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(icon, 0, 2);
+
+    // Floating green-gold "▲" UP chevron badge on top of weapon upgrades!
+    if (item.kind === 'weapon') {
+      const upBounce = Math.sin(time * 9 + item.id) * 2.5;
+      ctx.fillStyle = '#22C55E';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -r - 12 + upBounce);
+      ctx.lineTo(9, -r - 1 + upBounce);
+      ctx.lineTo(-9, -r - 1 + upBounce);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Twinkling corner sparkle ✦
+    ctx.fillStyle = '#FFF9DB';
+    drawFourPointSparkle(ctx, r * 0.85, -r * 0.85, 6.5);
+    ctx.fill();
   }
 
   ctx.restore();
@@ -1789,10 +1971,18 @@ export function renderStarPopGame(
     drawLaserBeam(ctx, lb, state.arenaHeight, t);
   }
 
+  const perkMagnetBonus = state.ship.perk === 'wide-magnet' ? 150 : 0;
+  const feverMagnetBonus = state.feverTimer > 0 ? 260 : 0;
   for (const item of state.pickups) {
-    drawPickup(ctx, item, t);
+    const magR =
+      state.player.magnetTimer > 0
+        ? 1100
+        : (item.kind === 'star' ? 230 : 205) + perkMagnetBonus + feverMagnetBonus;
+    drawPickup(ctx, item, t, state.player.x, state.player.y, magR);
   }
 
+  ctx.save();
+  ctx.globalAlpha = 0.84;
   for (const b of state.playerBullets) {
     if (b.isFeverShot) {
       // Glowing rainbow Star Fever homing mini-missile!
@@ -1816,6 +2006,7 @@ export function renderStarPopGame(
     const style = getShotStyleById(b.kind);
     drawShotProjectile(ctx, style, b.x, b.y, b.radius, b.colorIndex, t);
   }
+  ctx.restore();
 
   for (const e of state.enemies) {
     drawEnemy(ctx, e, t);
