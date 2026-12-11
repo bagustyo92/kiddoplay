@@ -851,23 +851,27 @@ describe('AppStore', () => {
     const mem = createMemoryStorage();
     const store = new AppStore(mem);
 
-    // Fresh / migrated profiles automatically detect logic-land as unseen NEW game
+    // Fresh / migrated profiles automatically detect post-baseline games (logic-land & pet-pals)
     const dinoUnseen = getUnseenNewGames(MINI_GAMES, store.getProfile('dino'));
-    expect(dinoUnseen.map((g) => g.id)).toEqual(['logic-land']);
-    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('logic-land');
+    expect(dinoUnseen.map((g) => g.id)).toEqual(['logic-land', 'pet-pals']);
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('pet-pals');
 
-    // Dismissing banner hides top banner while keeping NEW badge on card until opened
+    // Dismissing latest banner hides it while keeping NEW badge on card until opened
+    store.dismissGameAnnouncement('dino', 'pet-pals');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('logic-land');
     store.dismissGameAnnouncement('dino', 'logic-land');
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino')).map((g) => g.id)).toEqual([
       'logic-land',
+      'pet-pals',
     ]);
 
-    // Sibling profile (bunny) still sees the banner independently
-    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe('logic-land');
+    // Sibling profile (bunny) still sees the latest banner independently
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe('pet-pals');
 
-    // Opening the game marks it seen permanently for dino (clears badge & dismissed state)
+    // Opening both games marks them seen permanently for dino (clears badge & dismissed state)
     store.markGameSeen('dino', 'logic-land');
+    store.markGameSeen('dino', 'pet-pals');
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
     expect(store.getProfile('dino').dismissedAnnouncementIds).toEqual([]);
@@ -875,19 +879,91 @@ describe('AppStore', () => {
     // Persists across reload
     const reloaded = new AppStore(mem);
     expect(getUnseenNewGames(MINI_GAMES, reloaded.getProfile('dino'))).toEqual([]);
-    expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe('logic-land');
+    expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe('pet-pals');
 
-    // Future Game #11 appended to MINI_GAMES is automatically announced without any migration
+    // Future Game #12 appended to MINI_GAMES is automatically announced without any migration
     const futureGames = [
       ...MINI_GAMES,
       {
         ...MINI_GAMES[0],
-        id: 'future-quest-11',
+        id: 'future-quest-12',
         title: 'Future Quest',
       },
     ];
     expect(getActiveHubBannerGame(futureGames, reloaded.getProfile('dino'))?.id).toBe(
-      'future-quest-11'
+      'future-quest-12'
     );
+  });
+
+  it('migrates v12 saves to v13 and persists Pet Pals care cycles, pet unlocks, outfits, Polaroid album, and Parent Gate settings', () => {
+    const mem = createMemoryStorage();
+    mem.setItem(
+      'kiddoplay_state_v1',
+      JSON.stringify({
+        version: 12,
+        activeProfileId: 'dino',
+        profiles: {
+          dino: {
+            id: 'dino',
+            seenGameIds: ['snake-journey', 'logic-land'],
+          },
+        },
+      })
+    );
+
+    const store = new AppStore(mem);
+    expect(store.getState().version).toBe(13);
+    expect(store.getState().petPalsSettings).toEqual({ labelLang: 'off', bgmEnabled: true });
+
+    const initial = store.getProfile('dino').petPals;
+    expect(initial.selectedPetId).toBe('mochi');
+    expect(initial.unlockedPetIds).toEqual(['mochi', 'bobo']);
+    expect(initial.unlockedAccessoryIds).toEqual(['hat-ribbon', 'neck-sunny']);
+
+    // Completing 3 care cycles awards 3 stars on Mochi, unlocks Lulu at 3 stars, and unlocks 3 accessories!
+    const accOrder = ['hat-ribbon', 'neck-sunny', 'hat-crown', 'face-star', 'neck-bowtie'];
+    const r1 = store.recordPetCareCycle('dino', 'mochi', accOrder);
+    expect(r1.petStars).toBe(1);
+    expect(r1.unlockedAccessoryId).toBe('hat-crown');
+    expect(r1.newlyUnlockedPetIds).toEqual([]);
+
+    store.recordPetCareCycle('dino', 'mochi', accOrder);
+    const r3 = store.recordPetCareCycle('dino', 'mochi', accOrder);
+    expect(r3.petStars).toBe(3);
+    expect(r3.totalStarsEarned).toBe(3);
+    expect(r3.newlyUnlockedPetIds).toEqual(['lulu']);
+
+    // Switch to newly unlocked Lulu and equip unlocked hat
+    store.selectPetPal('dino', 'lulu');
+    store.equipPetAccessory('dino', 'lulu', 'hat', 'hat-crown');
+    store.markPetAccessoriesSeen('dino');
+
+    // Save 20 Polaroids -> bounded cleanly to 18 max
+    for (let i = 0; i < 20; i++) {
+      store.savePetPhoto('dino', {
+        id: `snap-${i}`,
+        petId: 'lulu',
+        station: 'play',
+        dataUrl: `data:image/jpeg;base64,SNAP${i}`,
+        createdAt: 1000 + i,
+      });
+    }
+    expect(store.getProfile('dino').petPals.photos.length).toBe(18);
+    expect(store.getProfile('dino').petPals.photos[0].id).toBe('snap-19');
+    store.deletePetPhoto('dino', 'snap-19');
+    expect(store.getProfile('dino').petPals.photos.length).toBe(17);
+
+    // Parent Gate settings & unlock-all for sibling profile
+    store.setPetPalsSettings({ labelLang: 'id', bgmEnabled: false });
+    store.unlockAllPetPals('bunny', accOrder);
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().petPalsSettings).toEqual({ labelLang: 'id', bgmEnabled: false });
+    expect(reloaded.getProfile('dino').petPals.selectedPetId).toBe('lulu');
+    expect(reloaded.getProfile('dino').petPals.equippedByPet.lulu.hat).toBe('hat-crown');
+    expect(reloaded.getProfile('dino').petPals.unseenAccessoryIds).toEqual([]);
+    expect(reloaded.getProfile('dino').petPals.photos.length).toBe(17);
+    expect(reloaded.getProfile('bunny').petPals.unlockedPetIds.length).toBe(6);
+    expect(reloaded.getProfile('bunny').petPals.unlockedAccessoryIds).toContain('neck-bowtie');
   });
 });

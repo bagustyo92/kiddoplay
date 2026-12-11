@@ -19,6 +19,14 @@ import type {
   MathPlaySkillStats,
   MathPlayStickerPlacement,
   MazeTalesProgress,
+  PetAccessorySlot,
+  PetEquippedAccessories,
+  PetId,
+  PetLabelLang,
+  PetPalsProgress,
+  PetPalsSettings,
+  PetPhotoEntry,
+  PetStationId,
   PixelPalsPowerUpKind,
   PixelPalsProgress,
   PixelPalsSnapshot,
@@ -33,7 +41,7 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 12;
+const CURRENT_VERSION = 13;
 
 /**
  * Legacy mini-games shipped before the New Game announcement system.
@@ -65,6 +73,19 @@ export const LOGIC_WORLD_IDS: readonly LogicWorldId[] = [
 ];
 export const LOGIC_LAND_CHEST_CADENCE = 2;
 export const DEFAULT_LOGIC_STARTER_TOYS: readonly string[] = ['colors-fountain'];
+
+export const PET_IDS: readonly PetId[] = ['mochi', 'bobo', 'lulu', 'pipi', 'koko', 'dodo'];
+export const DEFAULT_PET_UNLOCKED_IDS: readonly PetId[] = ['mochi', 'bobo'];
+export const DEFAULT_PET_STARTER_ACCESSORIES: readonly string[] = ['hat-ribbon', 'neck-sunny'];
+export const PET_UNLOCK_STARS: Record<PetId, number> = {
+  mochi: 0,
+  bobo: 0,
+  lulu: 3,
+  pipi: 6,
+  koko: 10,
+  dodo: 15,
+};
+export const MAX_PET_PHOTOS = 18;
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
 export const DEFAULT_MAGIC_TRACE_BRUSH_ID = 'rainbow';
@@ -268,6 +289,45 @@ export function createDefaultLogicLandSettings(): LogicLandSettings {
   };
 }
 
+function createEmptyPetEquipped(): PetEquippedAccessories {
+  return { hat: null, face: null, neck: null };
+}
+
+export function createDefaultPetPalsProgress(): PetPalsProgress {
+  return {
+    selectedPetId: 'mochi',
+    unlockedPetIds: [...DEFAULT_PET_UNLOCKED_IDS],
+    starsByPet: {
+      mochi: 0,
+      bobo: 0,
+      lulu: 0,
+      pipi: 0,
+      koko: 0,
+      dodo: 0,
+    },
+    totalStarsEarned: 0,
+    totalCareCycles: 0,
+    unlockedAccessoryIds: [...DEFAULT_PET_STARTER_ACCESSORIES],
+    unseenAccessoryIds: [],
+    equippedByPet: {
+      mochi: createEmptyPetEquipped(),
+      bobo: createEmptyPetEquipped(),
+      lulu: createEmptyPetEquipped(),
+      pipi: createEmptyPetEquipped(),
+      koko: createEmptyPetEquipped(),
+      dodo: createEmptyPetEquipped(),
+    },
+    photos: [],
+  };
+}
+
+export function createDefaultPetPalsSettings(): PetPalsSettings {
+  return {
+    labelLang: 'off',
+    bgmEnabled: true,
+  };
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
@@ -283,6 +343,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     pixelPals: createDefaultPixelPalsProgress(),
     magicTrace: createDefaultMagicTraceProgress(),
     logicLand: createDefaultLogicLandProgress(),
+    petPals: createDefaultPetPalsProgress(),
   };
 }
 
@@ -308,6 +369,7 @@ export function createDefaultState(): AppStorageState {
     pixelPalsAutoHint: true,
     magicTraceTrackWidth: 'toddler',
     logicLandSettings: createDefaultLogicLandSettings(),
+    petPalsSettings: createDefaultPetPalsSettings(),
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -993,6 +1055,141 @@ function sanitizeStringIdList(raw: unknown, fallback: readonly string[]): string
   return Array.from(out);
 }
 
+function sanitizePetPalsSettings(raw: unknown): PetPalsSettings {
+  const def = createDefaultPetPalsSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<PetPalsSettings>;
+  const validLangs: readonly PetLabelLang[] = ['off', 'id', 'en'];
+  const labelLang: PetLabelLang =
+    typeof obj.labelLang === 'string' && (validLangs as readonly string[]).includes(obj.labelLang)
+      ? (obj.labelLang as PetLabelLang)
+      : def.labelLang;
+  return {
+    labelLang,
+    bgmEnabled: typeof obj.bgmEnabled === 'boolean' ? obj.bgmEnabled : def.bgmEnabled,
+  };
+}
+
+function sanitizePetPalsProgress(raw: unknown): PetPalsProgress {
+  const def = createDefaultPetPalsProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<PetPalsProgress>;
+
+  const unlockedPets = new Set<PetId>(DEFAULT_PET_UNLOCKED_IDS);
+  if (Array.isArray(obj.unlockedPetIds)) {
+    for (const id of obj.unlockedPetIds) {
+      if (typeof id === 'string' && (PET_IDS as readonly string[]).includes(id)) {
+        unlockedPets.add(id as PetId);
+      }
+    }
+  }
+
+  const starsByPet: Record<PetId, number> = { ...def.starsByPet };
+  let sumStars = 0;
+  if (obj.starsByPet && typeof obj.starsByPet === 'object') {
+    for (const pid of PET_IDS) {
+      const val = Number((obj.starsByPet as Record<string, unknown>)[pid]);
+      if (Number.isFinite(val) && val >= 0) {
+        starsByPet[pid] = Math.min(3, Math.floor(val));
+        sumStars += starsByPet[pid];
+      }
+    }
+  }
+
+  const cleanNonNeg = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
+  const totalStarsEarned = Math.max(sumStars, cleanNonNeg(obj.totalStarsEarned));
+  const totalCareCycles = Math.max(totalStarsEarned, cleanNonNeg(obj.totalCareCycles));
+
+  for (const pid of PET_IDS) {
+    if (totalStarsEarned >= PET_UNLOCK_STARS[pid]) {
+      unlockedPets.add(pid);
+    }
+  }
+
+  const selectedPetId: PetId =
+    typeof obj.selectedPetId === 'string' && unlockedPets.has(obj.selectedPetId as PetId)
+      ? (obj.selectedPetId as PetId)
+      : 'mochi';
+
+  const accSet = new Set<string>(DEFAULT_PET_STARTER_ACCESSORIES);
+  if (Array.isArray(obj.unlockedAccessoryIds)) {
+    for (const id of obj.unlockedAccessoryIds) {
+      if (typeof id === 'string' && id.length > 0) accSet.add(id);
+    }
+  }
+
+  const unseenAccSet = new Set<string>();
+  if (Array.isArray(obj.unseenAccessoryIds)) {
+    for (const id of obj.unseenAccessoryIds) {
+      if (typeof id === 'string' && accSet.has(id)) unseenAccSet.add(id);
+    }
+  }
+
+  const equippedByPet: Record<PetId, PetEquippedAccessories> = {
+    mochi: createEmptyPetEquipped(),
+    bobo: createEmptyPetEquipped(),
+    lulu: createEmptyPetEquipped(),
+    pipi: createEmptyPetEquipped(),
+    koko: createEmptyPetEquipped(),
+    dodo: createEmptyPetEquipped(),
+  };
+  if (obj.equippedByPet && typeof obj.equippedByPet === 'object') {
+    for (const pid of PET_IDS) {
+      const rawEq = (obj.equippedByPet as Record<string, unknown>)[pid];
+      if (!rawEq || typeof rawEq !== 'object') continue;
+      const eq = rawEq as Partial<PetEquippedAccessories>;
+      equippedByPet[pid] = {
+        hat: typeof eq.hat === 'string' && accSet.has(eq.hat) ? eq.hat : null,
+        face: typeof eq.face === 'string' && accSet.has(eq.face) ? eq.face : null,
+        neck: typeof eq.neck === 'string' && accSet.has(eq.neck) ? eq.neck : null,
+      };
+    }
+  }
+
+  const validStations: readonly PetStationId[] = ['bath', 'bento', 'care', 'play'];
+  const photos: PetPhotoEntry[] = [];
+  if (Array.isArray(obj.photos)) {
+    for (const rawPhoto of obj.photos) {
+      if (!rawPhoto || typeof rawPhoto !== 'object') continue;
+      const ph = rawPhoto as Partial<PetPhotoEntry>;
+      if (
+        typeof ph.id === 'string' &&
+        ph.id.length > 0 &&
+        typeof ph.petId === 'string' &&
+        (PET_IDS as readonly string[]).includes(ph.petId) &&
+        typeof ph.station === 'string' &&
+        (validStations as readonly string[]).includes(ph.station) &&
+        typeof ph.dataUrl === 'string' &&
+        ph.dataUrl.startsWith('data:image/') &&
+        ph.dataUrl.length < 240_000
+      ) {
+        photos.push({
+          id: ph.id,
+          petId: ph.petId as PetId,
+          station: ph.station as PetStationId,
+          dataUrl: ph.dataUrl,
+          createdAt: cleanNonNeg(ph.createdAt),
+        });
+      }
+      if (photos.length >= MAX_PET_PHOTOS) break;
+    }
+  }
+
+  return {
+    selectedPetId,
+    unlockedPetIds: PET_IDS.filter((p) => unlockedPets.has(p)),
+    starsByPet,
+    totalStarsEarned,
+    totalCareCycles,
+    unlockedAccessoryIds: Array.from(accSet),
+    unseenAccessoryIds: Array.from(unseenAccSet),
+    equippedByPet,
+    photos,
+  };
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -1022,6 +1219,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.dino?.pixelPals),
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.dino?.magicTrace),
       logicLand: sanitizeLogicLandProgress(obj.profiles?.dino?.logicLand),
+      petPals: sanitizePetPalsProgress(obj.profiles?.dino?.petPals),
     },
     bunny: {
       id: 'bunny',
@@ -1037,6 +1235,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.bunny?.pixelPals),
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.bunny?.magicTrace),
       logicLand: sanitizeLogicLandProgress(obj.profiles?.bunny?.logicLand),
+      petPals: sanitizePetPalsProgress(obj.profiles?.bunny?.petPals),
     },
     fox: {
       id: 'fox',
@@ -1052,6 +1251,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       pixelPals: sanitizePixelPalsProgress(obj.profiles?.fox?.pixelPals),
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.fox?.magicTrace),
       logicLand: sanitizeLogicLandProgress(obj.profiles?.fox?.logicLand),
+      petPals: sanitizePetPalsProgress(obj.profiles?.fox?.petPals),
     },
   };
 
@@ -1085,6 +1285,7 @@ function sanitizeState(raw: unknown): AppStorageState {
     magicTraceTrackWidth:
       obj.magicTraceTrackWidth === 'standard' ? 'standard' : 'toddler',
     logicLandSettings: sanitizeLogicLandSettings(obj.logicLandSettings),
+    petPalsSettings: sanitizePetPalsSettings(obj.petPalsSettings),
     profiles,
   };
 }
@@ -2505,6 +2706,163 @@ export class AppStore {
     this.updateLogicLand(profileId, {
       ...prev,
       unlockedToyIds: Array.from(new Set([...prev.unlockedToyIds, ...allToyIds])),
+    });
+  }
+
+  // ---- Pet Pals ----
+
+  setPetPalsSettings(patch: Partial<PetPalsSettings>): void {
+    this.state = {
+      ...this.state,
+      petPalsSettings: sanitizePetPalsSettings({
+        ...this.state.petPalsSettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  private updatePetPals(profileId: ProfileId, next: PetPalsProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          petPals: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  selectPetPal(profileId: ProfileId, petId: PetId): void {
+    const prev = this.state.profiles[profileId].petPals;
+    if (!prev.unlockedPetIds.includes(petId)) return;
+    if (prev.selectedPetId === petId) return;
+    this.updatePetPals(profileId, {
+      ...prev,
+      selectedPetId: petId,
+    });
+  }
+
+  recordPetCareCycle(
+    profileId: ProfileId,
+    petId: PetId,
+    allAccessoryIds: readonly string[] = []
+  ): {
+    petStars: number;
+    totalStarsEarned: number;
+    newlyUnlockedPetIds: PetId[];
+    unlockedAccessoryId: string | null;
+  } {
+    const prev = this.state.profiles[profileId].petPals;
+    const prevPetStars = prev.starsByPet[petId] ?? 0;
+    const nextPetStars = Math.min(3, prevPetStars + 1);
+    const nextTotalStars = prev.totalStarsEarned + 1;
+    const nextCycles = prev.totalCareCycles + 1;
+
+    const unlockedPetSet = new Set<PetId>(prev.unlockedPetIds);
+    const newlyUnlockedPetIds: PetId[] = [];
+    for (const pid of PET_IDS) {
+      if (!unlockedPetSet.has(pid) && nextTotalStars >= PET_UNLOCK_STARS[pid]) {
+        unlockedPetSet.add(pid);
+        newlyUnlockedPetIds.push(pid);
+      }
+    }
+
+    const nextAccessories = [...prev.unlockedAccessoryIds];
+    const nextUnseen = [...prev.unseenAccessoryIds];
+    let unlockedAccessoryId: string | null = null;
+    for (const candidate of allAccessoryIds) {
+      if (!nextAccessories.includes(candidate)) {
+        nextAccessories.push(candidate);
+        nextUnseen.push(candidate);
+        unlockedAccessoryId = candidate;
+        break;
+      }
+    }
+
+    this.updatePetPals(profileId, {
+      ...prev,
+      unlockedPetIds: PET_IDS.filter((p) => unlockedPetSet.has(p)),
+      starsByPet: {
+        ...prev.starsByPet,
+        [petId]: nextPetStars,
+      },
+      totalStarsEarned: nextTotalStars,
+      totalCareCycles: nextCycles,
+      unlockedAccessoryIds: nextAccessories,
+      unseenAccessoryIds: nextUnseen,
+    });
+
+    return {
+      petStars: nextPetStars,
+      totalStarsEarned: nextTotalStars,
+      newlyUnlockedPetIds,
+      unlockedAccessoryId,
+    };
+  }
+
+  equipPetAccessory(
+    profileId: ProfileId,
+    petId: PetId,
+    slot: PetAccessorySlot,
+    accessoryId: string | null
+  ): void {
+    const prev = this.state.profiles[profileId].petPals;
+    if (accessoryId !== null && !prev.unlockedAccessoryIds.includes(accessoryId)) return;
+    const currentEq = prev.equippedByPet[petId] ?? createEmptyPetEquipped();
+    this.updatePetPals(profileId, {
+      ...prev,
+      equippedByPet: {
+        ...prev.equippedByPet,
+        [petId]: {
+          ...currentEq,
+          [slot]: accessoryId,
+        },
+      },
+    });
+  }
+
+  markPetAccessoriesSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].petPals;
+    if (prev.unseenAccessoryIds.length === 0) return;
+    this.updatePetPals(profileId, {
+      ...prev,
+      unseenAccessoryIds: [],
+    });
+  }
+
+  savePetPhoto(profileId: ProfileId, photo: PetPhotoEntry): void {
+    const prev = this.state.profiles[profileId].petPals;
+    if (!photo.dataUrl.startsWith('data:image/')) return;
+    const nextPhotos = [photo, ...prev.photos.filter((p) => p.id !== photo.id)].slice(
+      0,
+      MAX_PET_PHOTOS
+    );
+    this.updatePetPals(profileId, {
+      ...prev,
+      photos: nextPhotos,
+    });
+  }
+
+  deletePetPhoto(profileId: ProfileId, photoId: string): void {
+    const prev = this.state.profiles[profileId].petPals;
+    const nextPhotos = prev.photos.filter((p) => p.id !== photoId);
+    if (nextPhotos.length === prev.photos.length) return;
+    this.updatePetPals(profileId, {
+      ...prev,
+      photos: nextPhotos,
+    });
+  }
+
+  unlockAllPetPals(profileId: ProfileId, allAccessoryIds: readonly string[]): void {
+    const prev = this.state.profiles[profileId].petPals;
+    this.updatePetPals(profileId, {
+      ...prev,
+      unlockedPetIds: [...PET_IDS],
+      unlockedAccessoryIds: Array.from(new Set([...prev.unlockedAccessoryIds, ...allAccessoryIds])),
     });
   }
 

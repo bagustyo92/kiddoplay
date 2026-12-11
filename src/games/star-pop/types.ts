@@ -186,6 +186,7 @@ export interface PlayerShipState {
   wingmenTimer: number;
   magnetTimer: number;
   wingmenFireCooldown: number;
+  feverFireCooldown: number;
   boingAnimTimer: number;
   grazeGlowTimer: number;
 }
@@ -208,6 +209,7 @@ export interface PlayerBullet {
   homingTurnRate: number;
   colorIndex: number;
   fromWingman?: boolean;
+  isFeverShot?: boolean;
   hitIds?: number[];
 }
 
@@ -376,6 +378,7 @@ export type StarPopEngineEvent =
   | { type: 'star_collect'; combo: number }
   | { type: 'graze'; x: number; y: number }
   | { type: 'powerup'; kind: PowerUpKind; weaponType?: ShotStyleId; switchedWeapon?: boolean }
+  | { type: 'fever_start' }
   | { type: 'nova' }
   | { type: 'boing'; heartsLeft: number }
   | { type: 'shield_absorb' }
@@ -424,6 +427,8 @@ export interface StarPopGameState {
   boingCount: number;
   combo: number;
   comboTimer: number;
+  feverCharge: number;
+  feverTimer: number;
   starsEarned: number;
   superPilotBonus: number;
 }

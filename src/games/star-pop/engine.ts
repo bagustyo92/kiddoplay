@@ -30,9 +30,11 @@ const PLAYER_RADIUS = 28;
 const PLAYER_CORE_HIT_RADIUS = 10;
 const BASE_GRAZE_RADIUS = 38;
 const BASE_PLAYER_MAX_SPEED = 940;
-const PLAYER_MIN_Y = 270;
+const PLAYER_MIN_Y = 335;
 const PLAYER_MAX_Y = ARENA_HEIGHT - 84;
 const BASE_MAX_HEARTS = 5;
+const MAX_WEAPON_LEVEL = 5;
+const FEVER_DURATION = 5.2;
 const MAX_ENEMY_BULLETS = 52;
 
 const CONFETTI_COLORS = [
@@ -61,7 +63,7 @@ export class StarPopEngine {
   private nextId = 1;
   private pewSoundCounter = 0;
   private diveCoordinatorTimer = 2.4;
-  private randomDropCooldown = 10;
+  private randomDropCooldown = 6.0;
 
   constructor(
     stageId: number,
@@ -115,6 +117,7 @@ export class StarPopEngine {
         wingmenTimer: 0,
         magnetTimer: 0,
         wingmenFireCooldown: 0.35,
+        feverFireCooldown: 0.15,
         boingAnimTimer: 0,
         grazeGlowTimer: 0,
       },
@@ -139,6 +142,8 @@ export class StarPopEngine {
       boingCount: 0,
       combo: 0,
       comboTimer: 0,
+      feverCharge: 0,
+      feverTimer: 0,
       starsEarned: 0,
       superPilotBonus: 0,
     };
@@ -197,6 +202,10 @@ export class StarPopEngine {
     if (s.comboTimer > 0) {
       s.comboTimer = Math.max(0, s.comboTimer - safeDt);
       if (s.comboTimer === 0) s.combo = 0;
+    }
+
+    if (s.feverTimer > 0) {
+      s.feverTimer = Math.max(0, s.feverTimer - safeDt);
     }
 
     this.updatePlayer(safeDt, input, events);
@@ -285,24 +294,79 @@ export class StarPopEngine {
         p.wingmenFireCooldown -= dt;
         if (p.wingmenFireCooldown <= 0) {
           this.fireWingmen();
-          p.wingmenFireCooldown = s.ship.perk === 'rapid-fire' ? 0.39 : 0.44;
+          p.wingmenFireCooldown = s.ship.perk === 'rapid-fire' ? 0.34 : 0.38;
         }
       }
+
+      if (s.feverTimer > 0) {
+        p.feverFireCooldown -= dt;
+        if (p.feverFireCooldown <= 0) {
+          this.fireFeverMissiles();
+          p.feverFireCooldown = 0.34;
+        }
+      }
+    }
+  }
+
+  private addFeverCharge(amount: number, events: StarPopEngineEvent[]): void {
+    const s = this.state;
+    if (s.stagePhase !== 'waves' && s.stagePhase !== 'boss') return;
+    if (s.feverTimer > 0) {
+      // Slightly extend active fever on big plays (capped at FEVER_DURATION)
+      s.feverTimer = Math.min(FEVER_DURATION, s.feverTimer + amount * 0.015);
+      return;
+    }
+    s.feverCharge = Math.min(100, s.feverCharge + amount);
+    if (s.feverCharge >= 100) {
+      s.feverCharge = 0;
+      s.feverTimer = FEVER_DURATION;
+      s.player.feverFireCooldown = 0.05;
+      this.spawnConfettiBurst(s.player.x, s.player.y, 20);
+      this.triggerShake(0.24, 4);
+      events.push({ type: 'fever_start' });
+    }
+  }
+
+  private fireFeverMissiles(): void {
+    const s = this.state;
+    const p = s.player;
+    const damageMult = s.ship.perk === 'power-shots' ? 1.2 : 1.0;
+    for (const side of [-1, 1]) {
+      s.playerBullets.push({
+        id: this.nextId++,
+        kind: 'heart',
+        x: p.x + side * 34,
+        y: p.y - 4,
+        baseX: p.x + side * 34,
+        vx: side * 210,
+        vy: -560,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 9,
+        damage: 0.85 * damageMult,
+        pierceLeft: 0,
+        splashRadius: 28,
+        homingTurnRate: 7.2,
+        colorIndex: side > 0 ? 1 : 3,
+        isFeverShot: true,
+      });
     }
   }
 
   private firePlayerWeapon(events: StarPopEngineEvent[]): void {
     const s = this.state;
     const p = s.player;
-    const lv = clamp(p.weaponLevel, 1, 4);
+    const lv = clamp(p.weaponLevel, 1, MAX_WEAPON_LEVEL);
     const kind = p.weaponType;
     const noseY = p.y - p.radius - 6;
 
-    const fireRateMult = s.ship.perk === 'rapid-fire' ? 0.88 : 1.0;
+    const feverRateMult = s.feverTimer > 0 ? 0.8 : 1.0;
+    const fireRateMult = (s.ship.perk === 'rapid-fire' ? 0.87 : 1.0) * feverRateMult;
     const damageMult = s.ship.perk === 'power-shots' ? 1.15 : 1.0;
 
-    p.muzzleFlashTimer = 0.085;
-    p.recoilOffset = kind === 'bubble' ? 5.5 : kind === 'rainbow' ? 3.5 : 4.2;
+    p.muzzleFlashTimer = s.feverTimer > 0 ? 0.11 : 0.085;
+    p.recoilOffset = kind === 'bubble' ? 5.2 : kind === 'rainbow' ? 3.5 : 4.2;
 
     const pushShot = (opts: Partial<PlayerBullet> & { x: number; y: number; vx: number; vy: number }) => {
       const baseDmg = opts.damage ?? 1;
@@ -324,52 +388,61 @@ export class StarPopEngine {
     };
 
     if (kind === 'starlight') {
-      // Soft-scaled Spread Stars: Lv1=1x1.0, Lv2=2x0.72, Lv3=3x0.58, Lv4=5x0.43 (~3.8 -> 8.8 DPS)
-      const speed = 780;
-      const dmgByLv = [1.0, 0.72, 0.58, 0.43][lv - 1];
-      const fireAngle = (ox: number, oy: number, angle: number, ci: number) =>
+      // Balanced Spread Stars: Lv1 (~4.4 DPS) -> Lv5 SUPER (~15.6 spread / ~10 focused)
+      const speed = 810;
+      const dmgByLv = [1.05, 0.78, 0.68, 0.52, 0.45][lv - 1];
+      const fireAngle = (ox: number, oy: number, angle: number, ci: number, radiusOverride?: number, dmgMult = 1) =>
         pushShot({
           x: p.x + ox,
           y: noseY + oy,
           vx: Math.sin(angle) * speed,
           vy: -Math.cos(angle) * speed,
-          radius: lv === 4 ? 10.5 : 9.5,
-          damage: dmgByLv,
+          radius: radiusOverride ?? (lv >= 4 ? 10.5 : 9.8),
+          damage: dmgByLv * dmgMult,
           colorIndex: ci,
         });
 
       if (lv === 1) {
-        fireAngle(0, 0, 0, 0);
+        fireAngle(0, 0, 0, 0, 10.2);
       } else if (lv === 2) {
         fireAngle(-14, 4, -0.05, 0);
         fireAngle(14, 4, 0.05, 1);
       } else if (lv === 3) {
-        fireAngle(0, -2, 0, 0);
-        fireAngle(-18, 6, -0.22, 1);
-        fireAngle(18, 6, 0.22, 2);
-      } else {
-        fireAngle(0, -4, 0, 0);
+        fireAngle(0, -3, 0, 0, 10.8);
+        fireAngle(-18, 6, -0.21, 1);
+        fireAngle(18, 6, 0.21, 2);
+      } else if (lv === 4) {
+        fireAngle(0, -4, 0, 0, 11);
         fireAngle(-16, 2, -0.15, 1);
         fireAngle(16, 2, 0.15, 2);
-        fireAngle(-26, 10, -0.32, 3);
-        fireAngle(26, 10, 0.32, 4);
+        fireAngle(-26, 10, -0.31, 3);
+        fireAngle(26, 10, 0.31, 4);
+      } else {
+        // Lv 5 SUPER: 7-way golden storm + bright center star!
+        fireAngle(0, -6, 0, 0, 12.8, 1.28);
+        fireAngle(-14, 0, -0.12, 1, 10.5);
+        fireAngle(14, 0, 0.12, 2, 10.5);
+        fireAngle(-24, 6, -0.24, 3, 10);
+        fireAngle(24, 6, 0.24, 4, 10);
+        fireAngle(-32, 12, -0.38, 1, 9.6);
+        fireAngle(32, 12, 0.38, 2, 9.6);
       }
-      p.fireCooldown = [0.26, 0.26, 0.25, 0.24][lv - 1] * fireRateMult;
+      p.fireCooldown = [0.24, 0.24, 0.23, 0.22, 0.21][lv - 1] * fireRateMult;
     } else if (kind === 'bubble') {
-      // Soft-scaled Bubble Wave: glossy sinusoidal waves + splash (~3.8 -> 8.8 DPS)
-      const speed = 640;
-      const dmgByLv = [1.28, 0.9, 0.73, 0.66][lv - 1];
-      const splash = lv >= 3 ? 64 : 50;
+      // Glossy Bubble Wave: balanced splash bubbles up to Lv 5 SUPER 5-wave
+      const speed = 665;
+      const dmgByLv = [1.3, 0.95, 0.8, 0.68, 0.6][lv - 1];
+      const splash = [52, 56, 60, 66, 74][lv - 1];
       const count = lv;
       for (let i = 0; i < count; i++) {
         const frac = count === 1 ? 0 : (i / (count - 1) - 0.5) * 2;
-        const ox = frac * (count * 10);
+        const ox = frac * (count * 9.5);
         pushShot({
           x: p.x + ox,
           y: noseY,
-          vx: frac * 55,
+          vx: frac * 60,
           vy: -speed,
-          radius: lv >= 3 ? 12.5 : 11,
+          radius: lv >= 5 ? 14 : lv >= 3 ? 12.8 : 11.2,
           damage: dmgByLv,
           splashRadius: splash,
           wavePhase: i * Math.PI * 0.75,
@@ -377,21 +450,31 @@ export class StarPopEngine {
           colorIndex: i,
         });
       }
-      p.fireCooldown = [0.34, 0.33, 0.32, 0.3][lv - 1] * fireRateMult;
+      p.fireCooldown = [0.31, 0.3, 0.29, 0.28, 0.27][lv - 1] * fireRateMult;
     } else if (kind === 'rainbow') {
-      // Soft-scaled Rainbow Laser: crisp 2-shot burst cadence + pierces 1 small enemy (~3.8 -> 8.8 DPS)
-      const speed = 1020;
-      const dmgByLv = [0.85, 0.6, 0.48, 0.43][lv - 1];
-      const cols = lv === 1 ? [0] : lv === 2 ? [-13, 13] : lv === 3 ? [-18, 0, 18] : [-24, -8, 8, 24];
+      // Prismatic Rainbow Laser: crisp 2-shot burst + controlled pierce up to Lv 5 SUPER 5-lane
+      const speed = 1050;
+      const dmgByLv = [0.92, 0.68, 0.56, 0.48, 0.42][lv - 1];
+      const pierce = lv >= 4 ? 2 : 1;
+      const cols =
+        lv === 1
+          ? [0]
+          : lv === 2
+            ? [-13, 13]
+            : lv === 3
+              ? [-18, 0, 18]
+              : lv === 4
+                ? [-24, -8, 8, 24]
+                : [-30, -15, 0, 15, 30];
       cols.forEach((ox, idx) => {
         pushShot({
           x: p.x + ox,
           y: noseY - 6,
           vx: 0,
           vy: -speed,
-          radius: 8.5,
+          radius: lv >= 5 ? 9.4 : 8.6,
           damage: dmgByLv,
-          pierceLeft: 1,
+          pierceLeft: pierce,
           colorIndex: (idx + this.pewSoundCounter) % 5,
         });
       });
@@ -401,27 +484,42 @@ export class StarPopEngine {
         p.fireCooldown = 0.095 * fireRateMult;
       } else {
         p.burstRemaining = 0;
-        p.fireCooldown = [0.345, 0.335, 0.315, 0.295][lv - 1] * fireRateMult;
+        p.fireCooldown = [0.33, 0.32, 0.31, 0.295, 0.28][lv - 1] * fireRateMult;
       }
     } else {
-      // Soft-scaled Heart Homing: reliable auto-tracking (~3.5 -> 8.2 DPS)
-      const speed = 620;
-      const dmgByLv = [1.22, 0.86, 0.7, 0.64][lv - 1];
+      // Homing Hearts: reliable tracking hearts up to Lv 5 SUPER (5 homing + twin center lances)
+      const speed = 655;
+      const dmgByLv = [1.28, 0.92, 0.76, 0.66, 0.58][lv - 1];
       const shots = lv;
       for (let i = 0; i < shots; i++) {
-        const spread = shots === 1 ? 0 : (i / (shots - 1) - 0.5) * 0.75;
+        const spread = shots === 1 ? 0 : (i / (shots - 1) - 0.5) * 0.82;
         pushShot({
           x: p.x + spread * 26,
           y: noseY + 2,
-          vx: Math.sin(spread) * speed * 0.65,
+          vx: Math.sin(spread) * speed * 0.68,
           vy: -Math.cos(spread) * speed,
-          radius: 10.5,
+          radius: lv >= 5 ? 11.2 : 10.5,
           damage: dmgByLv,
-          homingTurnRate: 4.8 + lv * 0.55,
+          homingTurnRate: 5.2 + lv * 0.55,
           colorIndex: i,
         });
       }
-      p.fireCooldown = [0.35, 0.34, 0.33, 0.31][lv - 1] * fireRateMult;
+      if (lv >= 5) {
+        // Bonus twin forward heart lances at Lv 5 SUPER
+        for (const side of [-1, 1]) {
+          pushShot({
+            x: p.x + side * 12,
+            y: noseY - 4,
+            vx: 0,
+            vy: -speed * 1.15,
+            radius: 9.6,
+            damage: 0.42,
+            homingTurnRate: 3.0,
+            colorIndex: side > 0 ? 0 : 2,
+          });
+        }
+      }
+      p.fireCooldown = [0.31, 0.3, 0.29, 0.28, 0.27][lv - 1] * fireRateMult;
     }
 
     this.pewSoundCounter++;
@@ -511,12 +609,12 @@ export class StarPopEngine {
         const rowCount = row === rows - 1 ? count - row * cols : cols;
         const frac = rowCount === 1 ? 0.5 : col / (rowCount - 1);
         const homeX = padX + frac * usableW;
-        const homeY = 122 + row * 72;
+        const homeY = 232 + row * 70;
 
-        // Twin flank curved entry from left and right upper corners!
+        // Twin flank curved entry from left and right upper corners (below HUD safe zone)!
         const fromLeft = col < rowCount / 2;
         const startX = fromLeft ? -45 : w + 45;
-        const startY = 40 + row * 55;
+        const startY = 175 + row * 52;
         const kind =
           row === 0 && wave.secondaryKind ? wave.secondaryKind : wave.enemyKind;
         const archetype = getEnemyArchetype(kind);
@@ -541,7 +639,7 @@ export class StarPopEngine {
           orbitAngle: 0,
           orbitRadius: 0,
           orbitCenterX: w * 0.5,
-          orbitCenterY: 220,
+          orbitCenterY: 300,
           entryTimer: 0,
           entryDuration: 1.05,
           entryDelay: col * 0.08 + row * 0.16,
@@ -570,12 +668,12 @@ export class StarPopEngine {
       }
     } else if (wave.formation === 'figure-8') {
       const centerX = w * 0.5;
-      const centerY = 235;
+      const centerY = 305;
       for (let i = 0; i < count; i++) {
         const kind = i % 3 === 0 && wave.secondaryKind ? wave.secondaryKind : wave.enemyKind;
         const archetype = getEnemyArchetype(kind);
         const startX = i % 2 === 0 ? -40 : w + 40;
-        const startY = 80;
+        const startY = 210;
         const enemyHp = Math.round(wave.hp * getEnemyHpMultiplier(kind));
         s.enemies.push({
           id: this.nextId++,
@@ -621,8 +719,8 @@ export class StarPopEngine {
     } else if (wave.formation === 'carousel' || wave.formation === 'captain-escort') {
       const isCaptainWave = wave.formation === 'captain-escort';
       const centerX = w * 0.5;
-      const centerY = 235;
-      const orbitR = isCaptainWave ? Math.min(135, w * 0.24) : Math.min(165, w * 0.28);
+      const centerY = 325;
+      const orbitR = isCaptainWave ? Math.min(130, w * 0.23) : Math.min(155, w * 0.26);
 
       // Center Captain (or center star enemy)
       const capKind = wave.enemyKind;
@@ -679,7 +777,7 @@ export class StarPopEngine {
       for (let i = 0; i < escortCount; i++) {
         const ang = (i / escortCount) * Math.PI * 2;
         const startX = i % 2 === 0 ? -40 : w + 40;
-        const startY = 120;
+        const startY = 225;
         const escortHp = Math.round(wave.hp * getEnemyHpMultiplier(escortKind));
         s.enemies.push({
           id: this.nextId++,
@@ -727,7 +825,7 @@ export class StarPopEngine {
         const fromLeft = i < half;
         const idxInSide = fromLeft ? i : i - half;
         const startX = fromLeft ? -36 : w + 36;
-        const startY = 65 + (idxInSide % 2) * 32;
+        const startY = 188 + (idxInSide % 2) * 38;
         const vx = (fromLeft ? 1 : -1) * (wave.speed * 1.45);
         const vy = wave.speed * 0.72;
         const kind = wave.enemyKind;
@@ -742,11 +840,11 @@ export class StarPopEngine {
           startX,
           startY,
           homeX: w * 0.5,
-          homeY: 200,
+          homeY: 280,
           orbitAngle: 0,
           orbitRadius: 0,
           orbitCenterX: w * 0.5,
-          orbitCenterY: 200,
+          orbitCenterY: 280,
           entryTimer: 0,
           entryDuration: 0.1,
           entryDelay: idxInSide * 0.24,
@@ -788,11 +886,11 @@ export class StarPopEngine {
         startX: w * 0.5,
         startY: -70,
         homeX: w * 0.5,
-        homeY: 165,
+        homeY: 258,
         orbitAngle: 0,
         orbitRadius: 0,
         orbitCenterX: w * 0.5,
-        orbitCenterY: 165,
+        orbitCenterY: 258,
         entryTimer: 0,
         entryDuration: 1.1,
         entryDelay: 0.4,
@@ -831,7 +929,7 @@ export class StarPopEngine {
       def,
       x: s.arenaWidth * 0.5,
       y: -def.radius - 40,
-      targetY: def.isGiant ? 182 : 172,
+      targetY: def.isGiant ? 268 : 252,
       vx: def.moveSpeed,
       hp: def.maxHp,
       maxHp: def.maxHp,
@@ -1185,11 +1283,11 @@ export class StarPopEngine {
 
     b.dropHelperCooldown -= dt;
     if (b.dropHelperCooldown <= 0) {
-      b.dropHelperCooldown = 13.5;
+      b.dropHelperCooldown = 11.0;
       const dropX = clamp(s.arenaWidth * (0.22 + Math.random() * 0.56), 60, s.arenaWidth - 60);
-      if (!s.toddlerMode && s.hearts <= s.maxHearts - 2 && Math.random() < 0.6) {
+      if (!s.toddlerMode && s.hearts <= s.maxHearts - 2 && Math.random() < 0.55) {
         this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, 'heart');
-      } else if (s.player.weaponLevel < 3 && Math.random() < 0.5) {
+      } else if (s.player.weaponLevel < 4 && Math.random() < 0.58) {
         const wType = WEAPON_TYPES[Math.floor(b.age + s.stage.id) % WEAPON_TYPES.length];
         this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, 'weapon', wType);
       } else {
@@ -1641,6 +1739,7 @@ export class StarPopEngine {
           }
           consumed = true;
           this.spawnHitSpark(b.x, b.y, '#FFD93D');
+          this.addFeverCharge(0.45, events);
           events.push({ type: 'boss_hit' });
 
           if (boss.hp <= 0) {
@@ -1678,6 +1777,7 @@ export class StarPopEngine {
           s.score += grazePoints;
           p.grazeGlowTimer = 0.35;
           this.spawnHitSpark((p.x + eb.x) * 0.5, (p.y + eb.y) * 0.5, '#64DFDF');
+          this.addFeverCharge(4, events);
           events.push({ type: 'graze', x: p.x, y: p.y });
         }
         survivingEnemyBullets.push(eb);
@@ -1774,7 +1874,7 @@ export class StarPopEngine {
     p.invulnTimer = 2.1;
     p.boingAnimTimer = 0.45;
     p.vy = 220;
-    p.weaponLevel = Math.max(1, p.weaponLevel - 1);
+    // Kid-friendly balance: keep weapon upgrades on hit so kids never feel stuck at Lv 1!
     s.boingCount++;
     s.combo = 0;
     s.comboTimer = 0;
@@ -1815,9 +1915,9 @@ export class StarPopEngine {
 
     if (e.dropPowerUp) {
       this.spawnPowerUpPickup(e.x, e.y, e.dropPowerUp, e.dropWeaponType);
-    } else if (!isBonus && this.randomDropCooldown <= 0 && Math.random() < 0.025) {
-      this.randomDropCooldown = 14;
-      if (Math.random() < 0.45) {
+    } else if (!isBonus && this.randomDropCooldown <= 0 && Math.random() < 0.065) {
+      this.randomDropCooldown = 9.5;
+      if (Math.random() < 0.55) {
         const wType = WEAPON_TYPES[Math.floor(Math.random() * WEAPON_TYPES.length)];
         this.spawnPowerUpPickup(e.x, e.y, 'weapon', wType);
       } else {
@@ -1826,6 +1926,7 @@ export class StarPopEngine {
       }
     }
 
+    this.addFeverCharge(isBonus ? 9 : 3.5, events);
     events.push({ type: 'enemy_pop', combo: s.combo, isBonus });
   }
 
@@ -1993,12 +2094,13 @@ export class StarPopEngine {
       const dy = p.y - item.y;
       const dist = Math.hypot(dx, dy);
 
+      const feverMagnetBonus = s.feverTimer > 0 ? 260 : 0;
       const magnetRadius =
         p.magnetTimer > 0
           ? 1100
-          : (item.kind === 'star' ? 175 : 150) + perkMagnetBonus;
+          : (item.kind === 'star' ? 230 : 205) + perkMagnetBonus + feverMagnetBonus;
       if (dist > 1 && dist < magnetRadius) {
-        const pullSpeed = p.magnetTimer > 0 ? 640 : 340;
+        const pullSpeed = p.magnetTimer > 0 || s.feverTimer > 0 ? 640 : 390;
         item.x += (dx / dist) * pullSpeed * dt;
         item.y += (dy / dist) * pullSpeed * dt;
       } else {
@@ -2006,11 +2108,12 @@ export class StarPopEngine {
         item.y += item.vy * dt;
       }
 
-      if (Math.hypot(p.x - item.x, p.y - item.y) <= p.radius + item.radius + 10) {
+      if (Math.hypot(p.x - item.x, p.y - item.y) <= p.radius + item.radius + 12) {
         if (item.kind === 'star') {
           s.score += item.value;
-          s.comboTimer = Math.max(s.comboTimer, 2.2);
+          s.comboTimer = Math.max(s.comboTimer, 2.3);
           this.spawnHitSpark(item.x, item.y, '#FFD93D');
+          this.addFeverCharge(1, events);
           events.push({ type: 'star_collect', combo: s.combo });
         } else {
           this.applyPowerUp(item.kind, item.weaponType, events);
@@ -2037,21 +2140,20 @@ export class StarPopEngine {
 
     if (kind === 'weapon') {
       const targetType = weaponType ?? p.weaponType;
-      let switchedWeapon = false;
-      if (targetType === p.weaponType) {
-        if (p.weaponLevel < 4) {
-          p.weaponLevel++;
-        } else {
-          s.score += 120;
-        }
-      } else {
-        // Switching weapon keeps exact current level (no free level bump!)
+      const switchedWeapon = targetType !== p.weaponType;
+      if (switchedWeapon) {
         p.weaponType = targetType;
         s.shotStyle = getShotStyleById(targetType);
         p.burstRemaining = 0;
-        switchedWeapon = true;
       }
-      this.spawnConfettiBurst(p.x, p.y, 14);
+      // Every weapon capsule levels up the player's ship up to Lv 5 SUPER!
+      if (p.weaponLevel < MAX_WEAPON_LEVEL) {
+        p.weaponLevel++;
+      } else {
+        s.score += 150;
+        this.addFeverCharge(28, events);
+      }
+      this.spawnConfettiBurst(p.x, p.y, 16);
       events.push({ type: 'powerup', kind, weaponType: targetType, switchedWeapon });
       return;
     }

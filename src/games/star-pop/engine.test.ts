@@ -84,11 +84,13 @@ describe('StarPopEngine 2.0', () => {
     expect(starfishShip.state.score).toBe(20);
   });
 
-  it('supports 4 varied player weapon types, soft-scaled DPS, and swapping without a free level bump', () => {
+  it('upgrades weapon level on ANY weapon capsule up to Lv 5 SUPER, preserves level on hit, and activates Star Fever Overdrive', () => {
     const engine = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
     expect(engine.state.player.weaponLevel).toBe(1);
+    // Wave 1 guarantees an early weapon upgrade capsule!
+    expect(engine.state.stage.waves[0].guaranteedPowerUp).toBe('weapon');
 
-    // Pick up a different weapon type -> swaps cleanly WITHOUT granting a free Lv 2!
+    // Pick up a DIFFERENT weapon type -> switches weapon AND levels up to Lv 2!
     engine.state.pickups.push({
       id: 901,
       kind: 'weapon',
@@ -112,13 +114,57 @@ describe('StarPopEngine 2.0', () => {
       )
     ).toBe(true);
     expect(engine.state.player.weaponType).toBe('rainbow');
-    expect(engine.state.player.weaponLevel).toBe(1);
+    expect(engine.state.player.weaponLevel).toBe(2);
 
-    // Picking up the SAME weapon type upgrades to Lv 2!
+    // Upgrade all the way to Lv 5 SUPER across mixed weapon capsules!
+    for (let i = 0; i < 3; i++) {
+      engine.state.pickups.push({
+        id: 902 + i,
+        kind: 'weapon',
+        weaponType: i === 2 ? 'starlight' : 'rainbow',
+        x: engine.state.player.x,
+        y: engine.state.player.y,
+        vx: 0,
+        vy: 0,
+        radius: 26,
+        value: 80,
+        age: 0,
+      });
+      engine.step(0.016, IDLE_INPUT);
+    }
+    expect(engine.state.player.weaponLevel).toBe(5);
+    expect(engine.state.player.weaponType).toBe('starlight');
+
+    // Lv 5 SUPER Starlight fires 7 golden stars per volley!
+    engine.state.playerBullets = [];
+    engine.state.player.fireCooldown = 0.001;
+    engine.step(0.02, IDLE_INPUT);
+    expect(engine.state.playerBullets.length).toBeGreaterThanOrEqual(7);
+
+    // Taking a hit preserves weaponLevel (never downgrades!)
+    engine.state.player.invulnTimer = 0;
+    engine.state.enemyBullets.push({
+      id: 920,
+      x: engine.state.player.x,
+      y: engine.state.player.y,
+      vx: 0,
+      vy: 120,
+      radius: 12,
+      color: '#FF5D8F',
+      ringColor: '#D90429',
+      shape: 'orb',
+      age: 0,
+      grazed: false,
+    });
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.player.weaponLevel).toBe(5);
+
+    // Picking up another weapon capsule at Lv 5 boosts Fever Charge and triggers Star Fever Overdrive!
+    engine.state.feverCharge = 80;
     engine.state.pickups.push({
-      id: 902,
+      id: 930,
       kind: 'weapon',
-      weaponType: 'rainbow',
+      weaponType: 'starlight',
       x: engine.state.player.x,
       y: engine.state.player.y,
       vx: 0,
@@ -127,28 +173,34 @@ describe('StarPopEngine 2.0', () => {
       value: 80,
       age: 0,
     });
-    engine.step(0.016, IDLE_INPUT);
-    expect(engine.state.player.weaponLevel).toBe(2);
+    const feverEvents = engine.step(0.016, IDLE_INPUT);
+    expect(feverEvents.some((e) => e.type === 'fever_start')).toBe(true);
+    expect(engine.state.feverTimer).toBeGreaterThan(4.5);
 
-    for (let i = 0; i < 15; i++) {
-      engine.step(0.025, IDLE_INPUT);
+    // During Star Fever, twin homing mini-missiles launch automatically!
+    engine.state.playerBullets = [];
+    for (let i = 0; i < 16; i++) {
+      engine.step(0.03, IDLE_INPUT);
     }
-    const rainbowBullets = engine.state.playerBullets.filter((b) => b.kind === 'rainbow');
-    expect(rainbowBullets.some((b) => b.pierceLeft > 0)).toBe(true);
-    // Soft-scaled per-bullet damage (< 1.0 at Lv 2 so DPS scales fairly instead of 6x!)
-    expect(rainbowBullets[0].damage).toBeLessThan(0.8);
+    expect(engine.state.playerBullets.some((b) => b.isFeverShot)).toBe(true);
   });
 
-  it('gives regular enemies multi-hit durability and bosses substantial HP pools', () => {
+  it('uses kid-friendly balanced enemy/boss durability and compressed Hangar unlock milestones', () => {
     const stage1 = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
     for (let i = 0; i < 10; i++) {
       stage1.step(0.03, IDLE_INPUT);
     }
-    expect(stage1.state.enemies.every((e) => e.maxHp >= 4)).toBe(true);
-    expect(stage1.state.stage.boss.maxHp).toBeGreaterThanOrEqual(100);
+    expect(stage1.state.enemies.every((e) => e.maxHp >= 3 && e.maxHp <= 8)).toBe(true);
+    expect(stage1.state.stage.boss.maxHp).toBeGreaterThanOrEqual(90);
+    expect(stage1.state.stage.boss.maxHp).toBeLessThanOrEqual(110);
 
     const stage20 = new StarPopEngine(20, getShipById('star-rocket'), getShotStyleById('starlight'));
-    expect(stage20.state.stage.boss.maxHp).toBeGreaterThanOrEqual(400);
+    expect(stage20.state.stage.boss.maxHp).toBeGreaterThanOrEqual(370);
+    expect(stage20.state.stage.boss.maxHp).toBeLessThanOrEqual(410);
+
+    // Compressed Hangar ship unlock progression (0..28 stars)
+    expect(STAR_POP_SHIPS[STAR_POP_SHIPS.length - 1].unlockAtStars).toBeLessThanOrEqual(30);
+    expect(STAR_POP_SHOTS[STAR_POP_SHOTS.length - 1].unlockAtStars).toBeLessThanOrEqual(4);
   });
 
   it('pops Split Orbs into 4 diagonal neon stars and fires Prism Drone mini-lasers', () => {

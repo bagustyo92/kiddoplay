@@ -5,6 +5,7 @@ import { logicLandGame } from '../games/logic-land';
 import { magicTraceGame } from '../games/magic-trace';
 import { mathPlayGame } from '../games/math-play';
 import { mazeTalesGame } from '../games/maze-tales';
+import { petPalsGame } from '../games/pet-pals';
 import { pixelPalsGame } from '../games/pixel-pals';
 import { snakeJourneyGame } from '../games/snake-journey';
 import { starPopGame } from '../games/star-pop';
@@ -26,4 +27,5 @@ export const MINI_GAMES: readonly MiniGameDefinition[] = [
   pixelPalsGame,
   magicTraceGame,
   logicLandGame,
+  petPalsGame,
 ];
