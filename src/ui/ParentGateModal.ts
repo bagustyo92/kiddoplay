@@ -60,6 +60,7 @@ const TURBO_DIFFICULTY_TIERS: ReadonlyArray<{
 
 export interface ParentGateOptions {
   profileId: ProfileId | null;
+  activeGameId?: string | null;
   totalSnakeLevels: number;
   totalStarPopLevels?: number;
   totalRollLevels?: number;
@@ -76,11 +77,13 @@ export interface ParentGateOptions {
   totalLogicLandStages?: number;
   allLogicLandToyIds?: readonly string[];
   allPetAccessoryIds?: readonly string[];
+  totalTankRoyaleStages?: number;
   onClose: () => void;
 }
 
 export function openParentGateModal({
   profileId,
+  activeGameId = null,
   totalSnakeLevels,
   totalStarPopLevels = 20,
   totalRollLevels = 24,
@@ -97,6 +100,7 @@ export function openParentGateModal({
   totalLogicLandStages = 90,
   allLogicLandToyIds = [],
   allPetAccessoryIds = [],
+  totalTankRoyaleStages = 20,
   onClose,
 }: ParentGateOptions): () => void {
   const overlay = document.createElement('div');
@@ -110,6 +114,8 @@ export function openParentGateModal({
   const choices = [answer, wrong1, wrong2].sort(() => Math.random() - 0.5);
 
   let confirmReset = false;
+  let showAllGames = !activeGameId;
+  const showGame = (id: string) => showAllGames || activeGameId === id;
 
   const close = () => {
     overlay.remove();
@@ -179,6 +185,9 @@ export function openParentGateModal({
     const petProg = state.profiles[activeId].petPals;
     const petSettings = state.petPalsSettings;
     const petStarsTotal = Object.values(petProg.starsByPet).reduce((sum, s) => sum + s, 0);
+    const tankProg = state.profiles[activeId].tankRoyale;
+    const tankSettings = state.tankRoyaleSettings;
+    const tankStarsTotal = Object.values(tankProg.starsByStage).reduce((sum, s) => sum + s, 0);
 
     overlay.innerHTML = `
       <div class="modal-card parent-card" role="dialog" aria-modal="true" aria-label="Parent Settings">
@@ -201,7 +210,9 @@ export function openParentGateModal({
           </div>
         </div>
 
-        <div class="parent-section">
+        ${
+          showGame('snake-journey')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Snake Journey (Unlocked up to Stage ${Math.min(totalSnakeLevels, snakeProg.highestUnlockedLevel)})</h3>
@@ -213,9 +224,13 @@ export function openParentGateModal({
             <button class="small-action-btn" data-unlock-snake="7" type="button">World 4 (Stage 7)</button>
             <button class="small-action-btn primary" data-unlock-snake="${totalSnakeLevels}" type="button">Unlock All ${totalSnakeLevels}</button>
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('star-pop')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Star Pop (Unlocked up to Stage ${Math.min(totalStarPopLevels, starPopProg.highestUnlockedLevel)})</h3>
@@ -233,10 +248,12 @@ export function openParentGateModal({
             <button class="small-action-btn" data-unlock-starpop="17" type="button">World 5 (Stage 17)</button>
             <button class="small-action-btn primary" data-unlock-starpop="${totalStarPopLevels}" type="button" style="grid-column: 1 / -1;">Unlock All ${totalStarPopLevels} Stages</button>
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
         ${
-          allRollSkinIds.length > 0
+          showGame('bouncy-roll') && allRollSkinIds.length > 0
             ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
@@ -255,7 +272,9 @@ export function openParentGateModal({
             : ''
         }
 
-        <div class="parent-section">
+        ${
+          showGame('tiny-turbo')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Tiny Turbo (Stage ${Math.min(totalTurboLevels, turboProg.highestUnlockedLevel)}${
@@ -290,9 +309,13 @@ export function openParentGateModal({
                 : ''
             }
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('math-play')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Math Play (${mathStarsTotal}/90 ★ · ${mathProg.unlockedStickerIds.length}/${allMathStickerIds.length || 36} Stickers)</h3>
@@ -334,9 +357,13 @@ export function openParentGateModal({
                 : ''
             }
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('maze-tales')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Maze Tales (${mazeStarsTotal}/120 ★ · ${mazeStickersCount}/40 Stories · ${mazeProg.unlockedHatIds.length}/${allMazeHatIds.length || 8} Hats)</h3>
@@ -367,9 +394,13 @@ export function openParentGateModal({
                 : ''
             }
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('pixel-pals')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Pixel Pals (${pixelStarsTotal}/${totalPixelLevels * 3} ★ · ${pixelDoneCount}/${totalPixelLevels} Pictures · ${pixelProg.unlockedEffectIds.length}/${allPixelEffectIds.length || 6} Brushes)</h3>
@@ -396,9 +427,13 @@ export function openParentGateModal({
                 : ''
             }
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('magic-trace')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Magic Trace (${magicTraceProg.completedSheetIds.length}/${totalMagicTraceSheets} ★ · ${magicTraceProg.unlockedBrushIds.length}/${allMagicTraceBrushIds.length || 8} Brushes · ${magicTraceProg.unlockedGuideIds.length}/${allMagicTraceGuideIds.length || 6} Guides)</h3>
@@ -417,9 +452,13 @@ export function openParentGateModal({
                 : ''
             }
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('logic-land')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Logic Land (${logicStarsTotal}/${totalLogicLandStages * 3} ★ · ${logicDoneCount}/${totalLogicLandStages} Stages · ${logicProg.unlockedToyIds.length}/${allLogicLandToyIds.length || 36} Toys)</h3>
@@ -461,9 +500,13 @@ export function openParentGateModal({
                 : ''
             }
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('pet-pals')
+            ? `<div class="parent-section">
           <div class="parent-profile-heading">
             <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
             <h3>${profileDef.label}'s Pet Pals (${petProg.unlockedPetIds.length}/6 Pets • ${petStarsTotal} ★ • ${petProg.unlockedAccessoryIds.length}/${allPetAccessoryIds.length || 16} Outfits)</h3>
@@ -483,15 +526,53 @@ export function openParentGateModal({
           <div class="unlock-grid" style="margin-top: 8px;">
             <button class="small-action-btn primary" data-unlock-pet-pals="1" type="button" style="grid-column: 1 / -1;">Unlock All 6 Pets &amp; ${allPetAccessoryIds.length || 16} Accessories</button>
           </div>
-        </div>
+        </div>`
+            : ''
+        }
 
-        <div class="parent-section">
+        ${
+          showGame('tank-royale')
+            ? `<div class="parent-section">
+          <div class="parent-profile-heading">
+            <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
+            <h3>${profileDef.label}'s Tank Royale (Stage ${tankProg.highestUnlockedStage}/${totalTankRoyaleStages} • ${tankStarsTotal} ★ • ${tankProg.unlockedTankIds.length}/6 Tanks)</h3>
+          </div>
+          <div class="parent-row" style="margin: 8px 0;">
+            <label class="toggle-chip">
+              <input type="checkbox" class="tr-easy-aim-toggle" ${tankSettings.easyAim ? 'checked' : ''} />
+              <span>Easy Aim (Long Guide)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" class="tr-bgm-toggle" ${tankSettings.bgmEnabled ? 'checked' : ''} />
+              <span>Background Music (Off by Default)</span>
+            </label>
+          </div>
+          <div class="unlock-grid" style="margin-top: 8px;">
+            <button class="small-action-btn primary" data-unlock-tank-royale="1" type="button" style="grid-column: 1 / -1;">Unlock All ${totalTankRoyaleStages} Stages &amp; 6 Tanks</button>
+          </div>
+        </div>`
+            : ''
+        }
+
+        ${
+          activeGameId && !showAllGames
+            ? `<div class="parent-section">
+                <button class="small-action-btn" data-show-all-games="1" type="button" style="width: 100%;">⚙️ Show Settings for All Games</button>
+              </div>`
+            : ''
+        }
+
+        ${
+          showAllGames
+            ? `<div class="parent-section">
           <h3>Install on iPad / iPhone</h3>
           <p class="parent-hint">
             Open in Safari → tap <strong>Share</strong> → <strong>Add to Home Screen</strong> for full-screen offline play.
             Use iPad <strong>Guided Access</strong> (triple-click side button) to keep kids inside the app.
           </p>
-        </div>
+        </div>`
+            : ''
+        }
 
         <div class="parent-footer">
           <button class="danger-btn reset-btn" type="button">
@@ -765,6 +846,30 @@ export function openParentGateModal({
     overlay.querySelector<HTMLButtonElement>('[data-unlock-pet-pals]')?.addEventListener('click', () => {
       appStore.unlockAllPetPals(activeId, allPetAccessoryIds);
       audioManager.playAchievementUnlock();
+      renderSettings();
+    });
+
+    overlay.querySelector<HTMLInputElement>('.tr-easy-aim-toggle')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      appStore.setTankRoyaleSettings({ easyAim: checked });
+      audioManager.playTap();
+    });
+
+    overlay.querySelector<HTMLInputElement>('.tr-bgm-toggle')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      appStore.setTankRoyaleSettings({ bgmEnabled: checked });
+      audioManager.playTap();
+    });
+
+    overlay.querySelector<HTMLButtonElement>('[data-unlock-tank-royale]')?.addEventListener('click', () => {
+      appStore.unlockAllTankRoyale(activeId, totalTankRoyaleStages);
+      audioManager.playAchievementUnlock();
+      renderSettings();
+    });
+
+    overlay.querySelector<HTMLButtonElement>('[data-show-all-games]')?.addEventListener('click', () => {
+      showAllGames = true;
+      audioManager.playTap();
       renderSettings();
     });
 
