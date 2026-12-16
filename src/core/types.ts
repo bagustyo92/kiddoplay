@@ -286,6 +286,44 @@ export interface PetPalsSettings {
   bgmEnabled: boolean;
 }
 
+export type TankRoyaleId = 'scout' | 'frosty' | 'blazer' | 'boing' | 'volt' | 'nova';
+
+export type TankRoyaleUpgradeKey = 'cannon' | 'armor' | 'engine' | 'radar';
+
+export interface TankRoyaleProgress {
+  /** Highest unlocked campaign stage (1..20). Starts at 1. */
+  highestUnlockedStage: number;
+  /** Stage ID (1..20) -> best stars (1..3); 60 ★ total on Hub card */
+  starsByStage: Record<number, number>;
+  /** Spendable points earned from hits & wins */
+  pointBank: number;
+  /** Lifetime total points earned */
+  totalPointsEarned: number;
+  /** Unlocked tank chassis IDs (default ['scout']) */
+  unlockedTankIds: TankRoyaleId[];
+  /** Currently equipped tank chassis (default 'scout') */
+  selectedTankId: TankRoyaleId;
+  /** Selected paint skin ID (default 'cobalt') */
+  selectedSkinId: string;
+  /** Global garage upgrades (each 1..5, default 1) */
+  globalUpgrades: Record<TankRoyaleUpgradeKey, number>;
+  /** Per-tank special weapon upgrade level (1..5, default 1) */
+  specialLevelByTank: Record<TankRoyaleId, number>;
+  /** Best wave reached in Expedition (Long-Run) mode */
+  bestExpeditionWave: number;
+  /** Total enemy tanks eliminated across all modes */
+  totalKOs: number;
+  /** Whether the camera & aiming gesture tutorial has been seen */
+  cameraTutorialSeen: boolean;
+}
+
+export interface TankRoyaleSettings {
+  /** Extended trajectory preview for younger players. Default false. */
+  easyAim: boolean;
+  /** Procedural adventure battle music. Default true. */
+  bgmEnabled: boolean;
+}
+
 export interface ProfileData {
   id: ProfileId;
   /** Game IDs this profile has already opened (drives automatic New Game announcements) */
@@ -303,6 +341,7 @@ export interface ProfileData {
   magicTrace: MagicTraceProgress;
   logicLand: LogicLandProgress;
   petPals: PetPalsProgress;
+  tankRoyale: TankRoyaleProgress;
 }
 
 export interface AudioSettings {
@@ -342,6 +381,8 @@ export interface AppStorageState {
   logicLandSettings: LogicLandSettings;
   /** Pet Pals global parent-configurable settings */
   petPalsSettings: PetPalsSettings;
+  /** Tank Royale global parent-configurable settings */
+  tankRoyaleSettings: TankRoyaleSettings;
   profiles: Record<ProfileId, ProfileData>;
 }
 

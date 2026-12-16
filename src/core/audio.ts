@@ -1292,6 +1292,125 @@ export class AudioManager {
     this.playTone(523.25, 0.12, 'triangle', 0.06, 0.24, 659.25);
   }
 
+  // ---- Tank Royale Procedural Artillery SFX ----
+
+  playCannonFire(style: 'shell' | 'rocket' | 'laser' | 'frost' | 'bouncy' | 'mega' = 'shell'): void {
+    const ctx = this.getContext();
+    if (!ctx || !this.canPlaySfx()) return;
+    if (style === 'laser') {
+      this.playLaserZap();
+      return;
+    }
+    if (style === 'frost') {
+      this.playTone(880, 0.12, 'triangle', 0.13, 0, 1480);
+      this.playTone(540, 0.14, 'sine', 0.11, 0.02, 260);
+      return;
+    }
+    if (style === 'bouncy') {
+      this.playTone(260, 0.14, 'sine', 0.16, 0, 560);
+      this.playTone(420, 0.1, 'triangle', 0.1, 0.05, 760);
+      return;
+    }
+    if (style === 'rocket') {
+      this.playTone(320, 0.18, 'sawtooth', 0.1, 0, 680);
+      this.playTone(180, 0.16, 'triangle', 0.12, 0, 90);
+      return;
+    }
+    const heavy = style === 'mega';
+    const dur = heavy ? 0.28 : 0.18;
+    this.playTone(heavy ? 120 : 185, dur, 'triangle', heavy ? 0.24 : 0.19, 0, 46);
+    this.playTone(heavy ? 220 : 320, dur * 0.65, 'square', 0.09, 0, 75);
+    // Punchy filtered noise burst
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * (heavy ? 0.18 : 0.1));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(heavy ? 650 : 1100, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.22 : 0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (heavy ? 0.18 : 0.1));
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(ctx.destination);
+    src.start(now);
+  }
+
+  playExplosion(scale = 1): void {
+    const ctx = this.getContext();
+    if (!ctx || !this.canPlaySfx()) return;
+    const s = Math.max(0.5, Math.min(2.2, scale));
+    const now = ctx.currentTime;
+    const dur = 0.22 + s * 0.14;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.5);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(950 / Math.sqrt(s), now);
+    filt.frequency.exponentialRampToValueAtTime(110, now + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(Math.min(0.28, 0.16 * s), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(filt);
+    filt.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+
+    this.playTone(130 / Math.sqrt(s), dur * 0.85, 'sine', Math.min(0.24, 0.16 * s), 0, 38);
+  }
+
+  playTankHit(isDirect: boolean): void {
+    if (isDirect) {
+      this.playTone(587.33, 0.08, 'triangle', 0.16, 0, 880);
+      this.playTone(880, 0.12, 'sine', 0.15, 0.055, 1174.66);
+    } else {
+      this.playTone(440, 0.08, 'triangle', 0.12, 0, 587.33);
+    }
+  }
+
+  playLaserZap(): void {
+    this.playTone(1520, 0.22, 'sawtooth', 0.11, 0, 240);
+    this.playTone(980, 0.18, 'sine', 0.13, 0.02, 420);
+  }
+
+  playFrostShatter(): void {
+    this.playTone(1320, 0.09, 'triangle', 0.12, 0, 1980);
+    this.playTone(1680, 0.11, 'sine', 0.1, 0.04, 1180);
+    this.playTone(2100, 0.12, 'sine', 0.08, 0.08, 1520);
+  }
+
+  playBounceBoing(): void {
+    this.playTone(220, 0.14, 'sine', 0.14, 0, 520);
+  }
+
+  playCrateLand(): void {
+    this.playTone(523.25, 0.08, 'triangle', 0.12, 0, 659.25);
+    this.playTone(783.99, 0.13, 'sine', 0.13, 0.06, 1046.5);
+  }
+
+  playShieldUp(): void {
+    this.playTone(392, 0.12, 'sine', 0.13, 0, 587.33);
+    this.playTone(587.33, 0.18, 'triangle', 0.12, 0.08, 783.99);
+  }
+
+  playComboChime(streak: number): void {
+    const base = 523.25 * Math.pow(1.12, Math.min(6, Math.max(0, streak - 1)));
+    this.playTone(base, 0.09, 'triangle', 0.13, 0);
+    this.playTone(base * 1.25, 0.12, 'sine', 0.13, 0.06);
+  }
+
   private syncMusicLoop(): void {
     if (this.canPlayMusic()) {
       if (this.musicTimer === null && typeof window !== 'undefined') {

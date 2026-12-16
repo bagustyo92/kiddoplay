@@ -851,12 +851,14 @@ describe('AppStore', () => {
     const mem = createMemoryStorage();
     const store = new AppStore(mem);
 
-    // Fresh / migrated profiles automatically detect post-baseline games (logic-land & pet-pals)
+    // Fresh / migrated profiles automatically detect post-baseline games (logic-land, pet-pals, tank-royale)
     const dinoUnseen = getUnseenNewGames(MINI_GAMES, store.getProfile('dino'));
-    expect(dinoUnseen.map((g) => g.id)).toEqual(['logic-land', 'pet-pals']);
-    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('pet-pals');
+    expect(dinoUnseen.map((g) => g.id)).toEqual(['logic-land', 'pet-pals', 'tank-royale']);
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('tank-royale');
 
-    // Dismissing latest banner hides it while keeping NEW badge on card until opened
+    // Dismissing latest banners hides them while keeping NEW badge on cards until opened
+    store.dismissGameAnnouncement('dino', 'tank-royale');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('pet-pals');
     store.dismissGameAnnouncement('dino', 'pet-pals');
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('logic-land');
     store.dismissGameAnnouncement('dino', 'logic-land');
@@ -864,14 +866,16 @@ describe('AppStore', () => {
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino')).map((g) => g.id)).toEqual([
       'logic-land',
       'pet-pals',
+      'tank-royale',
     ]);
 
     // Sibling profile (bunny) still sees the latest banner independently
-    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe('pet-pals');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe('tank-royale');
 
-    // Opening both games marks them seen permanently for dino (clears badge & dismissed state)
+    // Opening all three games marks them seen permanently for dino (clears badge & dismissed state)
     store.markGameSeen('dino', 'logic-land');
     store.markGameSeen('dino', 'pet-pals');
+    store.markGameSeen('dino', 'tank-royale');
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
     expect(store.getProfile('dino').dismissedAnnouncementIds).toEqual([]);
@@ -879,19 +883,19 @@ describe('AppStore', () => {
     // Persists across reload
     const reloaded = new AppStore(mem);
     expect(getUnseenNewGames(MINI_GAMES, reloaded.getProfile('dino'))).toEqual([]);
-    expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe('pet-pals');
+    expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe('tank-royale');
 
-    // Future Game #12 appended to MINI_GAMES is automatically announced without any migration
+    // Future Game #13 appended to MINI_GAMES is automatically announced without any migration
     const futureGames = [
       ...MINI_GAMES,
       {
         ...MINI_GAMES[0],
-        id: 'future-quest-12',
+        id: 'future-quest-13',
         title: 'Future Quest',
       },
     ];
     expect(getActiveHubBannerGame(futureGames, reloaded.getProfile('dino'))?.id).toBe(
-      'future-quest-12'
+      'future-quest-13'
     );
   });
 
@@ -912,7 +916,7 @@ describe('AppStore', () => {
     );
 
     const store = new AppStore(mem);
-    expect(store.getState().version).toBe(13);
+    expect(store.getState().version).toBeGreaterThanOrEqual(13);
     expect(store.getState().petPalsSettings).toEqual({ labelLang: 'off', bgmEnabled: true });
 
     const initial = store.getProfile('dino').petPals;
@@ -965,5 +969,95 @@ describe('AppStore', () => {
     expect(reloaded.getProfile('dino').petPals.photos.length).toBe(17);
     expect(reloaded.getProfile('bunny').petPals.unlockedPetIds.length).toBe(6);
     expect(reloaded.getProfile('bunny').petPals.unlockedAccessoryIds).toContain('neck-bowtie');
+  });
+
+  it('migrates v13 saves cleanly and persists Tank Royale progress, garage purchases, upgrades & Parent Gate', () => {
+    const mem = createMemoryStorage();
+    mem.setItem(
+      'kiddoplay_state_v1',
+      JSON.stringify({
+        version: 13,
+        activeProfileId: 'dino',
+        profiles: {
+          dino: {
+            id: 'dino',
+            petPals: { selectedPetId: 'bobo' },
+          },
+        },
+      })
+    );
+
+    const store = new AppStore(mem);
+    expect(store.getState().version).toBeGreaterThanOrEqual(14);
+    expect(store.getState().tankRoyaleSettings).toEqual({ easyAim: false, bgmEnabled: false });
+
+    const initial = store.getProfile('dino').tankRoyale;
+    expect(initial.highestUnlockedStage).toBe(1);
+    expect(initial.selectedTankId).toBe('scout');
+    expect(initial.unlockedTankIds).toEqual(['scout']);
+    expect(initial.globalUpgrades).toEqual({ cannon: 1, armor: 1, engine: 1, radar: 1 });
+
+    // Defeat still keeps hit points earned, does not unlock stage 2
+    const loss = store.recordTankRoyaleMatch('dino', {
+      stageId: 1,
+      won: false,
+      pointsEarned: 95,
+      kos: 1,
+    });
+    expect(loss.unlockedNextStage).toBe(false);
+    expect(loss.pointBank).toBe(95);
+    expect(store.getProfile('dino').tankRoyale.highestUnlockedStage).toBe(1);
+
+    // Win Stage 1 with 3 stars + 250 pts -> unlocks Stage 2
+    const win = store.recordTankRoyaleMatch('dino', {
+      stageId: 1,
+      won: true,
+      pointsEarned: 250,
+      starsEarned: 3,
+      kos: 2,
+    });
+    expect(win.unlockedNextStage).toBe(true);
+    expect(win.newBestStars).toBe(true);
+    expect(win.pointBank).toBe(345);
+    expect(store.getProfile('dino').tankRoyale.highestUnlockedStage).toBe(2);
+    expect(store.getProfile('dino').tankRoyale.starsByStage[1]).toBe(3);
+
+    // Buy Frosty tank (280 pts) & upgrade engine (not enough after purchase)
+    expect(store.buyTankRoyaleTank('dino', 'frosty', 280)).toBe(true);
+    expect(store.getProfile('dino').tankRoyale.selectedTankId).toBe('frosty');
+    expect(store.getProfile('dino').tankRoyale.pointBank).toBe(65);
+    expect(store.upgradeTankRoyaleGlobal('dino', 'engine', 90)).toBe(false);
+
+    // Expedition wave adds points & records best wave
+    const exp = store.recordTankRoyaleExpedition('dino', 4, 300, 9);
+    expect(exp.isNewBestWave).toBe(true);
+    expect(exp.pointBank).toBe(365);
+
+    // Now global & per-tank special upgrades + skin swap + tutorial flag succeed
+    expect(store.upgradeTankRoyaleGlobal('dino', 'cannon', 120)).toBe(true);
+    expect(store.upgradeTankRoyaleSpecial('dino', 'frosty', 140)).toBe(true);
+    store.setTankRoyaleSkin('dino', 'crimson');
+    expect(store.getProfile('dino').tankRoyale.cameraTutorialSeen).toBe(false);
+    const tut1 = store.completeTankRoyaleTutorial('dino', 100);
+    expect(tut1.rewarded).toBe(true);
+    const tut2 = store.completeTankRoyaleTutorial('dino', 100);
+    expect(tut2.rewarded).toBe(false); // One-time starter coin reward
+
+    // Parent Gate settings & unlock-all
+    store.setTankRoyaleSettings({ easyAim: true, bgmEnabled: false });
+    store.unlockAllTankRoyale('bunny');
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().tankRoyaleSettings).toEqual({ easyAim: true, bgmEnabled: false });
+    const d = reloaded.getProfile('dino').tankRoyale;
+    expect(d.selectedTankId).toBe('frosty');
+    expect(d.selectedSkinId).toBe('crimson');
+    expect(d.globalUpgrades.cannon).toBe(2);
+    expect(d.specialLevelByTank.frosty).toBe(2);
+    expect(d.bestExpeditionWave).toBe(4);
+    expect(d.totalKOs).toBe(12);
+    expect(d.cameraTutorialSeen).toBe(true);
+    expect(reloaded.getProfile('bunny').tankRoyale.highestUnlockedStage).toBe(20);
+    expect(reloaded.getProfile('bunny').tankRoyale.unlockedTankIds.length).toBe(6);
   });
 });

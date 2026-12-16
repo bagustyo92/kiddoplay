@@ -36,12 +36,16 @@ import type {
   SnakeProgress,
   StarPopProgress,
   StorageLike,
+  TankRoyaleId,
+  TankRoyaleProgress,
+  TankRoyaleSettings,
+  TankRoyaleUpgradeKey,
   TinyTurboDifficulty,
   TinyTurboProgress,
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 13;
+const CURRENT_VERSION = 14;
 
 /**
  * Legacy mini-games shipped before the New Game announcement system.
@@ -86,6 +90,24 @@ export const PET_UNLOCK_STARS: Record<PetId, number> = {
   dodo: 15,
 };
 export const MAX_PET_PHOTOS = 18;
+
+export const TANK_ROYALE_IDS: readonly TankRoyaleId[] = [
+  'scout',
+  'frosty',
+  'blazer',
+  'boing',
+  'volt',
+  'nova',
+];
+export const TANK_ROYALE_UPGRADE_KEYS: readonly TankRoyaleUpgradeKey[] = [
+  'cannon',
+  'armor',
+  'engine',
+  'radar',
+];
+export const DEFAULT_TANK_ROYALE_SKIN_ID = 'cobalt';
+export const MAX_TANK_ROYALE_UPGRADE_LEVEL = 5;
+export const TOTAL_TANK_ROYALE_STAGES = 20;
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
 export const DEFAULT_MAGIC_TRACE_BRUSH_ID = 'rainbow';
@@ -328,6 +350,42 @@ export function createDefaultPetPalsSettings(): PetPalsSettings {
   };
 }
 
+export function createDefaultTankRoyaleProgress(): TankRoyaleProgress {
+  return {
+    highestUnlockedStage: 1,
+    starsByStage: {},
+    pointBank: 0,
+    totalPointsEarned: 0,
+    unlockedTankIds: ['scout'],
+    selectedTankId: 'scout',
+    selectedSkinId: DEFAULT_TANK_ROYALE_SKIN_ID,
+    globalUpgrades: {
+      cannon: 1,
+      armor: 1,
+      engine: 1,
+      radar: 1,
+    },
+    specialLevelByTank: {
+      scout: 1,
+      frosty: 1,
+      blazer: 1,
+      boing: 1,
+      volt: 1,
+      nova: 1,
+    },
+    bestExpeditionWave: 0,
+    totalKOs: 0,
+    cameraTutorialSeen: false,
+  };
+}
+
+export function createDefaultTankRoyaleSettings(): TankRoyaleSettings {
+  return {
+    easyAim: false,
+    bgmEnabled: false,
+  };
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
@@ -344,6 +402,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     magicTrace: createDefaultMagicTraceProgress(),
     logicLand: createDefaultLogicLandProgress(),
     petPals: createDefaultPetPalsProgress(),
+    tankRoyale: createDefaultTankRoyaleProgress(),
   };
 }
 
@@ -370,6 +429,7 @@ export function createDefaultState(): AppStorageState {
     magicTraceTrackWidth: 'toddler',
     logicLandSettings: createDefaultLogicLandSettings(),
     petPalsSettings: createDefaultPetPalsSettings(),
+    tankRoyaleSettings: createDefaultTankRoyaleSettings(),
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -1190,6 +1250,100 @@ function sanitizePetPalsProgress(raw: unknown): PetPalsProgress {
   };
 }
 
+function sanitizeTankRoyaleSettings(raw: unknown): TankRoyaleSettings {
+  const def = createDefaultTankRoyaleSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<TankRoyaleSettings>;
+  return {
+    easyAim: typeof obj.easyAim === 'boolean' ? obj.easyAim : def.easyAim,
+    bgmEnabled: typeof obj.bgmEnabled === 'boolean' ? obj.bgmEnabled : def.bgmEnabled,
+  };
+}
+
+function sanitizeTankRoyaleProgress(raw: unknown): TankRoyaleProgress {
+  const def = createDefaultTankRoyaleProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<TankRoyaleProgress>;
+
+  const cleanNonNeg = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
+  const highestUnlockedStage =
+    typeof obj.highestUnlockedStage === 'number' &&
+    Number.isFinite(obj.highestUnlockedStage) &&
+    obj.highestUnlockedStage >= 1
+      ? Math.min(TOTAL_TANK_ROYALE_STAGES, Math.floor(obj.highestUnlockedStage))
+      : 1;
+
+  const starsByStage = sanitizeNumberMap(obj.starsByStage, (stageId, val) =>
+    Number.isInteger(stageId) &&
+    stageId >= 1 &&
+    stageId <= TOTAL_TANK_ROYALE_STAGES &&
+    val >= 1 &&
+    val <= 3
+      ? Math.round(val)
+      : null
+  );
+
+  const pointBank = cleanNonNeg(obj.pointBank);
+  const totalPointsEarned = Math.max(pointBank, cleanNonNeg(obj.totalPointsEarned));
+
+  const unlockedSet = new Set<TankRoyaleId>(['scout']);
+  if (Array.isArray(obj.unlockedTankIds)) {
+    for (const id of obj.unlockedTankIds) {
+      if (typeof id === 'string' && (TANK_ROYALE_IDS as readonly string[]).includes(id)) {
+        unlockedSet.add(id as TankRoyaleId);
+      }
+    }
+  }
+  const unlockedTankIds = TANK_ROYALE_IDS.filter((id) => unlockedSet.has(id));
+
+  const selectedTankId: TankRoyaleId =
+    typeof obj.selectedTankId === 'string' && unlockedSet.has(obj.selectedTankId as TankRoyaleId)
+      ? (obj.selectedTankId as TankRoyaleId)
+      : 'scout';
+
+  const selectedSkinId =
+    typeof obj.selectedSkinId === 'string' && obj.selectedSkinId.length > 0
+      ? obj.selectedSkinId
+      : DEFAULT_TANK_ROYALE_SKIN_ID;
+
+  const globalUpgrades: Record<TankRoyaleUpgradeKey, number> = { ...def.globalUpgrades };
+  if (obj.globalUpgrades && typeof obj.globalUpgrades === 'object') {
+    for (const k of TANK_ROYALE_UPGRADE_KEYS) {
+      const val = Number((obj.globalUpgrades as Record<string, unknown>)[k]);
+      if (Number.isFinite(val) && val >= 1) {
+        globalUpgrades[k] = Math.min(MAX_TANK_ROYALE_UPGRADE_LEVEL, Math.floor(val));
+      }
+    }
+  }
+
+  const specialLevelByTank: Record<TankRoyaleId, number> = { ...def.specialLevelByTank };
+  if (obj.specialLevelByTank && typeof obj.specialLevelByTank === 'object') {
+    for (const tid of TANK_ROYALE_IDS) {
+      const val = Number((obj.specialLevelByTank as Record<string, unknown>)[tid]);
+      if (Number.isFinite(val) && val >= 1) {
+        specialLevelByTank[tid] = Math.min(MAX_TANK_ROYALE_UPGRADE_LEVEL, Math.floor(val));
+      }
+    }
+  }
+
+  return {
+    highestUnlockedStage,
+    starsByStage,
+    pointBank,
+    totalPointsEarned,
+    unlockedTankIds,
+    selectedTankId,
+    selectedSkinId,
+    globalUpgrades,
+    specialLevelByTank,
+    bestExpeditionWave: cleanNonNeg(obj.bestExpeditionWave),
+    totalKOs: cleanNonNeg(obj.totalKOs),
+    cameraTutorialSeen: Boolean(obj.cameraTutorialSeen ?? false),
+  };
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -1220,6 +1374,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.dino?.magicTrace),
       logicLand: sanitizeLogicLandProgress(obj.profiles?.dino?.logicLand),
       petPals: sanitizePetPalsProgress(obj.profiles?.dino?.petPals),
+      tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.dino?.tankRoyale),
     },
     bunny: {
       id: 'bunny',
@@ -1236,6 +1391,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.bunny?.magicTrace),
       logicLand: sanitizeLogicLandProgress(obj.profiles?.bunny?.logicLand),
       petPals: sanitizePetPalsProgress(obj.profiles?.bunny?.petPals),
+      tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.bunny?.tankRoyale),
     },
     fox: {
       id: 'fox',
@@ -1252,6 +1408,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       magicTrace: sanitizeMagicTraceProgress(obj.profiles?.fox?.magicTrace),
       logicLand: sanitizeLogicLandProgress(obj.profiles?.fox?.logicLand),
       petPals: sanitizePetPalsProgress(obj.profiles?.fox?.petPals),
+      tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.fox?.tankRoyale),
     },
   };
 
@@ -1286,6 +1443,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       obj.magicTraceTrackWidth === 'standard' ? 'standard' : 'toddler',
     logicLandSettings: sanitizeLogicLandSettings(obj.logicLandSettings),
     petPalsSettings: sanitizePetPalsSettings(obj.petPalsSettings),
+    tankRoyaleSettings: sanitizeTankRoyaleSettings(obj.tankRoyaleSettings),
     profiles,
   };
 }
@@ -2863,6 +3021,226 @@ export class AppStore {
       ...prev,
       unlockedPetIds: [...PET_IDS],
       unlockedAccessoryIds: Array.from(new Set([...prev.unlockedAccessoryIds, ...allAccessoryIds])),
+    });
+  }
+
+  // ---- Tank Royale ----
+
+  setTankRoyaleSettings(patch: Partial<TankRoyaleSettings>): void {
+    this.state = {
+      ...this.state,
+      tankRoyaleSettings: sanitizeTankRoyaleSettings({
+        ...this.state.tankRoyaleSettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  private updateTankRoyale(profileId: ProfileId, next: TankRoyaleProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          tankRoyale: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordTankRoyaleMatch(
+    profileId: ProfileId,
+    opts: {
+      stageId?: number | null;
+      won: boolean;
+      pointsEarned: number;
+      starsEarned?: number;
+      kos?: number;
+      totalStages?: number;
+    }
+  ): { unlockedNextStage: boolean; newBestStars: boolean; pointBank: number } {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    const cleanPts = Math.max(0, Math.floor(opts.pointsEarned));
+    const cleanKos = Math.max(0, Math.floor(opts.kos ?? 0));
+    const totalStages = opts.totalStages ?? TOTAL_TANK_ROYALE_STAGES;
+
+    let highestUnlockedStage = prev.highestUnlockedStage;
+    const starsByStage = { ...prev.starsByStage };
+    let newBestStars = false;
+
+    if (
+      opts.won &&
+      typeof opts.stageId === 'number' &&
+      opts.stageId >= 1 &&
+      opts.stageId <= totalStages
+    ) {
+      const cleanStars = Math.max(1, Math.min(3, Math.round(opts.starsEarned ?? 1)));
+      const prevStars = prev.starsByStage[opts.stageId] ?? 0;
+      if (cleanStars > prevStars) {
+        starsByStage[opts.stageId] = cleanStars;
+        newBestStars = true;
+      }
+      if (opts.stageId < totalStages) {
+        highestUnlockedStage = Math.min(totalStages, Math.max(highestUnlockedStage, opts.stageId + 1));
+      }
+    }
+
+    const unlockedNextStage = highestUnlockedStage > prev.highestUnlockedStage;
+    const pointBank = prev.pointBank + cleanPts;
+
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      highestUnlockedStage,
+      starsByStage,
+      pointBank,
+      totalPointsEarned: prev.totalPointsEarned + cleanPts,
+      totalKOs: prev.totalKOs + cleanKos,
+    });
+
+    return { unlockedNextStage, newBestStars, pointBank };
+  }
+
+  recordTankRoyaleExpedition(
+    profileId: ProfileId,
+    waveReached: number,
+    pointsEarned: number,
+    kos = 0
+  ): { isNewBestWave: boolean; pointBank: number } {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    const cleanWave = Math.max(0, Math.floor(waveReached));
+    const cleanPts = Math.max(0, Math.floor(pointsEarned));
+    const cleanKos = Math.max(0, Math.floor(kos));
+    const isNewBestWave = cleanWave > prev.bestExpeditionWave;
+    const pointBank = prev.pointBank + cleanPts;
+
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      pointBank,
+      totalPointsEarned: prev.totalPointsEarned + cleanPts,
+      bestExpeditionWave: Math.max(prev.bestExpeditionWave, cleanWave),
+      totalKOs: prev.totalKOs + cleanKos,
+    });
+
+    return { isNewBestWave, pointBank };
+  }
+
+  buyTankRoyaleTank(profileId: ProfileId, tankId: TankRoyaleId, cost: number): boolean {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    const cleanCost = Math.max(0, Math.floor(cost));
+    if (prev.unlockedTankIds.includes(tankId)) {
+      this.selectTankRoyaleTank(profileId, tankId);
+      return true;
+    }
+    if (prev.pointBank < cleanCost) return false;
+    const merged = TANK_ROYALE_IDS.filter((id) => id === tankId || prev.unlockedTankIds.includes(id));
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      pointBank: prev.pointBank - cleanCost,
+      unlockedTankIds: merged,
+      selectedTankId: tankId,
+    });
+    return true;
+  }
+
+  selectTankRoyaleTank(profileId: ProfileId, tankId: TankRoyaleId): void {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    if (!prev.unlockedTankIds.includes(tankId)) return;
+    if (prev.selectedTankId === tankId) return;
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      selectedTankId: tankId,
+    });
+  }
+
+  setTankRoyaleSkin(profileId: ProfileId, skinId: string): void {
+    if (!skinId) return;
+    const prev = this.state.profiles[profileId].tankRoyale;
+    if (prev.selectedSkinId === skinId) return;
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      selectedSkinId: skinId,
+    });
+  }
+
+  markTankRoyaleTutorialSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    if (prev.cameraTutorialSeen) return;
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      cameraTutorialSeen: true,
+    });
+  }
+
+  completeTankRoyaleTutorial(
+    profileId: ProfileId,
+    rewardPoints = 100
+  ): { rewarded: boolean; pointBank: number } {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    const rewarded = !prev.cameraTutorialSeen;
+    const bonus = rewarded ? Math.max(0, Math.floor(rewardPoints)) : 0;
+    const nextBank = prev.pointBank + bonus;
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      cameraTutorialSeen: true,
+      pointBank: nextBank,
+      totalPointsEarned: prev.totalPointsEarned + bonus,
+    });
+    return { rewarded, pointBank: nextBank };
+  }
+
+  upgradeTankRoyaleGlobal(
+    profileId: ProfileId,
+    key: TankRoyaleUpgradeKey,
+    cost: number
+  ): boolean {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    const curLv = prev.globalUpgrades[key] ?? 1;
+    const cleanCost = Math.max(0, Math.floor(cost));
+    if (curLv >= MAX_TANK_ROYALE_UPGRADE_LEVEL || prev.pointBank < cleanCost) return false;
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      pointBank: prev.pointBank - cleanCost,
+      globalUpgrades: {
+        ...prev.globalUpgrades,
+        [key]: curLv + 1,
+      },
+    });
+    return true;
+  }
+
+  upgradeTankRoyaleSpecial(
+    profileId: ProfileId,
+    tankId: TankRoyaleId,
+    cost: number
+  ): boolean {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    if (!prev.unlockedTankIds.includes(tankId)) return false;
+    const curLv = prev.specialLevelByTank[tankId] ?? 1;
+    const cleanCost = Math.max(0, Math.floor(cost));
+    if (curLv >= MAX_TANK_ROYALE_UPGRADE_LEVEL || prev.pointBank < cleanCost) return false;
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      pointBank: prev.pointBank - cleanCost,
+      specialLevelByTank: {
+        ...prev.specialLevelByTank,
+        [tankId]: curLv + 1,
+      },
+    });
+    return true;
+  }
+
+  unlockAllTankRoyale(
+    profileId: ProfileId,
+    totalStages: number = TOTAL_TANK_ROYALE_STAGES
+  ): void {
+    const prev = this.state.profiles[profileId].tankRoyale;
+    this.updateTankRoyale(profileId, {
+      ...prev,
+      highestUnlockedStage: Math.max(prev.highestUnlockedStage, totalStages),
+      unlockedTankIds: [...TANK_ROYALE_IDS],
     });
   }
 

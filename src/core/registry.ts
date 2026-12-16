@@ -9,6 +9,7 @@ import { petPalsGame } from '../games/pet-pals';
 import { pixelPalsGame } from '../games/pixel-pals';
 import { snakeJourneyGame } from '../games/snake-journey';
 import { starPopGame } from '../games/star-pop';
+import { tankRoyaleGame } from '../games/tank-royale';
 import { tinyTurboGame } from '../games/tiny-turbo';
 
 /**
@@ -28,4 +29,5 @@ export const MINI_GAMES: readonly MiniGameDefinition[] = [
   magicTraceGame,
   logicLandGame,
   petPalsGame,
+  tankRoyaleGame,
 ];

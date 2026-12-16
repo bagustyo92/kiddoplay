@@ -16,6 +16,7 @@ import { ALL_PIXEL_EFFECT_IDS } from './games/pixel-pals/effects';
 import { TOTAL_PIXEL_LEVELS } from './games/pixel-pals/levels';
 import { TOTAL_SNAKE_LEVELS } from './games/snake-journey/levels';
 import { TOTAL_STAR_POP_LEVELS } from './games/star-pop/levels';
+import { TOTAL_TANK_ROYALE_STAGES } from './games/tank-royale/chapters';
 import { ALL_TURBO_CAR_IDS } from './games/tiny-turbo/garage';
 import { TOTAL_TURBO_LEVELS } from './games/tiny-turbo/levels';
 import './styles/main.css';
@@ -46,11 +47,13 @@ if (!root) {
 
 let cleanupView: (() => void) | null = null;
 let activeGameHandle: MiniGameHandle | null = null;
+let activeGameId: string | null = null;
 let closeParentGate: (() => void) | null = null;
 
 function clearCurrentView(): void {
   activeGameHandle?.unmount();
   activeGameHandle = null;
+  activeGameId = null;
   cleanupView?.();
   cleanupView = null;
 }
@@ -59,6 +62,7 @@ function openParentSettings(): void {
   closeParentGate?.();
   closeParentGate = openParentGateModal({
     profileId: appStore.getState().activeProfileId,
+    activeGameId,
     totalSnakeLevels: TOTAL_SNAKE_LEVELS,
     totalStarPopLevels: TOTAL_STAR_POP_LEVELS,
     totalRollLevels: TOTAL_ROLL_LEVELS,
@@ -75,6 +79,7 @@ function openParentSettings(): void {
     totalLogicLandStages: TOTAL_LOGIC_LAND_STAGES,
     allLogicLandToyIds: ALL_WONDER_TOY_IDS,
     allPetAccessoryIds: ALL_PET_ACCESSORY_IDS,
+    totalTankRoyaleStages: TOTAL_TANK_ROYALE_STAGES,
     onClose: () => {
       closeParentGate = null;
     },
@@ -107,6 +112,7 @@ function showHub(profileId: ProfileId): void {
 
 function launchGame(profileId: ProfileId, game: MiniGameDefinition): void {
   clearCurrentView();
+  activeGameId = game.id;
   appStore.markGameSeen(profileId, game.id);
   activeGameHandle = game.mount({
     container: root!,
