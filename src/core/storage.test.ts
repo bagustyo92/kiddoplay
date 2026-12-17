@@ -2,11 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { getActiveHubBannerGame, getUnseenNewGames } from './announcements';
 import { MINI_GAMES } from './registry';
 import { ALL_BALL_SKIN_IDS } from '../games/bouncy-roll/skins';
+import {
+  ALL_DISCOVERY_COSMETIC_IDS,
+  ALL_DISCOVERY_STAR_IDS,
+  DISCOVERY_COSMETICS,
+  DISCOVERY_EXPERIMENTS,
+  DISCOVERY_STARS,
+  TOTAL_DISCOVERY_STARS,
+} from '../games/discovery-world/catalog';
 import { ALL_MATH_STICKER_IDS } from '../games/math-play/stickers';
 import { ALL_MAZE_HAT_IDS } from '../games/maze-tales/hats';
 import { ALL_PIXEL_EFFECT_IDS } from '../games/pixel-pals/effects';
 import { ALL_TURBO_CAR_IDS } from '../games/tiny-turbo/garage';
-import { AppStore, DEFAULT_MATH_STARTER_STICKERS, ROLL_CAPSULE_COST } from './storage';
+import {
+  AppStore,
+  DEFAULT_DISCOVERY_COSMETICS,
+  DEFAULT_MATH_STARTER_STICKERS,
+  DISCOVERY_STAR_MILESTONE_COSMETICS,
+  ROLL_CAPSULE_COST,
+} from './storage';
 import type { StorageLike } from './types';
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
@@ -851,12 +865,21 @@ describe('AppStore', () => {
     const mem = createMemoryStorage();
     const store = new AppStore(mem);
 
-    // Fresh / migrated profiles automatically detect post-baseline games (logic-land, pet-pals, tank-royale)
+    // Fresh / migrated profiles automatically detect post-baseline games (logic-land, pet-pals, tank-royale, discovery-world)
     const dinoUnseen = getUnseenNewGames(MINI_GAMES, store.getProfile('dino'));
-    expect(dinoUnseen.map((g) => g.id)).toEqual(['logic-land', 'pet-pals', 'tank-royale']);
-    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('tank-royale');
+    expect(dinoUnseen.map((g) => g.id)).toEqual([
+      'logic-land',
+      'pet-pals',
+      'tank-royale',
+      'discovery-world',
+    ]);
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
+      'discovery-world'
+    );
 
     // Dismissing latest banners hides them while keeping NEW badge on cards until opened
+    store.dismissGameAnnouncement('dino', 'discovery-world');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('tank-royale');
     store.dismissGameAnnouncement('dino', 'tank-royale');
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('pet-pals');
     store.dismissGameAnnouncement('dino', 'pet-pals');
@@ -867,15 +890,19 @@ describe('AppStore', () => {
       'logic-land',
       'pet-pals',
       'tank-royale',
+      'discovery-world',
     ]);
 
     // Sibling profile (bunny) still sees the latest banner independently
-    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe('tank-royale');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe(
+      'discovery-world'
+    );
 
-    // Opening all three games marks them seen permanently for dino (clears badge & dismissed state)
+    // Opening all four post-baseline games marks them seen permanently for dino (clears badge & dismissed state)
     store.markGameSeen('dino', 'logic-land');
     store.markGameSeen('dino', 'pet-pals');
     store.markGameSeen('dino', 'tank-royale');
+    store.markGameSeen('dino', 'discovery-world');
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
     expect(store.getProfile('dino').dismissedAnnouncementIds).toEqual([]);
@@ -883,19 +910,21 @@ describe('AppStore', () => {
     // Persists across reload
     const reloaded = new AppStore(mem);
     expect(getUnseenNewGames(MINI_GAMES, reloaded.getProfile('dino'))).toEqual([]);
-    expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe('tank-royale');
+    expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe(
+      'discovery-world'
+    );
 
-    // Future Game #13 appended to MINI_GAMES is automatically announced without any migration
+    // Future Game #14 appended to MINI_GAMES is automatically announced without any migration
     const futureGames = [
       ...MINI_GAMES,
       {
         ...MINI_GAMES[0],
-        id: 'future-quest-13',
+        id: 'future-quest-14',
         title: 'Future Quest',
       },
     ];
     expect(getActiveHubBannerGame(futureGames, reloaded.getProfile('dino'))?.id).toBe(
-      'future-quest-13'
+      'future-quest-14'
     );
   });
 
@@ -1059,5 +1088,195 @@ describe('AppStore', () => {
     expect(d.cameraTutorialSeen).toBe(true);
     expect(reloaded.getProfile('bunny').tankRoyale.highestUnlockedStage).toBe(20);
     expect(reloaded.getProfile('bunny').tankRoyale.unlockedTankIds.length).toBe(6);
+  });
+
+  it('migrates v14 -> v15 cleanly and initializes Discovery World defaults and catalog consistency', () => {
+    const mem = createMemoryStorage();
+    mem.setItem(
+      'kiddoplay_state_v1',
+      JSON.stringify({
+        version: 14,
+        activeProfileId: 'bunny',
+        tankRoyaleSettings: { easyAim: true, bgmEnabled: true },
+        profiles: {
+          bunny: {
+            id: 'bunny',
+            tankRoyale: { highestUnlockedStage: 6, pointBank: 420, selectedTankId: 'scout' },
+          },
+        },
+      })
+    );
+
+    const store = new AppStore(mem);
+    expect(store.getState().version).toBe(15);
+    expect(store.getState().activeProfileId).toBe('bunny');
+    expect(store.getProfile('bunny').tankRoyale.highestUnlockedStage).toBe(6);
+    expect(store.getProfile('bunny').tankRoyale.pointBank).toBe(420);
+
+    expect(store.getState().discoveryWorldSettings).toEqual({
+      labelLang: 'id',
+      bgmEnabled: true,
+      toddlerAssist: true,
+    });
+
+    for (const pid of ['dino', 'bunny', 'fox'] as const) {
+      expect(store.getProfile(pid).discoveryWorld).toEqual({
+        avatarGender: 'boy',
+        earnedStarIds: [],
+        unlockedCosmeticIds: [],
+        unseenExperimentIds: [],
+        unseenCosmeticIds: [],
+        equipped: { ...DEFAULT_DISCOVERY_COSMETICS },
+        completedProjects: [],
+      });
+    }
+
+    // Verify Discovery World catalog consistency (24 stars, 12 experiments, 12 milestone cosmetics)
+    expect(DISCOVERY_STARS).toHaveLength(TOTAL_DISCOVERY_STARS);
+    expect(ALL_DISCOVERY_STAR_IDS).toHaveLength(24);
+    expect(DISCOVERY_EXPERIMENTS).toHaveLength(12);
+    const unlockables = DISCOVERY_COSMETICS.filter((c) => c.unlockStars > 0).sort(
+      (a, b) => a.unlockStars - b.unlockStars
+    );
+    expect(unlockables.map((c) => c.unlockStars)).toEqual([
+      2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24,
+    ]);
+    expect(unlockables.map((c) => c.id)).toEqual([...DISCOVERY_STAR_MILESTONE_COSMETICS]);
+  });
+
+  it('tracks Discovery World stars idempotently, experiment badges, and unlocks cosmetics every 2 stars', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    // 1st star (main activity): no unseen experiment, no milestone yet
+    const s1 = store.recordDiscoveryStar('dino', DISCOVERY_STARS[0].id, DISCOVERY_STARS[0].isExperiment);
+    expect(s1).toEqual({ newlyEarnedStar: true, newlyUnlockedCosmetics: [] });
+    expect(store.getProfile('dino').discoveryWorld.earnedStarIds).toEqual([DISCOVERY_STARS[0].id]);
+    expect(store.getProfile('dino').discoveryWorld.unseenExperimentIds).toEqual([]);
+
+    // Re-earning the same star is idempotent
+    const dup = store.recordDiscoveryStar('dino', DISCOVERY_STARS[0].id, DISCOVERY_STARS[0].isExperiment);
+    expect(dup).toEqual({ newlyEarnedStar: false, newlyUnlockedCosmetics: [] });
+    expect(store.getProfile('dino').discoveryWorld.earnedStarIds).toHaveLength(1);
+
+    // 2nd star (experiment): unlocks 1st milestone cosmetic (2 ★) and marks experiment unseen
+    const expStar = DISCOVERY_EXPERIMENTS[0];
+    const s2 = store.recordDiscoveryStar('dino', expStar.id, true);
+    expect(s2).toEqual({
+      newlyEarnedStar: true,
+      newlyUnlockedCosmetics: [DISCOVERY_STAR_MILESTONE_COSMETICS[0]],
+    });
+    expect(store.getProfile('dino').discoveryWorld.unseenExperimentIds).toEqual([expStar.id]);
+    expect(store.getProfile('dino').discoveryWorld.unseenCosmeticIds).toEqual([
+      DISCOVERY_STAR_MILESTONE_COSMETICS[0],
+    ]);
+
+    // Earn all remaining stars and verify every even star count unlocks the corresponding milestone
+    const remainingStars = DISCOVERY_STARS.filter(
+      (s) => s.id !== DISCOVERY_STARS[0].id && s.id !== expStar.id
+    );
+    const unlockedHistory: string[] = [DISCOVERY_STAR_MILESTONE_COSMETICS[0]];
+    for (const star of remainingStars) {
+      const countBefore = store.getProfile('dino').discoveryWorld.earnedStarIds.length;
+      const res = store.recordDiscoveryStar('dino', star.id, star.isExperiment);
+      expect(res.newlyEarnedStar).toBe(true);
+      const countAfter = countBefore + 1;
+      if (countAfter % 2 === 0) {
+        const expectedCosmetic = DISCOVERY_STAR_MILESTONE_COSMETICS[countAfter / 2 - 1];
+        expect(res.newlyUnlockedCosmetics).toEqual([expectedCosmetic]);
+        unlockedHistory.push(expectedCosmetic);
+      } else {
+        expect(res.newlyUnlockedCosmetics).toEqual([]);
+      }
+    }
+
+    expect(store.getProfile('dino').discoveryWorld.earnedStarIds).toHaveLength(24);
+    expect(unlockedHistory).toEqual([...DISCOVERY_STAR_MILESTONE_COSMETICS]);
+    expect(store.getProfile('dino').discoveryWorld.unlockedCosmeticIds).toEqual([
+      ...DISCOVERY_STAR_MILESTONE_COSMETICS,
+    ]);
+    // Sibling profile untouched
+    expect(store.getProfile('bunny').discoveryWorld.earnedStarIds).toEqual([]);
+  });
+
+  it('supports Discovery World avatar, cosmetic equipping, seen badges, settings, unlock-all, and reset', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    // Earn 2 stars so 'head-astro-star' unlocks
+    store.recordDiscoveryStar('dino', 'body-puzzle', false);
+    store.recordDiscoveryStar('dino', 'exp-broccoli-power', true);
+    expect(store.getProfile('dino').discoveryWorld.unseenExperimentIds).toEqual([
+      'exp-broccoli-power',
+    ]);
+    expect(store.getProfile('dino').discoveryWorld.unseenCosmeticIds).toEqual(['head-astro-star']);
+
+    // Avatar switch
+    store.setDiscoveryAvatar('dino', 'girl');
+    expect(store.getProfile('dino').discoveryWorld.avatarGender).toBe('girl');
+
+    // Equipping locked cosmetic or wrong-slot default is ignored
+    store.equipDiscoveryCosmetic('dino', 'head', 'head-gold-hardhat');
+    expect(store.getProfile('dino').discoveryWorld.equipped.head).toBe('default-head');
+    store.equipDiscoveryCosmetic('dino', 'head', 'default-outfit');
+    expect(store.getProfile('dino').discoveryWorld.equipped.head).toBe('default-head');
+
+    // Equipping unlocked cosmetic works, and switching back to slot default works
+    store.equipDiscoveryCosmetic('dino', 'head', 'head-astro-star');
+    expect(store.getProfile('dino').discoveryWorld.equipped.head).toBe('head-astro-star');
+    store.equipDiscoveryCosmetic('dino', 'head', 'default-head');
+    expect(store.getProfile('dino').discoveryWorld.equipped.head).toBe('default-head');
+    store.equipDiscoveryCosmetic('dino', 'head', 'head-astro-star');
+
+    // Clear unseen flags & complete a project
+    store.markDiscoveryJournalSeen('dino');
+    store.markDiscoveryCosmeticsSeen('dino');
+    store.recordDiscoveryProjectCompleted('dino', 'playground');
+    store.recordDiscoveryProjectCompleted('dino', 'playground'); // idempotent
+    expect(store.getProfile('dino').discoveryWorld.unseenExperimentIds).toEqual([]);
+    expect(store.getProfile('dino').discoveryWorld.unseenCosmeticIds).toEqual([]);
+    expect(store.getProfile('dino').discoveryWorld.completedProjects).toEqual(['playground']);
+
+    // Settings update & sanitization
+    store.setDiscoveryWorldSettings({ labelLang: 'en', bgmEnabled: false, toddlerAssist: false });
+    expect(store.getState().discoveryWorldSettings).toEqual({
+      labelLang: 'en',
+      bgmEnabled: false,
+      toddlerAssist: false,
+    });
+    store.setDiscoveryWorldSettings({ labelLang: 'invalid' as 'id' });
+    expect(store.getState().discoveryWorldSettings.labelLang).toBe('id');
+    store.setDiscoveryWorldSettings({ labelLang: 'off' });
+
+    // Parent Gate Unlock All on sibling profile
+    store.unlockAllDiscoveryWorld('fox', ALL_DISCOVERY_STAR_IDS, ALL_DISCOVERY_COSMETIC_IDS);
+    expect(store.getProfile('fox').discoveryWorld.earnedStarIds).toHaveLength(24);
+    expect(store.getProfile('fox').discoveryWorld.unlockedCosmeticIds).toHaveLength(
+      ALL_DISCOVERY_COSMETIC_IDS.length
+    );
+
+    // Persistence check
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().discoveryWorldSettings).toEqual({
+      labelLang: 'off',
+      bgmEnabled: false,
+      toddlerAssist: false,
+    });
+    expect(reloaded.getProfile('dino').discoveryWorld.avatarGender).toBe('girl');
+    expect(reloaded.getProfile('dino').discoveryWorld.equipped.head).toBe('head-astro-star');
+    expect(reloaded.getProfile('dino').discoveryWorld.completedProjects).toEqual(['playground']);
+    expect(reloaded.getProfile('fox').discoveryWorld.earnedStarIds).toHaveLength(24);
+
+    // Reset profile clears Discovery World cleanly
+    reloaded.resetProfile('dino');
+    expect(reloaded.getProfile('dino').discoveryWorld).toEqual({
+      avatarGender: 'boy',
+      earnedStarIds: [],
+      unlockedCosmeticIds: [],
+      unseenExperimentIds: [],
+      unseenCosmeticIds: [],
+      equipped: { ...DEFAULT_DISCOVERY_COSMETICS },
+      completedProjects: [],
+    });
   });
 });

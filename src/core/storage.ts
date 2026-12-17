@@ -1,6 +1,13 @@
 import type {
   AppStorageState,
   AudioSettings,
+  DiscoveryAvatarGender,
+  DiscoveryCosmeticSlot,
+  DiscoveryEquippedCosmetics,
+  DiscoveryLabelLang,
+  DiscoveryWorldProgress,
+  DiscoveryWorldSettings,
+  DiscoveryZoneId,
   JellyBlocksMode,
   JellyBlocksProgress,
   LogicIslandPlacement,
@@ -45,7 +52,7 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 14;
+const CURRENT_VERSION = 15;
 
 /**
  * Legacy mini-games shipped before the New Game announcement system.
@@ -108,6 +115,33 @@ export const TANK_ROYALE_UPGRADE_KEYS: readonly TankRoyaleUpgradeKey[] = [
 export const DEFAULT_TANK_ROYALE_SKIN_ID = 'cobalt';
 export const MAX_TANK_ROYALE_UPGRADE_LEVEL = 5;
 export const TOTAL_TANK_ROYALE_STAGES = 20;
+
+export const DISCOVERY_ZONE_IDS: readonly DiscoveryZoneId[] = [
+  'human-body',
+  'solar-system',
+  'space-station',
+  'construction',
+];
+export const DEFAULT_DISCOVERY_COSMETICS: DiscoveryEquippedCosmetics = {
+  head: 'default-head',
+  outfit: 'default-outfit',
+  buddy: 'default-buddy',
+  vehiclePaint: 'default-paint',
+};
+export const DISCOVERY_STAR_MILESTONE_COSMETICS: readonly string[] = [
+  'head-astro-star',      // 2 ★
+  'outfit-rainbow-lab',   // 4 ★
+  'buddy-mint-bot',       // 6 ★
+  'head-gold-hardhat',    // 8 ★
+  'outfit-galaxy-suit',   // 10 ★
+  'paint-firetruck',      // 12 ★
+  'head-explorer-cap',    // 14 ★
+  'buddy-sunny-bot',      // 16 ★
+  'outfit-neon-vest',     // 18 ★
+  'head-crown-scientist', // 20 ★
+  'paint-galaxy',         // 22 ★
+  'buddy-star-bot',       // 24 ★
+];
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
 export const DEFAULT_MAGIC_TRACE_BRUSH_ID = 'rainbow';
@@ -386,6 +420,26 @@ export function createDefaultTankRoyaleSettings(): TankRoyaleSettings {
   };
 }
 
+export function createDefaultDiscoveryWorldProgress(): DiscoveryWorldProgress {
+  return {
+    avatarGender: 'boy',
+    earnedStarIds: [],
+    unlockedCosmeticIds: [],
+    unseenExperimentIds: [],
+    unseenCosmeticIds: [],
+    equipped: { ...DEFAULT_DISCOVERY_COSMETICS },
+    completedProjects: [],
+  };
+}
+
+export function createDefaultDiscoveryWorldSettings(): DiscoveryWorldSettings {
+  return {
+    labelLang: 'id',
+    bgmEnabled: true,
+    toddlerAssist: true,
+  };
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
@@ -403,6 +457,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     logicLand: createDefaultLogicLandProgress(),
     petPals: createDefaultPetPalsProgress(),
     tankRoyale: createDefaultTankRoyaleProgress(),
+    discoveryWorld: createDefaultDiscoveryWorldProgress(),
   };
 }
 
@@ -430,6 +485,7 @@ export function createDefaultState(): AppStorageState {
     logicLandSettings: createDefaultLogicLandSettings(),
     petPalsSettings: createDefaultPetPalsSettings(),
     tankRoyaleSettings: createDefaultTankRoyaleSettings(),
+    discoveryWorldSettings: createDefaultDiscoveryWorldSettings(),
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -1344,6 +1400,80 @@ function sanitizeTankRoyaleProgress(raw: unknown): TankRoyaleProgress {
   };
 }
 
+function sanitizeDiscoveryWorldSettings(raw: unknown): DiscoveryWorldSettings {
+  const def = createDefaultDiscoveryWorldSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<DiscoveryWorldSettings>;
+  const labelLang: DiscoveryLabelLang =
+    obj.labelLang === 'id' || obj.labelLang === 'en' || obj.labelLang === 'off'
+      ? obj.labelLang
+      : def.labelLang;
+  const bgmEnabled = typeof obj.bgmEnabled === 'boolean' ? obj.bgmEnabled : def.bgmEnabled;
+  const toddlerAssist =
+    typeof obj.toddlerAssist === 'boolean' ? obj.toddlerAssist : def.toddlerAssist;
+  return { labelLang, bgmEnabled, toddlerAssist };
+}
+
+function sanitizeDiscoveryWorldProgress(raw: unknown): DiscoveryWorldProgress {
+  const def = createDefaultDiscoveryWorldProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<DiscoveryWorldProgress>;
+
+  const avatarGender: DiscoveryAvatarGender = obj.avatarGender === 'girl' ? 'girl' : 'boy';
+  const earnedStarIds = sanitizeStringIdList(obj.earnedStarIds, []);
+  const earnedStarSet = new Set<string>(earnedStarIds);
+
+  const unlockedSet = new Set<string>(sanitizeStringIdList(obj.unlockedCosmeticIds, []));
+  const milestoneCount = Math.min(
+    DISCOVERY_STAR_MILESTONE_COSMETICS.length,
+    Math.floor(earnedStarIds.length / 2)
+  );
+  for (let i = 0; i < milestoneCount; i++) {
+    unlockedSet.add(DISCOVERY_STAR_MILESTONE_COSMETICS[i]);
+  }
+
+  const unseenExperimentIds = sanitizeStringIdList(obj.unseenExperimentIds, []).filter((id) =>
+    earnedStarSet.has(id)
+  );
+  const unseenCosmeticIds = sanitizeStringIdList(obj.unseenCosmeticIds, []).filter((id) =>
+    unlockedSet.has(id)
+  );
+
+  const rawEquipped =
+    obj.equipped && typeof obj.equipped === 'object'
+      ? (obj.equipped as Partial<DiscoveryEquippedCosmetics>)
+      : {};
+  const pickEquipped = (slot: DiscoveryCosmeticSlot): string => {
+    const val = rawEquipped[slot];
+    if (
+      typeof val === 'string' &&
+      (val === DEFAULT_DISCOVERY_COSMETICS[slot] || unlockedSet.has(val))
+    ) {
+      return val;
+    }
+    return DEFAULT_DISCOVERY_COSMETICS[slot];
+  };
+
+  const equipped: DiscoveryEquippedCosmetics = {
+    head: pickEquipped('head'),
+    outfit: pickEquipped('outfit'),
+    buddy: pickEquipped('buddy'),
+    vehiclePaint: pickEquipped('vehiclePaint'),
+  };
+
+  const completedProjects = sanitizeStringIdList(obj.completedProjects, []);
+
+  return {
+    avatarGender,
+    earnedStarIds,
+    unlockedCosmeticIds: Array.from(unlockedSet),
+    unseenExperimentIds,
+    unseenCosmeticIds,
+    equipped,
+    completedProjects,
+  };
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -1375,6 +1505,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       logicLand: sanitizeLogicLandProgress(obj.profiles?.dino?.logicLand),
       petPals: sanitizePetPalsProgress(obj.profiles?.dino?.petPals),
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.dino?.tankRoyale),
+      discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.dino?.discoveryWorld),
     },
     bunny: {
       id: 'bunny',
@@ -1392,6 +1523,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       logicLand: sanitizeLogicLandProgress(obj.profiles?.bunny?.logicLand),
       petPals: sanitizePetPalsProgress(obj.profiles?.bunny?.petPals),
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.bunny?.tankRoyale),
+      discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.bunny?.discoveryWorld),
     },
     fox: {
       id: 'fox',
@@ -1409,6 +1541,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       logicLand: sanitizeLogicLandProgress(obj.profiles?.fox?.logicLand),
       petPals: sanitizePetPalsProgress(obj.profiles?.fox?.petPals),
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.fox?.tankRoyale),
+      discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.fox?.discoveryWorld),
     },
   };
 
@@ -1444,6 +1577,7 @@ function sanitizeState(raw: unknown): AppStorageState {
     logicLandSettings: sanitizeLogicLandSettings(obj.logicLandSettings),
     petPalsSettings: sanitizePetPalsSettings(obj.petPalsSettings),
     tankRoyaleSettings: sanitizeTankRoyaleSettings(obj.tankRoyaleSettings),
+    discoveryWorldSettings: sanitizeDiscoveryWorldSettings(obj.discoveryWorldSettings),
     profiles,
   };
 }
@@ -3241,6 +3375,160 @@ export class AppStore {
       ...prev,
       highestUnlockedStage: Math.max(prev.highestUnlockedStage, totalStages),
       unlockedTankIds: [...TANK_ROYALE_IDS],
+    });
+  }
+
+  // ---- Discovery World ----
+
+  setDiscoveryWorldSettings(patch: Partial<DiscoveryWorldSettings>): void {
+    this.state = {
+      ...this.state,
+      discoveryWorldSettings: sanitizeDiscoveryWorldSettings({
+        ...this.state.discoveryWorldSettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  private updateDiscoveryWorld(profileId: ProfileId, next: DiscoveryWorldProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          discoveryWorld: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordDiscoveryStar(
+    profileId: ProfileId,
+    starId: string,
+    isExperiment: boolean
+  ): { newlyEarnedStar: boolean; newlyUnlockedCosmetics: string[] } {
+    if (!starId) {
+      return { newlyEarnedStar: false, newlyUnlockedCosmetics: [] };
+    }
+    const prev = this.state.profiles[profileId].discoveryWorld;
+    if (prev.earnedStarIds.includes(starId)) {
+      return { newlyEarnedStar: false, newlyUnlockedCosmetics: [] };
+    }
+
+    const nextEarned = [...prev.earnedStarIds, starId];
+    const nextUnseenExp =
+      isExperiment && !prev.unseenExperimentIds.includes(starId)
+        ? [...prev.unseenExperimentIds, starId]
+        : prev.unseenExperimentIds;
+
+    const milestonesReached = Math.min(
+      DISCOVERY_STAR_MILESTONE_COSMETICS.length,
+      Math.floor(nextEarned.length / 2)
+    );
+    const nextUnlockedCosmetics = [...prev.unlockedCosmeticIds];
+    const nextUnseenCosmetics = [...prev.unseenCosmeticIds];
+    const newlyUnlockedCosmetics: string[] = [];
+
+    for (let i = 0; i < milestonesReached; i++) {
+      const cosmeticId = DISCOVERY_STAR_MILESTONE_COSMETICS[i];
+      if (!nextUnlockedCosmetics.includes(cosmeticId)) {
+        nextUnlockedCosmetics.push(cosmeticId);
+        newlyUnlockedCosmetics.push(cosmeticId);
+        if (!nextUnseenCosmetics.includes(cosmeticId)) {
+          nextUnseenCosmetics.push(cosmeticId);
+        }
+      }
+    }
+
+    this.updateDiscoveryWorld(profileId, {
+      ...prev,
+      earnedStarIds: nextEarned,
+      unlockedCosmeticIds: nextUnlockedCosmetics,
+      unseenExperimentIds: nextUnseenExp,
+      unseenCosmeticIds: nextUnseenCosmetics,
+    });
+
+    return { newlyEarnedStar: true, newlyUnlockedCosmetics };
+  }
+
+  recordDiscoveryProjectCompleted(profileId: ProfileId, projectId: string): void {
+    if (!projectId) return;
+    const prev = this.state.profiles[profileId].discoveryWorld;
+    if (prev.completedProjects.includes(projectId)) return;
+    this.updateDiscoveryWorld(profileId, {
+      ...prev,
+      completedProjects: [...prev.completedProjects, projectId],
+    });
+  }
+
+  setDiscoveryAvatar(profileId: ProfileId, gender: DiscoveryAvatarGender): void {
+    const clean: DiscoveryAvatarGender = gender === 'girl' ? 'girl' : 'boy';
+    const prev = this.state.profiles[profileId].discoveryWorld;
+    if (prev.avatarGender === clean) return;
+    this.updateDiscoveryWorld(profileId, {
+      ...prev,
+      avatarGender: clean,
+    });
+  }
+
+  equipDiscoveryCosmetic(
+    profileId: ProfileId,
+    slot: DiscoveryCosmeticSlot,
+    cosmeticId: string
+  ): void {
+    const prev = this.state.profiles[profileId].discoveryWorld;
+    const isDefault = cosmeticId === DEFAULT_DISCOVERY_COSMETICS[slot];
+    if (!isDefault && !prev.unlockedCosmeticIds.includes(cosmeticId)) return;
+    if (prev.equipped[slot] === cosmeticId) return;
+    this.updateDiscoveryWorld(profileId, {
+      ...prev,
+      equipped: {
+        ...prev.equipped,
+        [slot]: cosmeticId,
+      },
+    });
+  }
+
+  markDiscoveryJournalSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].discoveryWorld;
+    if (prev.unseenExperimentIds.length === 0) return;
+    this.updateDiscoveryWorld(profileId, {
+      ...prev,
+      unseenExperimentIds: [],
+    });
+  }
+
+  markDiscoveryCosmeticsSeen(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].discoveryWorld;
+    if (prev.unseenCosmeticIds.length === 0) return;
+    this.updateDiscoveryWorld(profileId, {
+      ...prev,
+      unseenCosmeticIds: [],
+    });
+  }
+
+  unlockAllDiscoveryWorld(
+    profileId: ProfileId,
+    allStarIds: readonly string[],
+    allCosmeticIds: readonly string[]
+  ): void {
+    const prev = this.state.profiles[profileId].discoveryWorld;
+    const mergedStars = Array.from(
+      new Set([...prev.earnedStarIds, ...allStarIds.filter((s) => typeof s === 'string' && s.length > 0)])
+    );
+    const mergedCosmetics = Array.from(
+      new Set([
+        ...prev.unlockedCosmeticIds,
+        ...allCosmeticIds.filter((s) => typeof s === 'string' && s.length > 0),
+      ])
+    );
+    this.updateDiscoveryWorld(profileId, {
+      ...prev,
+      earnedStarIds: mergedStars,
+      unlockedCosmeticIds: mergedCosmetics,
     });
   }
 

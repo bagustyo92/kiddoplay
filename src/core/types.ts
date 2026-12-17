@@ -324,6 +324,37 @@ export interface TankRoyaleSettings {
   bgmEnabled: boolean;
 }
 
+export type DiscoveryZoneId = 'human-body' | 'solar-system' | 'space-station' | 'construction';
+
+export type DiscoveryAvatarGender = 'boy' | 'girl';
+
+export type DiscoveryLabelLang = 'id' | 'en' | 'off';
+
+export type DiscoveryCosmeticSlot = 'head' | 'outfit' | 'buddy' | 'vehiclePaint';
+
+export interface DiscoveryEquippedCosmetics {
+  head: string;
+  outfit: string;
+  buddy: string;
+  vehiclePaint: string;
+}
+
+export interface DiscoveryWorldProgress {
+  avatarGender: DiscoveryAvatarGender;
+  earnedStarIds: string[];
+  unlockedCosmeticIds: string[];
+  unseenExperimentIds: string[];
+  unseenCosmeticIds: string[];
+  equipped: DiscoveryEquippedCosmetics;
+  completedProjects: string[];
+}
+
+export interface DiscoveryWorldSettings {
+  labelLang: DiscoveryLabelLang;
+  bgmEnabled: boolean;
+  toddlerAssist: boolean;
+}
+
 export interface ProfileData {
   id: ProfileId;
   /** Game IDs this profile has already opened (drives automatic New Game announcements) */
@@ -342,6 +373,7 @@ export interface ProfileData {
   logicLand: LogicLandProgress;
   petPals: PetPalsProgress;
   tankRoyale: TankRoyaleProgress;
+  discoveryWorld: DiscoveryWorldProgress;
 }
 
 export interface AudioSettings {
@@ -383,6 +415,8 @@ export interface AppStorageState {
   petPalsSettings: PetPalsSettings;
   /** Tank Royale global parent-configurable settings */
   tankRoyaleSettings: TankRoyaleSettings;
+  /** Discovery World global parent-configurable settings */
+  discoveryWorldSettings: DiscoveryWorldSettings;
   profiles: Record<ProfileId, ProfileData>;
 }
 

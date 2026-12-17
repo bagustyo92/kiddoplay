@@ -1,7 +1,8 @@
 import { audioManager } from '../core/audio';
 import { getProfileDef } from '../core/profiles';
-import { appStore } from '../core/storage';
+import { DISCOVERY_STAR_MILESTONE_COSMETICS, appStore } from '../core/storage';
 import type {
+  DiscoveryLabelLang,
   LogicLabelLang,
   LogicWorldId,
   MathPlaySkillId,
@@ -78,6 +79,8 @@ export interface ParentGateOptions {
   allLogicLandToyIds?: readonly string[];
   allPetAccessoryIds?: readonly string[];
   totalTankRoyaleStages?: number;
+  allDiscoveryStarIds?: readonly string[];
+  allDiscoveryCosmeticIds?: readonly string[];
   onClose: () => void;
 }
 
@@ -101,6 +104,8 @@ export function openParentGateModal({
   allLogicLandToyIds = [],
   allPetAccessoryIds = [],
   totalTankRoyaleStages = 20,
+  allDiscoveryStarIds = [],
+  allDiscoveryCosmeticIds = [],
   onClose,
 }: ParentGateOptions): () => void {
   const overlay = document.createElement('div');
@@ -188,6 +193,12 @@ export function openParentGateModal({
     const tankProg = state.profiles[activeId].tankRoyale;
     const tankSettings = state.tankRoyaleSettings;
     const tankStarsTotal = Object.values(tankProg.starsByStage).reduce((sum, s) => sum + s, 0);
+    const discoveryProg = state.profiles[activeId].discoveryWorld;
+    const discoverySettings = state.discoveryWorldSettings;
+    const discoveryTotalStars = allDiscoveryStarIds.length || 24;
+    const discoveryCostumesUnlocked = DISCOVERY_STAR_MILESTONE_COSMETICS.filter((id) =>
+      discoveryProg.unlockedCosmeticIds.includes(id)
+    ).length;
 
     overlay.innerHTML = `
       <div class="modal-card parent-card" role="dialog" aria-modal="true" aria-label="Parent Settings">
@@ -555,6 +566,36 @@ export function openParentGateModal({
         }
 
         ${
+          showGame('discovery-world')
+            ? `<div class="parent-section">
+          <div class="parent-profile-heading">
+            <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
+            <h3>${profileDef.label}'s Discovery World (${discoveryProg.earnedStarIds.length}/${discoveryTotalStars} ★ · ${discoveryCostumesUnlocked}/${DISCOVERY_STAR_MILESTONE_COSMETICS.length} Costumes)</h3>
+          </div>
+          <p class="parent-hint">Object &amp; Experiment Labels (100% Icon Navigation — Zero TTS):</p>
+          <div class="parent-tier-group" role="group" aria-label="Discovery World Label Language">
+            <button type="button" class="parent-tier-btn ${discoverySettings.labelLang === 'id' ? 'active' : ''}" data-dw-lang="id">🇮🇩 ID</button>
+            <button type="button" class="parent-tier-btn ${discoverySettings.labelLang === 'en' ? 'active' : ''}" data-dw-lang="en">🇬🇧 EN</button>
+            <button type="button" class="parent-tier-btn ${discoverySettings.labelLang === 'off' ? 'active' : ''}" data-dw-lang="off">🖼️ Icon-Only</button>
+          </div>
+          <div class="parent-row" style="margin: 8px 0;">
+            <label class="toggle-chip">
+              <input type="checkbox" class="dw-bgm-toggle" ${discoverySettings.bgmEnabled ? 'checked' : ''} />
+              <span>Discovery World Music</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" class="dw-toddler-toggle" ${discoverySettings.toddlerAssist ? 'checked' : ''} />
+              <span>Toddler Assist (Wider Snap &amp; Tap-to-Drive)</span>
+            </label>
+          </div>
+          <div class="unlock-grid" style="margin-top: 8px;">
+            <button class="small-action-btn primary" data-unlock-discovery-world="1" type="button" style="grid-column: 1 / -1;">Unlock All ${discoveryTotalStars} ★ &amp; ${DISCOVERY_STAR_MILESTONE_COSMETICS.length} Costumes</button>
+          </div>
+        </div>`
+            : ''
+        }
+
+        ${
           activeGameId && !showAllGames
             ? `<div class="parent-section">
                 <button class="small-action-btn" data-show-all-games="1" type="button" style="width: 100%;">⚙️ Show Settings for All Games</button>
@@ -866,6 +907,37 @@ export function openParentGateModal({
       audioManager.playAchievementUnlock();
       renderSettings();
     });
+
+    overlay.querySelectorAll<HTMLButtonElement>('[data-dw-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lang = btn.dataset.dwLang as DiscoveryLabelLang | undefined;
+        if (lang === 'id' || lang === 'en' || lang === 'off') {
+          appStore.setDiscoveryWorldSettings({ labelLang: lang });
+          audioManager.playTap();
+          renderSettings();
+        }
+      });
+    });
+
+    overlay.querySelector<HTMLInputElement>('.dw-bgm-toggle')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      appStore.setDiscoveryWorldSettings({ bgmEnabled: checked });
+      audioManager.playTap();
+    });
+
+    overlay.querySelector<HTMLInputElement>('.dw-toddler-toggle')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      appStore.setDiscoveryWorldSettings({ toddlerAssist: checked });
+      audioManager.playTap();
+    });
+
+    overlay
+      .querySelector<HTMLButtonElement>('[data-unlock-discovery-world]')
+      ?.addEventListener('click', () => {
+        appStore.unlockAllDiscoveryWorld(activeId, allDiscoveryStarIds, allDiscoveryCosmeticIds);
+        audioManager.playAchievementUnlock();
+        renderSettings();
+      });
 
     overlay.querySelector<HTMLButtonElement>('[data-show-all-games]')?.addEventListener('click', () => {
       showAllGames = true;

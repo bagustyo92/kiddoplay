@@ -5,6 +5,7 @@ import { appStore } from './core/storage';
 import type { MiniGameDefinition, MiniGameHandle, ProfileId } from './core/types';
 import { TOTAL_ROLL_LEVELS } from './games/bouncy-roll/levels';
 import { ALL_BALL_SKIN_IDS } from './games/bouncy-roll/skins';
+import { ALL_DISCOVERY_COSMETIC_IDS, ALL_DISCOVERY_STAR_IDS } from './games/discovery-world/catalog';
 import { TOTAL_LOGIC_LAND_STAGES } from './games/logic-land/catalog';
 import { ALL_WONDER_TOY_IDS } from './games/logic-land/island';
 import { TOTAL_MAGIC_TRACE_SHEETS } from './games/magic-trace/catalog';
@@ -80,6 +81,8 @@ function openParentSettings(): void {
     allLogicLandToyIds: ALL_WONDER_TOY_IDS,
     allPetAccessoryIds: ALL_PET_ACCESSORY_IDS,
     totalTankRoyaleStages: TOTAL_TANK_ROYALE_STAGES,
+    allDiscoveryStarIds: ALL_DISCOVERY_STAR_IDS,
+    allDiscoveryCosmeticIds: ALL_DISCOVERY_COSMETIC_IDS,
     onClose: () => {
       closeParentGate = null;
     },
