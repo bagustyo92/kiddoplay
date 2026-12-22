@@ -1,9 +1,11 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS, renderAvatarSvg } from '../../ui/icons';
+import { renderAvatarSvg } from '../../ui/icons';
+import { holdFocus } from './dialog';
 import { createRaceState, stepRace, TURBO_DURATION } from './engine';
-import { getAffordableTurboCar, renderTurboCarPreviewSvg } from './garage';
+import { getAffordableTurboCar } from './garage';
+import { CONTROL_ICONS, OBJECT_ICONS, renderCarIllustrationSvg } from './icons';
 import { getTurboLevel, getTurboWorldTheme, TOTAL_TURBO_LEVELS } from './levels';
 import { TinyTurboRenderer } from './renderer';
 import type {
@@ -20,17 +22,18 @@ export interface TurboPlayViewOptions {
   onBackToMap: () => void;
   onNextLevel: (nextLevelId: number) => void;
   onReplay: () => void;
-  onOpenGarage: () => void;
+  onOpenGarage: (onAfterClose?: () => void) => void;
 }
 
-const TURBO_RING_RADIUS = 40;
+const TURBO_RING_RADIUS = 38;
 const TURBO_RING_CIRCUMFERENCE = 2 * Math.PI * TURBO_RING_RADIUS;
+const STARS = [1, 2, 3] as const;
 
-function formatPlaceBadge(place: number): { icon: string; label: string; cls: string } {
-  if (place === 1) return { icon: '🥇', label: '1', cls: 'pos-1' };
-  if (place === 2) return { icon: '🥈', label: '2', cls: 'pos-2' };
-  if (place === 3) return { icon: '🥉', label: '3', cls: 'pos-3' };
-  return { icon: '🏁', label: String(place), cls: 'pos-4' };
+function placeBadgeInfo(place: number): { icon: string; label: string; cls: string } {
+  if (place === 1) return { icon: OBJECT_ICONS.medal1, label: '1', cls: 'is-pos-1' };
+  if (place === 2) return { icon: OBJECT_ICONS.medal2, label: '2', cls: 'is-pos-2' };
+  if (place === 3) return { icon: OBJECT_ICONS.medal3, label: '3', cls: 'is-pos-3' };
+  return { icon: OBJECT_ICONS.checkeredFlag, label: String(place), cls: 'is-pos-4' };
 }
 
 function formatOrdinal(place: number): string {
@@ -40,11 +43,11 @@ function formatOrdinal(place: number): string {
   return `${place}th`;
 }
 
-function formatPodiumTitle(place: number): { emoji: string; ordinal: string; cls: string } {
-  if (place === 1) return { emoji: '🏆', ordinal: '1st', cls: 'podium-1' };
-  if (place === 2) return { emoji: '🥈', ordinal: '2nd', cls: 'podium-2' };
-  if (place === 3) return { emoji: '🥉', ordinal: '3rd', cls: 'podium-3' };
-  return { emoji: '🎉', ordinal: formatOrdinal(place), cls: 'podium-4' };
+function podiumRankInfo(place: number): { icon: string; ordinal: string; cls: string } {
+  if (place === 1) return { icon: OBJECT_ICONS.trophy, ordinal: '1st', cls: 'is-podium-1' };
+  if (place === 2) return { icon: OBJECT_ICONS.medal2, ordinal: '2nd', cls: 'is-podium-2' };
+  if (place === 3) return { icon: OBJECT_ICONS.medal3, ordinal: '3rd', cls: 'is-podium-3' };
+  return { icon: OBJECT_ICONS.checkeredFlag, ordinal: formatOrdinal(place), cls: 'is-podium-4' };
 }
 
 export function mountTurboPlayView({
@@ -77,131 +80,139 @@ export function mountTurboPlayView({
   };
 
   const bossRival = raceState.rivals.find((r) => r.isBoss) ?? null;
-  const initPlace = formatPlaceBadge(raceState.player.place);
+  const initPlace = placeBadgeInfo(raceState.player.place);
 
   container.innerHTML = `
-    <div class="play-screen tt-play-screen" style="background: ${worldTheme.skyTop};">
-      <canvas class="play-canvas tt-canvas"></canvas>
+    <div class="tt-root tt-play" style="background: ${worldTheme.skyTop};">
+      <div class="tt-field">
+        <canvas class="tt-canvas" role="img" aria-label="Tiny Turbo race track"></canvas>
+      </div>
 
-      <div class="play-hud tt-hud">
-        <div class="hud-left tt-hud-left">
-          <button class="icon-btn back-btn" type="button" aria-label="Back to Map">
-            ${ICONS.back}
+      <div class="tt-hud-top">
+        <div class="tt-hud-left">
+          <button class="tt-btn" type="button" data-act="map" aria-label="Back to map">
+            ${CONTROL_ICONS.map}
           </button>
-          <div class="tt-pos-badge ${initPlace.cls}" aria-label="Position ${raceState.player.place}">
-            <span class="tt-pos-medal" aria-hidden="true">${initPlace.icon}</span>
+          <div class="tt-pos-roundel ${initPlace.cls}" role="img" aria-label="Position ${raceState.player.place}">
+            <span class="tt-pos-icon">${initPlace.icon}</span>
             <span class="tt-pos-num">${initPlace.label}</span>
           </div>
         </div>
 
-        <div class="tt-progress-pill" aria-hidden="true">
+        <div class="tt-progress" aria-hidden="true">
           <div class="tt-progress-track">
             <div class="tt-progress-fill"></div>
             ${raceState.rivals
               .filter((r) => !r.isBoss)
-              .map(
-                (r) =>
-                  `<span class="tt-rival-dot" data-rival-id="${r.id}" style="left:0%"></span>`
-              )
+              .map((r) => `<span class="tt-rival-dot" data-rival-id="${r.id}" style="left:0%"></span>`)
               .join('')}
             ${
               bossRival
-                ? `<span class="tt-boss-marker" data-rival-id="${bossRival.id}" style="left:0%">👑</span>`
+                ? `<span class="tt-boss-marker" data-rival-id="${bossRival.id}" style="left:0%">${OBJECT_ICONS.crown}</span>`
                 : ''
             }
             <span class="tt-player-marker" style="left:0%">
-              <span class="tt-player-marker-avatar">${renderAvatarSvg(profileId)}</span>
+              <span class="tt-player-avatar">${renderAvatarSvg(profileId)}</span>
             </span>
           </div>
-          <span class="tt-progress-flag">🏁</span>
+          <span class="tt-progress-flag">${OBJECT_ICONS.checkeredFlag}</span>
         </div>
 
-        <div class="hud-right tt-hud-right">
+        <div class="tt-hud-right">
           <div class="tt-coin-wrap">
-            <div class="tt-coin-pill" aria-label="Coins">
-              <span aria-hidden="true">🪙</span>
+            <div class="tt-coin-plate" role="img" aria-label="0 coins">
+              <span class="tt-coin-ico">${OBJECT_ICONS.coin}</span>
               <span class="tt-coin-val">0</span>
             </div>
           </div>
-          <button class="icon-btn mute-btn" type="button" aria-label="Toggle Sound">
-            ${appState.audio.muted ? ICONS.soundOff : ICONS.soundOn}
-          </button>
+          <button class="tt-btn" type="button" data-act="sound" aria-label="Sound"></button>
         </div>
       </div>
 
-      <div class="tt-alert-layer" aria-live="polite" aria-atomic="true"></div>
+      <div class="tt-alert-layer" role="status" aria-live="polite" aria-atomic="true"></div>
 
       <div class="tt-countdown-overlay" aria-live="polite">
-        <div class="tt-traffic-light">
-          <span class="tt-lamp tt-lamp-red on"></span>
+        <div class="tt-traffic-light" aria-hidden="true">
+          <span class="tt-lamp tt-lamp-red is-on"></span>
           <span class="tt-lamp tt-lamp-yellow"></span>
           <span class="tt-lamp tt-lamp-green"></span>
         </div>
-        <div class="tt-countdown-label is-red">3</div>
+        <div class="tt-countdown-roundel is-red">3</div>
       </div>
 
       ${
         raceState.difficulty === 'pro'
-          ? `<div class="tt-pro-hint hidden" aria-hidden="true">
-               <span class="tt-pro-hand">👇</span>
-               <span class="tt-pro-flame">🔥</span>
+          ? `<div class="tt-hint tt-hint-pro is-hidden" aria-hidden="true">
+               <span class="tt-hint-ico">${OBJECT_ICONS.pedalHold}</span>
              </div>`
           : levelId === 1
-            ? `<div class="tt-drag-hint hidden" aria-hidden="true">
-                 <div class="swipe-hint-track">
-                   <div class="swipe-hint-hand">👆</div>
-                 </div>
+            ? `<div class="tt-hint tt-hint-steer is-hidden" aria-hidden="true">
+                 <span class="tt-hint-track"></span>
+                 <span class="tt-hint-hand">${OBJECT_ICONS.handSwipe}</span>
                </div>`
             : ''
       }
 
-      <button
-        class="tt-turbo-btn"
-        type="button"
-        aria-label="Turbo Boost"
-      >
-        <svg class="tt-turbo-ring" viewBox="0 0 92 92" aria-hidden="true">
-          <circle class="tt-turbo-ring-bg" cx="46" cy="46" r="${TURBO_RING_RADIUS}" />
-          <circle
-            class="tt-turbo-ring-fill"
-            cx="46"
-            cy="46"
-            r="${TURBO_RING_RADIUS}"
-            stroke-dasharray="${TURBO_RING_CIRCUMFERENCE.toFixed(2)}"
-            stroke-dashoffset="${TURBO_RING_CIRCUMFERENCE.toFixed(2)}"
-          />
-        </svg>
-        <span class="tt-turbo-bolt" aria-hidden="true">⚡</span>
-      </button>
+      <div class="tt-hud-bottom">
+        <div class="tt-steer-pad" role="group" aria-label="Steering">
+          <button class="tt-steer-btn" type="button" data-steer="left" aria-label="Steer left">
+            ${CONTROL_ICONS.steerLeft}
+          </button>
+          <button class="tt-steer-btn" type="button" data-steer="right" aria-label="Steer right">
+            ${CONTROL_ICONS.steerRight}
+          </button>
+        </div>
+
+        <button class="tt-turbo-btn" type="button" aria-label="Turbo boost">
+          <svg class="tt-turbo-ring" viewBox="0 0 88 88" aria-hidden="true">
+            <circle class="tt-turbo-ring-bg" cx="44" cy="44" r="${TURBO_RING_RADIUS}"/>
+            <circle
+              class="tt-turbo-ring-fill"
+              cx="44"
+              cy="44"
+              r="${TURBO_RING_RADIUS}"
+              stroke-dasharray="${TURBO_RING_CIRCUMFERENCE.toFixed(2)}"
+              stroke-dashoffset="${TURBO_RING_CIRCUMFERENCE.toFixed(2)}"
+              transform="rotate(-90 44 44)"
+            />
+          </svg>
+          <span class="tt-turbo-bolt">${OBJECT_ICONS.bolt}</span>
+        </button>
+      </div>
     </div>
   `;
 
-  const screenEl = container.querySelector<HTMLDivElement>('.tt-play-screen')!;
-  const canvas = container.querySelector<HTMLCanvasElement>('.tt-canvas')!;
-  const posBadgeEl = container.querySelector<HTMLDivElement>('.tt-pos-badge')!;
-  const posMedalEl = container.querySelector<HTMLSpanElement>('.tt-pos-medal')!;
-  const posNumEl = container.querySelector<HTMLSpanElement>('.tt-pos-num')!;
-  const progressFillEl = container.querySelector<HTMLDivElement>('.tt-progress-fill')!;
-  const playerMarkerEl = container.querySelector<HTMLSpanElement>('.tt-player-marker')!;
+  const find = <T extends Element>(selector: string): T => container.querySelector<T>(selector)!;
+  const screenEl = find<HTMLDivElement>('.tt-play');
+  const canvas = find<HTMLCanvasElement>('.tt-canvas');
+  const hudTopEl = find<HTMLElement>('.tt-hud-top');
+  const hudBottomEl = find<HTMLElement>('.tt-hud-bottom');
+  const posRoundelEl = find<HTMLDivElement>('.tt-pos-roundel');
+  const posIconEl = find<HTMLSpanElement>('.tt-pos-icon');
+  const posNumEl = find<HTMLSpanElement>('.tt-pos-num');
+  const progressFillEl = find<HTMLDivElement>('.tt-progress-fill');
+  const playerMarkerEl = find<HTMLSpanElement>('.tt-player-marker');
   const rivalMarkerEls = new Map<string, HTMLElement>();
   container.querySelectorAll<HTMLElement>('[data-rival-id]').forEach((el) => {
     if (el.dataset.rivalId) rivalMarkerEls.set(el.dataset.rivalId, el);
   });
-  const coinWrapEl = container.querySelector<HTMLDivElement>('.tt-coin-wrap')!;
-  const coinPillEl = container.querySelector<HTMLDivElement>('.tt-coin-pill')!;
-  const coinValEl = container.querySelector<HTMLSpanElement>('.tt-coin-val')!;
-  const alertLayerEl = container.querySelector<HTMLDivElement>('.tt-alert-layer')!;
-  const muteBtn = container.querySelector<HTMLButtonElement>('.mute-btn')!;
-  const backBtn = container.querySelector<HTMLButtonElement>('.back-btn')!;
-  const turboBtn = container.querySelector<HTMLButtonElement>('.tt-turbo-btn')!;
-  const turboRingFill = container.querySelector<SVGCircleElement>('.tt-turbo-ring-fill')!;
-  const countdownOverlayEl = container.querySelector<HTMLDivElement>('.tt-countdown-overlay')!;
-  const lampRedEl = container.querySelector<HTMLSpanElement>('.tt-lamp-red')!;
-  const lampYellowEl = container.querySelector<HTMLSpanElement>('.tt-lamp-yellow')!;
-  const lampGreenEl = container.querySelector<HTMLSpanElement>('.tt-lamp-green')!;
-  const countdownLabelEl = container.querySelector<HTMLDivElement>('.tt-countdown-label')!;
-  const dragHintEl = container.querySelector<HTMLDivElement>('.tt-drag-hint');
-  const proHintEl = container.querySelector<HTMLDivElement>('.tt-pro-hint');
+  const coinWrapEl = find<HTMLDivElement>('.tt-coin-wrap');
+  const coinPlateEl = find<HTMLDivElement>('.tt-coin-plate');
+  const coinValEl = find<HTMLSpanElement>('.tt-coin-val');
+  const alertLayerEl = find<HTMLDivElement>('.tt-alert-layer');
+  const soundBtn = find<HTMLButtonElement>('[data-act="sound"]');
+  const mapBtn = find<HTMLButtonElement>('[data-act="map"]');
+  const steerLeftBtn = find<HTMLButtonElement>('[data-steer="left"]');
+  const steerRightBtn = find<HTMLButtonElement>('[data-steer="right"]');
+  const turboBtn = find<HTMLButtonElement>('.tt-turbo-btn');
+  const turboRingFill = find<SVGCircleElement>('.tt-turbo-ring-fill');
+  const countdownOverlayEl = find<HTMLDivElement>('.tt-countdown-overlay');
+  const lampRedEl = find<HTMLSpanElement>('.tt-lamp-red');
+  const lampYellowEl = find<HTMLSpanElement>('.tt-lamp-yellow');
+  const lampGreenEl = find<HTMLSpanElement>('.tt-lamp-green');
+  const countdownRoundelEl = find<HTMLDivElement>('.tt-countdown-roundel');
+  const steerHintEl = container.querySelector<HTMLDivElement>('.tt-hint-steer');
+  const proHintEl = container.querySelector<HTMLDivElement>('.tt-hint-pro');
 
   const renderer: TurboRendererLike = new TinyTurboRenderer(canvas, raceState, cosmetics);
 
@@ -221,42 +232,40 @@ export function mountTurboPlayView({
   window.addEventListener('resize', handleResize);
 
   // -------------------------------------------------------------------------
-  // Touch & Mouse Relative Drag + Turbo Button + Keyboard Controls
+  // Multi-touch Drag + Steer Pad + Turbo Dial + Keyboard Controls
   // -------------------------------------------------------------------------
   const activePointers = new Map<number, number>();
   let steerPointerId: number | null = null;
   let accumSteerDelta = 0;
+  let leftPadPointers = new Set<number>();
+  let rightPadPointers = new Set<number>();
   let turboPressedQueued = false;
   const keys = new Set<string>();
-  let dragHintDismissed = false;
+  let steerHintDismissed = false;
   let proHintDismissed = false;
 
-  const dismissDragHint = () => {
-    if (dragHintDismissed) return;
-    dragHintDismissed = true;
-    dragHintEl?.classList.add('hidden');
+  const dismissSteerHint = () => {
+    if (steerHintDismissed) return;
+    steerHintDismissed = true;
+    steerHintEl?.classList.add('is-hidden');
   };
 
   const dismissProHint = () => {
     if (proHintDismissed) return;
     proHintDismissed = true;
-    proHintEl?.classList.add('hidden');
+    proHintEl?.classList.add('is-hidden');
   };
 
   const onCanvasPointerDown = (e: PointerEvent) => {
     audioManager.unlock();
-    dismissDragHint();
-    if (raceState.phase === 'racing') {
-      dismissProHint();
-    }
+    dismissSteerHint();
+    if (raceState.phase === 'racing') dismissProHint();
     activePointers.set(e.pointerId, e.clientX);
-    if (steerPointerId === null) {
-      steerPointerId = e.pointerId;
-    }
+    if (steerPointerId === null) steerPointerId = e.pointerId;
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic pointer events
+      // Ignore synthetic events
     }
   };
 
@@ -286,17 +295,58 @@ export function mountTurboPlayView({
   canvas.addEventListener('pointercancel', releaseCanvasPointer);
   canvas.addEventListener('lostpointercapture', releaseCanvasPointer);
 
+  const bindSteerButton = (btn: HTMLButtonElement, bucket: Set<number>) => {
+    const down = (e: PointerEvent) => {
+      e.stopPropagation();
+      audioManager.unlock();
+      dismissSteerHint();
+      if (raceState.phase === 'racing') dismissProHint();
+      bucket.add(e.pointerId);
+      btn.dataset.pressed = '';
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic events
+      }
+    };
+    const up = (e: PointerEvent) => {
+      if (!bucket.delete(e.pointerId)) return;
+      if (bucket.size === 0) delete btn.dataset.pressed;
+    };
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up);
+    return () => {
+      btn.removeEventListener('pointerdown', down);
+      btn.removeEventListener('pointerup', up);
+      btn.removeEventListener('pointercancel', up);
+      btn.removeEventListener('lostpointercapture', up);
+    };
+  };
+
+  const unbindLeft = bindSteerButton(steerLeftBtn, leftPadPointers);
+  const unbindRight = bindSteerButton(steerRightBtn, rightPadPointers);
+
+  const triggerTurbo = () => {
+    audioManager.unlock();
+    turboPressedQueued = true;
+    turboBtn.dataset.pressed = '';
+    schedule(() => {
+      delete turboBtn.dataset.pressed;
+    }, 160);
+  };
+
   const onTurboPointerDown = (e: PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    audioManager.unlock();
-    turboPressedQueued = true;
-    turboBtn.classList.add('pressed');
-    window.setTimeout(() => {
-      if (!disposed) turboBtn.classList.remove('pressed');
-    }, 160);
+    triggerTurbo();
   };
   turboBtn.addEventListener('pointerdown', onTurboPointerDown);
+  const onTurboClick = (e: MouseEvent) => {
+    if (e.detail === 0) triggerTurbo();
+  };
+  turboBtn.addEventListener('click', onTurboClick);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (
@@ -304,8 +354,12 @@ export function mountTurboPlayView({
         e.code
       )
     ) {
+      // Allow focused HUD buttons (like Map / Sound) to receive Space normally
+      if (e.code === 'Space' && e.target instanceof HTMLButtonElement && e.target !== turboBtn) {
+        return;
+      }
       audioManager.unlock();
-      dismissDragHint();
+      dismissSteerHint();
       if (raceState.phase === 'racing' && (e.code === 'ArrowUp' || e.code === 'KeyW')) {
         dismissProHint();
       }
@@ -326,6 +380,10 @@ export function mountTurboPlayView({
   const onWindowBlur = () => {
     keys.clear();
     activePointers.clear();
+    leftPadPointers.clear();
+    rightPadPointers.clear();
+    delete steerLeftBtn.dataset.pressed;
+    delete steerRightBtn.dataset.pressed;
     steerPointerId = null;
   };
 
@@ -333,33 +391,44 @@ export function mountTurboPlayView({
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onWindowBlur);
 
-  const onBackClick = () => {
+  const dropPointerFocus = (e: MouseEvent) => {
+    if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+  };
+
+  const onMapClick = () => {
     audioManager.unlock();
     audioManager.playTap();
     onBackToMap();
   };
-  backBtn.addEventListener('click', onBackClick);
+  mapBtn.addEventListener('click', onMapClick);
 
-  const onMuteClick = () => {
+  const syncSound = (muted: boolean) => {
+    soundBtn.innerHTML = muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
+    soundBtn.setAttribute('aria-pressed', String(!muted));
+  };
+  syncSound(appState.audio.muted);
+
+  const onSoundClick = (e: MouseEvent) => {
     audioManager.unlock();
     const muted = appStore.toggleMute();
     audioManager.applySettings(appStore.getState().audio);
     if (!muted) audioManager.playTap();
+    syncSound(muted);
+    dropPointerFocus(e);
   };
-  muteBtn.addEventListener('click', onMuteClick);
+  soundBtn.addEventListener('click', onSoundClick);
 
-  const unsubAudio = appStore.subscribe((next) => {
-    muteBtn.innerHTML = next.audio.muted ? ICONS.soundOff : ICONS.soundOn;
-  });
+  const unsubAudio = appStore.subscribe((next) => syncSound(next.audio.muted));
 
   // -------------------------------------------------------------------------
-  // Timers & Lifecycle Bookkeeping
+  // Lifecycle & Timers
   // -------------------------------------------------------------------------
   let disposed = false;
   let rafId: number | null = null;
   let lastTime = performance.now();
   const timers: number[] = [];
   let unsubPodium: (() => void) | null = null;
+  let releasePodiumFocus: (() => void) | null = null;
 
   const schedule = (fn: () => void, ms: number): void => {
     const id = window.setTimeout(() => {
@@ -368,34 +437,31 @@ export function mountTurboPlayView({
     timers.push(id);
   };
 
-  // -------------------------------------------------------------------------
-  // Countdown Traffic Light UI Sync
-  // -------------------------------------------------------------------------
   const showCountdownStep = (value: number) => {
-    lampRedEl.classList.toggle('on', value === 3);
-    lampYellowEl.classList.toggle('on', value === 2);
-    lampGreenEl.classList.toggle('on', value <= 1);
+    lampRedEl.classList.toggle('is-on', value === 3);
+    lampYellowEl.classList.toggle('is-on', value === 2);
+    lampGreenEl.classList.toggle('is-on', value <= 1);
 
-    countdownLabelEl.classList.remove('is-red', 'is-yellow', 'is-green', 'is-go', 'pop');
-    void countdownLabelEl.offsetWidth;
+    countdownRoundelEl.classList.remove('is-red', 'is-yellow', 'is-green', 'is-go', 'is-pop');
+    void countdownRoundelEl.offsetWidth;
 
     if (value === 3) {
-      countdownLabelEl.textContent = '3';
-      countdownLabelEl.classList.add('is-red', 'pop');
+      countdownRoundelEl.textContent = '3';
+      countdownRoundelEl.classList.add('is-red', 'is-pop');
     } else if (value === 2) {
-      countdownLabelEl.textContent = '2';
-      countdownLabelEl.classList.add('is-yellow', 'pop');
+      countdownRoundelEl.textContent = '2';
+      countdownRoundelEl.classList.add('is-yellow', 'is-pop');
     } else if (value === 1) {
-      countdownLabelEl.textContent = '1';
-      countdownLabelEl.classList.add('is-green', 'pop');
+      countdownRoundelEl.textContent = '1';
+      countdownRoundelEl.classList.add('is-green', 'is-pop');
     } else {
-      countdownLabelEl.textContent = 'GO!';
-      countdownLabelEl.classList.add('is-go', 'pop');
+      countdownRoundelEl.textContent = 'GO!';
+      countdownRoundelEl.classList.add('is-go', 'is-pop');
     }
   };
 
   // -------------------------------------------------------------------------
-  // Podium Celebration Overlay (revealed ~0.9s after finish for slow-mo!)
+  // Podium Finish Dialog
   // -------------------------------------------------------------------------
   let finishHandled = false;
 
@@ -407,227 +473,205 @@ export function mountTurboPlayView({
     isBossStage: boolean,
     isNewHighScore: boolean
   ) => {
-    const podium = formatPodiumTitle(place);
+    const podium = podiumRankInfo(place);
     const ordinal = formatOrdinal(place);
     const hasNext = levelId < TOTAL_TURBO_LEVELS;
     const latestProg = appStore.getProfile(profileId).turbo;
     const canBuyCar = getAffordableTurboCar(latestProg.unlockedCarIds, latestProg.coinBank) !== null;
 
+    hudTopEl.inert = true;
+    hudBottomEl.inert = true;
+
     const backdrop = document.createElement('div');
-    backdrop.className = 'victory-backdrop tt-podium-backdrop';
+    backdrop.className = 'modal-backdrop tt-root tt-scrim';
 
-    if (passed) {
-      backdrop.innerHTML = `
-        <div class="victory-card tt-podium-card ${podium.cls}" role="dialog" aria-modal="true" aria-label="Race Finish">
-          <button class="icon-btn tt-podium-map-btn" type="button" aria-label="Back to Map">
-            ${ICONS.home}
-          </button>
+    const rankBadgeHtml = passed
+      ? `<div class="tt-podium-rank ${podium.cls}">
+           <span class="tt-podium-medal">${podium.icon}</span>
+           <span class="tt-podium-ordinal">${podium.ordinal}</span>
+         </div>`
+      : `<div class="tt-podium-rank is-retry${isBossStage ? ' is-boss-retry' : ''}">
+           <span class="tt-podium-medal">${isBossStage ? OBJECT_ICONS.crown : OBJECT_ICONS.checkeredFlag}</span>
+           <span class="tt-podium-ordinal">${ordinal}</span>
+         </div>`;
 
-          <div class="tt-podium-rank-badge ${podium.cls}">
-            <span class="tt-podium-medal" aria-hidden="true">${podium.emoji}</span>
-            <span class="tt-podium-ordinal">${podium.ordinal}</span>
-          </div>
-
-          ${isNewHighScore ? `<div class="new-best-badge">✨ NEW BEST!</div>` : ''}
-
-          <div class="tt-podium-showcase">
-            <div class="tt-podium-avatar">${renderAvatarSvg(profileId)}</div>
-            <div class="tt-podium-car">
-              ${renderTurboCarPreviewSvg(latestProg.selectedCarId, latestProg.selectedPaintId)}
-            </div>
-          </div>
-
-          <div class="victory-stars tt-podium-stars">
-            ${[1, 2, 3]
-              .map(
-                (n) =>
-                  `<div class="victory-star">${
-                    stars >= n ? ICONS.starFilled : ICONS.starEmpty
-                  }</div>`
-              )
-              .join('')}
-          </div>
-
-          <div class="tt-podium-coins-row">
-            <span class="tt-podium-coins-earned">+${coinsEarned} 🪙</span>
-            <span class="tt-podium-bank-pill">🪙 <span class="tt-podium-bank-val">${latestProg.coinBank}</span></span>
-          </div>
-
-          <div class="victory-actions tt-podium-actions">
-            <button
-              class="big-circle-btn tt-podium-garage-btn ${canBuyCar ? 'has-affordable' : ''}"
-              type="button"
-              aria-label="Garage"
-            >
-              <span class="tt-podium-garage-emoji" aria-hidden="true">🚗</span>
-              <span class="tt-afford-dot ${canBuyCar ? '' : 'hidden'}" aria-hidden="true"></span>
-            </button>
-
-            <button class="big-circle-btn replay tt-podium-replay-btn" type="button" aria-label="Play Again">
-              ${ICONS.replay}
-            </button>
-
-            ${
-              hasNext
-                ? `<button class="big-circle-btn next tt-podium-next-btn" type="button" aria-label="Next Track">
-                     ${ICONS.next}
-                   </button>`
-                : `<button class="big-circle-btn next tt-podium-done-map-btn" type="button" aria-label="Back to Map">
-                     ${ICONS.home}
-                   </button>`
-            }
-          </div>
-        </div>
+    const actionButtonsHtml = passed
+      ? `
+        <button class="tt-btn tt-btn-big" type="button" data-go="map" aria-label="Map">
+          ${CONTROL_ICONS.map}
+        </button>
+        <button class="tt-btn tt-btn-big tt-garage-btn${canBuyCar ? ' is-affordable' : ''}" type="button" data-go="garage" aria-label="Garage">
+          <span class="tt-garage-ico">${OBJECT_ICONS.garageCar}</span>
+          <span class="tt-afford-mark" ${canBuyCar ? '' : 'hidden'}></span>
+        </button>
+        <button class="tt-btn tt-btn-big${hasNext ? '' : ' tt-btn-main'}" type="button" data-go="replay" aria-label="Play again">
+          ${CONTROL_ICONS.replay}
+        </button>
+        ${
+          hasNext
+            ? `<button class="tt-btn tt-btn-big tt-btn-main" type="button" data-go="next" aria-label="Next track">
+                 ${CONTROL_ICONS.play}
+               </button>`
+            : ''
+        }
+      `
+      : `
+        <button class="tt-btn tt-btn-big" type="button" data-go="map" aria-label="Map">
+          ${CONTROL_ICONS.map}
+        </button>
+        <button class="tt-btn tt-btn-big tt-btn-main" type="button" data-go="replay" aria-label="Play again">
+          ${CONTROL_ICONS.replay}
+        </button>
+        <button class="tt-btn tt-btn-big tt-garage-btn${canBuyCar ? ' is-affordable' : ''}" type="button" data-go="garage" aria-label="Garage">
+          <span class="tt-garage-ico">${OBJECT_ICONS.garageCar}</span>
+          <span class="tt-afford-mark" ${canBuyCar ? '' : 'hidden'}></span>
+        </button>
       `;
 
-      // Staggered cheerful star chimes
+    backdrop.innerHTML = `
+      <div
+        class="tt-dialog tt-podium"
+        role="dialog"
+        aria-modal="true"
+        tabindex="-1"
+        aria-label="${passed ? `Finished ${ordinal}, ${stars} of 3 stars` : `Finished ${ordinal}, try again`}"
+      >
+        <div class="tt-podium-banner">
+          ${rankBadgeHtml}
+          ${
+            passed && isNewHighScore
+              ? `<span class="tt-best-badge"><span class="tt-best-star">${OBJECT_ICONS.star}</span><span>New Best</span></span>`
+              : ''
+          }
+        </div>
+
+        <div class="tt-podium-showcase">
+          <div class="tt-podium-avatar" aria-hidden="true">${renderAvatarSvg(profileId)}</div>
+          <div class="tt-podium-car" aria-hidden="true">
+            ${renderCarIllustrationSvg(latestProg.selectedCarId, latestProg.selectedPaintId)}
+          </div>
+        </div>
+
+        <div class="tt-podium-stars" aria-hidden="true">
+          ${STARS.map(
+            (n) =>
+              `<span class="tt-star">${passed && stars >= n ? OBJECT_ICONS.star : OBJECT_ICONS.starHollow}</span>`
+          ).join('')}
+        </div>
+
+        <div class="tt-podium-coins">
+          <span class="tt-podium-earned" role="img" aria-label="Earned ${coinsEarned} coins">
+            <span class="tt-coin-ico">${OBJECT_ICONS.coin}</span>+${coinsEarned}
+          </span>
+          <span class="tt-podium-bank" role="img" aria-label="Total ${latestProg.coinBank} coins">
+            <span class="tt-coin-ico">${OBJECT_ICONS.coin}</span>
+            <span class="tt-podium-bank-val">${latestProg.coinBank}</span>
+          </span>
+        </div>
+
+        <div class="tt-podium-actions">
+          ${actionButtonsHtml}
+        </div>
+      </div>
+    `;
+
+    if (passed) {
       for (let i = 0; i < stars; i++) {
         schedule(() => audioManager.playStar(i), 220 + i * 180);
       }
-    } else {
-      const retryBadgeHtml = isBossStage
-        ? `<div class="tt-podium-rank-badge tt-retry-badge is-boss-retry">
-             <span class="tt-podium-medal tt-retry-boss-crown" aria-hidden="true">👑</span>
-             <span class="tt-retry-boss-sep" aria-hidden="true">›</span>
-             <span class="tt-podium-ordinal">${ordinal}</span>
-           </div>`
-        : `<div class="tt-podium-rank-badge tt-retry-badge">
-             <span class="tt-podium-medal" aria-hidden="true">😅</span>
-             <span class="tt-podium-ordinal">${ordinal}</span>
-           </div>`;
-
-      backdrop.innerHTML = `
-        <div class="victory-card tt-podium-card tt-retry-card" role="dialog" aria-modal="true" aria-label="Try Again">
-          ${retryBadgeHtml}
-
-          <div class="tt-podium-showcase">
-            <div class="tt-podium-avatar">${renderAvatarSvg(profileId)}</div>
-            <div class="tt-podium-car">
-              ${renderTurboCarPreviewSvg(latestProg.selectedCarId, latestProg.selectedPaintId)}
-            </div>
-          </div>
-
-          <div class="victory-stars tt-podium-stars">
-            ${[1, 2, 3].map(() => `<div class="victory-star">${ICONS.starEmpty}</div>`).join('')}
-          </div>
-
-          <div class="tt-podium-coins-row">
-            <span class="tt-podium-coins-earned">+${coinsEarned} 🪙</span>
-            <span class="tt-podium-bank-pill">🪙 <span class="tt-podium-bank-val">${latestProg.coinBank}</span></span>
-          </div>
-
-          <div class="victory-actions tt-podium-actions">
-            <button class="big-circle-btn map tt-podium-back-btn" type="button" aria-label="Back to Map">
-              ${ICONS.home}
-            </button>
-
-            <button class="big-circle-btn next tt-podium-replay-btn tt-retry-replay-cta" type="button" aria-label="Play Again">
-              ${ICONS.replay}
-            </button>
-
-            <button
-              class="big-circle-btn tt-podium-garage-btn ${canBuyCar ? 'has-affordable' : ''}"
-              type="button"
-              aria-label="Garage"
-            >
-              <span class="tt-podium-garage-emoji" aria-hidden="true">🚗</span>
-              <span class="tt-afford-dot ${canBuyCar ? '' : 'hidden'}" aria-hidden="true"></span>
-            </button>
-          </div>
-        </div>
-      `;
     }
 
-    backdrop.querySelector('.tt-podium-map-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onBackToMap();
+    const dialogEl = backdrop.querySelector<HTMLElement>('.tt-dialog')!;
+    const trapPodium = () => {
+      releasePodiumFocus?.();
+      releasePodiumFocus = holdFocus(dialogEl, () => {
+        audioManager.playTap();
+        onBackToMap();
+      });
+    };
+
+    const bindAction = (name: string, fn: () => void) =>
+      backdrop.querySelector(`[data-go="${name}"]`)?.addEventListener('click', () => {
+        audioManager.playTap();
+        fn();
+      });
+
+    bindAction('map', onBackToMap);
+    bindAction('replay', onReplay);
+    bindAction('next', () => onNextLevel(levelId + 1));
+    bindAction('garage', () => {
+      // Release podium focus trap while Garage modal is on top so Escape closes only Garage.
+      releasePodiumFocus?.();
+      releasePodiumFocus = null;
+      onOpenGarage(() => {
+        if (disposed) return;
+        trapPodium();
+        backdrop.querySelector<HTMLElement>('[data-go="garage"]')?.focus();
+      });
     });
 
-    backdrop.querySelector('.tt-podium-back-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onBackToMap();
-    });
-
-    backdrop.querySelector('.tt-podium-done-map-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onBackToMap();
-    });
-
-    backdrop.querySelector('.tt-podium-garage-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onOpenGarage();
-    });
-
-    backdrop.querySelector('.tt-podium-replay-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onReplay();
-    });
-
-    backdrop.querySelector('.tt-podium-next-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onNextLevel(levelId + 1);
-    });
-
-    // Live-update garage badge, coin bank, and car preview if user shops from Podium
     const syncPodiumFromStore = () => {
       const updated = appStore.getProfile(profileId).turbo;
       const affordable = getAffordableTurboCar(updated.unlockedCarIds, updated.coinBank) !== null;
-      const bankEl = backdrop.querySelector<HTMLSpanElement>('.tt-podium-bank-val');
-      const carEl = backdrop.querySelector<HTMLDivElement>('.tt-podium-car');
-      const gBtn = backdrop.querySelector<HTMLButtonElement>('.tt-podium-garage-btn');
-      const dotEl = backdrop.querySelector<HTMLSpanElement>('.tt-podium-garage-btn .tt-afford-dot');
+      const bankEl = backdrop.querySelector<HTMLElement>('.tt-podium-bank-val');
+      const bankWrap = backdrop.querySelector<HTMLElement>('.tt-podium-bank');
+      const carEl = backdrop.querySelector<HTMLElement>('.tt-podium-car');
+      const gBtn = backdrop.querySelector<HTMLButtonElement>('[data-go="garage"]');
+      const markEl = gBtn?.querySelector<HTMLElement>('.tt-afford-mark');
 
       if (bankEl) bankEl.textContent = String(updated.coinBank);
+      bankWrap?.setAttribute('aria-label', `Total ${updated.coinBank} coins`);
       if (carEl) {
-        carEl.innerHTML = renderTurboCarPreviewSvg(updated.selectedCarId, updated.selectedPaintId);
+        carEl.innerHTML = renderCarIllustrationSvg(updated.selectedCarId, updated.selectedPaintId);
       }
-      gBtn?.classList.toggle('has-affordable', affordable);
-      dotEl?.classList.toggle('hidden', !affordable);
+      gBtn?.classList.toggle('is-affordable', affordable);
+      if (markEl) markEl.hidden = !affordable;
     };
+
     unsubPodium?.();
     unsubPodium = appStore.subscribe(syncPodiumFromStore);
 
     screenEl.appendChild(backdrop);
+    trapPodium();
   };
 
   // -------------------------------------------------------------------------
-  // Audio & UI Event Dispatch
+  // Audio & Event Feedback
   // -------------------------------------------------------------------------
   let lastDriftSfxMs = 0;
   let lastCoinSfxMs = 0;
   let coinCombo = 0;
 
   const triggerPositionBounce = () => {
-    posBadgeEl.classList.remove('overtake-pop');
-    void posBadgeEl.offsetWidth;
-    posBadgeEl.classList.add('overtake-pop');
+    posRoundelEl.classList.remove('is-overtake');
+    void posRoundelEl.offsetWidth;
+    posRoundelEl.classList.add('is-overtake');
   };
 
   const triggerCoinBounce = () => {
-    coinPillEl.classList.remove('coin-pop', 'coin-drop');
-    void coinPillEl.offsetWidth;
-    coinPillEl.classList.add('coin-pop');
+    coinPlateEl.classList.remove('is-pop', 'is-drop');
+    void coinPlateEl.offsetWidth;
+    coinPlateEl.classList.add('is-pop');
   };
 
-  const showAlertBadge = (icon: string, variant: 'rescue' | 'shield') => {
-    const existing = alertLayerEl.querySelector(`.tt-alert-${variant}`);
-    existing?.remove();
+  const showAlertBadge = (iconSvg: string, variant: 'rescue' | 'shield', srLabel: string) => {
+    alertLayerEl.querySelector(`.tt-alert-${variant}`)?.remove();
     const badge = document.createElement('div');
-    badge.className = `tt-alert-pop tt-alert-${variant}`;
-    badge.textContent = icon;
+    badge.className = `tt-alert tt-alert-${variant}`;
+    badge.innerHTML = `<span class="tt-sr">${srLabel}</span><span class="tt-alert-ico">${iconSvg}</span>`;
     alertLayerEl.appendChild(badge);
     schedule(() => badge.remove(), 1200);
   };
 
   const showCoinDropPop = (lost: number) => {
     if (lost <= 0) return;
-    coinPillEl.classList.remove('coin-pop', 'coin-drop');
-    void coinPillEl.offsetWidth;
-    coinPillEl.classList.add('coin-drop');
+    coinPlateEl.classList.remove('is-pop', 'is-drop');
+    void coinPlateEl.offsetWidth;
+    coinPlateEl.classList.add('is-drop');
     const pop = document.createElement('span');
-    pop.className = 'tt-alert-pop tt-coin-drop-pop';
+    pop.className = 'tt-coin-drop';
     pop.setAttribute('aria-hidden', 'true');
-    pop.textContent = `-${lost} 🪙`;
+    pop.innerHTML = `-${lost}<span class="tt-coin-ico">${OBJECT_ICONS.coin}</span>`;
     coinWrapEl.appendChild(pop);
     schedule(() => pop.remove(), 1000);
   };
@@ -635,10 +679,10 @@ export function mountTurboPlayView({
   const pulseRivalTurboMarker = (racerId: string) => {
     const marker = rivalMarkerEls.get(racerId);
     if (!marker) return;
-    marker.classList.remove('ai-surging');
+    marker.classList.remove('is-surging');
     void marker.offsetWidth;
-    marker.classList.add('ai-surging');
-    schedule(() => marker.classList.remove('ai-surging'), 750);
+    marker.classList.add('is-surging');
+    schedule(() => marker.classList.remove('is-surging'), 750);
   };
 
   const handleRaceEvents = (events: readonly TurboRaceEvent[]) => {
@@ -656,23 +700,19 @@ export function mountTurboPlayView({
           audioManager.playCountdownBeep(true);
           audioManager.playEngineVroom(0.9);
           schedule(() => {
-            countdownOverlayEl.classList.add('hidden');
+            countdownOverlayEl.classList.add('is-hidden');
             if (raceState.difficulty === 'pro' && !proHintDismissed) {
-              proHintEl?.classList.remove('hidden');
+              proHintEl?.classList.remove('is-hidden');
               schedule(() => dismissProHint(), 3400);
-            } else if (levelId === 1 && !dragHintDismissed) {
-              dragHintEl?.classList.remove('hidden');
-              schedule(() => dismissDragHint(), 4200);
+            } else if (levelId === 1 && !steerHintDismissed) {
+              steerHintEl?.classList.remove('is-hidden');
+              schedule(() => dismissSteerHint(), 4200);
             }
           }, 720);
           break;
 
         case 'coin':
-          if (nowMs - lastCoinSfxMs < 750) {
-            coinCombo = Math.min(8, coinCombo + 1);
-          } else {
-            coinCombo = 0;
-          }
+          coinCombo = nowMs - lastCoinSfxMs < 750 ? Math.min(8, coinCombo + 1) : 0;
           lastCoinSfxMs = nowMs;
           audioManager.playCoin(coinCombo);
           triggerCoinBounce();
@@ -686,48 +726,34 @@ export function mountTurboPlayView({
           break;
 
         case 'ramp':
-          if (ev.racerId === 'player') {
-            audioManager.playTrampoline();
-          }
+          if (ev.racerId === 'player') audioManager.playTrampoline();
           break;
 
         case 'land':
-          if (ev.racerId === 'player' && ev.impact > 6) {
-            audioManager.playBounce();
-          }
+          if (ev.racerId === 'player' && ev.impact > 6) audioManager.playBounce();
           break;
 
         case 'prop_hit':
-          if (ev.racerId === 'player') {
-            audioManager.playBumperBoing();
-          }
+          if (ev.racerId === 'player') audioManager.playBumperBoing();
           break;
 
         case 'wall_bounce':
-          if (ev.racerId === 'player') {
-            audioManager.playBump();
-          }
+          if (ev.racerId === 'player') audioManager.playBump();
           break;
 
         case 'bump':
-          if (ev.racerId === 'player' || ev.otherId === 'player') {
-            audioManager.playBumperBoing();
-          }
+          if (ev.racerId === 'player' || ev.otherId === 'player') audioManager.playBumperBoing();
           break;
 
         case 'goo':
-          if (ev.racerId === 'player') {
-            audioManager.playGooSplash();
-          }
+          if (ev.racerId === 'player') audioManager.playGooSplash();
           break;
 
         case 'hazard_hit':
           if (ev.racerId === 'player') {
-            if (ev.kind === 'smash_hammer') {
-              audioManager.playHammerSlam();
-            } else if (ev.kind === 'roadblock') {
-              audioManager.playBump();
-            } else {
+            if (ev.kind === 'smash_hammer') audioManager.playHammerSlam();
+            else if (ev.kind === 'roadblock') audioManager.playBump();
+            else {
               audioManager.playBumperBoing();
               audioManager.playBump();
             }
@@ -737,7 +763,7 @@ export function mountTurboPlayView({
         case 'cloud_rescue':
           if (ev.racerId === 'player') {
             audioManager.playRescueMagic();
-            showAlertBadge('☁️', 'rescue');
+            showAlertBadge(OBJECT_ICONS.cloud, 'rescue', 'Cloud rescue');
           }
           break;
 
@@ -745,7 +771,7 @@ export function mountTurboPlayView({
           if (ev.racerId === 'player') {
             audioManager.playHammerSlam();
             audioManager.playBumperBoing();
-            showAlertBadge('🛡️', 'shield');
+            showAlertBadge(OBJECT_ICONS.shield, 'shield', 'Shield used');
           }
           break;
 
@@ -792,9 +818,9 @@ export function mountTurboPlayView({
               audioManager.playFailSquish();
               audioManager.playBounce();
             }
-            dismissDragHint();
+            dismissSteerHint();
             dismissProHint();
-            turboBtn.classList.add('hidden');
+            hudBottomEl.classList.add('is-hidden');
             const record = appStore.recordTurboRun(
               profileId,
               levelId,
@@ -827,18 +853,16 @@ export function mountTurboPlayView({
   const updateHud = () => {
     const p = raceState.player;
 
-    // Position badge
     if (p.place !== prevPlace) {
       prevPlace = p.place;
-      const badge = formatPlaceBadge(p.place);
-      posBadgeEl.classList.remove('pos-1', 'pos-2', 'pos-3', 'pos-4');
-      posBadgeEl.classList.add(badge.cls);
-      posMedalEl.textContent = badge.icon;
+      const badge = placeBadgeInfo(p.place);
+      posRoundelEl.classList.remove('is-pos-1', 'is-pos-2', 'is-pos-3', 'is-pos-4');
+      posRoundelEl.classList.add(badge.cls);
+      posIconEl.innerHTML = badge.icon;
       posNumEl.textContent = badge.label;
-      posBadgeEl.setAttribute('aria-label', `Position ${p.place}`);
+      posRoundelEl.setAttribute('aria-label', `Position ${p.place}`);
     }
 
-    // Track progress bar & racer markers
     const playerPct = Math.round(p.progress * 1000) / 10;
     progressFillEl.style.width = `${playerPct}%`;
     playerMarkerEl.style.left = `${playerPct}%`;
@@ -846,18 +870,16 @@ export function mountTurboPlayView({
     for (const r of raceState.rivals) {
       const marker = rivalMarkerEls.get(r.id);
       if (marker) {
-        const rPct = Math.round(r.progress * 1000) / 10;
-        marker.style.left = `${rPct}%`;
+        marker.style.left = `${Math.round(r.progress * 1000) / 10}%`;
       }
     }
 
-    // Coin counter
     if (raceState.coinsCollected !== prevCoins) {
       prevCoins = raceState.coinsCollected;
       coinValEl.textContent = String(raceState.coinsCollected);
+      coinPlateEl.setAttribute('aria-label', `${raceState.coinsCollected} coins`);
     }
 
-    // Turbo button charge ring & states
     const isActive = p.turboTimer > 0;
     const isReady = raceState.turboReady && !isActive;
     const ratio = isActive
@@ -865,22 +887,24 @@ export function mountTurboPlayView({
       : Math.max(0, Math.min(1, raceState.turboCharge / 100));
     const offset = TURBO_RING_CIRCUMFERENCE * (1 - ratio);
     turboRingFill.style.strokeDashoffset = offset.toFixed(2);
-    turboBtn.classList.toggle('ready', isReady);
-    turboBtn.classList.toggle('active', isActive);
+    turboBtn.classList.toggle('is-ready', isReady);
+    turboBtn.classList.toggle('is-active', isActive);
   };
 
-  // -------------------------------------------------------------------------
-  // Main 60fps Loop
-  // -------------------------------------------------------------------------
   const consumeInput = (): TurboInput => {
     let steerAxis = 0;
-    if (keys.has('ArrowLeft') || keys.has('KeyA')) steerAxis -= 1;
-    if (keys.has('ArrowRight') || keys.has('KeyD')) steerAxis += 1;
+    if (keys.has('ArrowLeft') || keys.has('KeyA') || leftPadPointers.size > 0) steerAxis -= 1;
+    if (keys.has('ArrowRight') || keys.has('KeyD') || rightPadPointers.size > 0) steerAxis += 1;
 
     const input: TurboInput = {
       steerDelta: accumSteerDelta,
       steerAxis,
-      throttleHeld: activePointers.size > 0 || keys.has('ArrowUp') || keys.has('KeyW'),
+      throttleHeld:
+        activePointers.size > 0 ||
+        leftPadPointers.size > 0 ||
+        rightPadPointers.size > 0 ||
+        keys.has('ArrowUp') ||
+        keys.has('KeyW'),
       turboPressed: turboPressedQueued,
     };
 
@@ -895,9 +919,7 @@ export function mountTurboPlayView({
     lastTime = now;
 
     const events = stepRace(raceState, dt, consumeInput());
-    if (events.length > 0) {
-      handleRaceEvents(events);
-    }
+    if (events.length > 0) handleRaceEvents(events);
 
     renderer.render(raceState, dt, events);
     updateHud();
@@ -914,10 +936,9 @@ export function mountTurboPlayView({
       cancelAnimationFrame(rafId);
       rafId = null;
     }
-    for (const id of timers) {
-      window.clearTimeout(id);
-    }
+    for (const id of timers) window.clearTimeout(id);
     timers.length = 0;
+    releasePodiumFocus?.();
     resizeObserver?.disconnect();
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', onKeyDown);
@@ -928,9 +949,12 @@ export function mountTurboPlayView({
     canvas.removeEventListener('pointerup', releaseCanvasPointer);
     canvas.removeEventListener('pointercancel', releaseCanvasPointer);
     canvas.removeEventListener('lostpointercapture', releaseCanvasPointer);
+    unbindLeft();
+    unbindRight();
     turboBtn.removeEventListener('pointerdown', onTurboPointerDown);
-    backBtn.removeEventListener('click', onBackClick);
-    muteBtn.removeEventListener('click', onMuteClick);
+    turboBtn.removeEventListener('click', onTurboClick);
+    mapBtn.removeEventListener('click', onMapClick);
+    soundBtn.removeEventListener('click', onSoundClick);
     unsubAudio();
     unsubPodium?.();
     renderer.dispose();

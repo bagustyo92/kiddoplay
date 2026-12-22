@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTheme, subscribeTheme } from '../../ui/theme';
 import { TRACK_STEP, isOpenEdgeAt, sampleTrackAt, toWorld } from './engine';
 import { getTurboCarById, getTurboPaintById, getTurboTrailById } from './garage';
 import { getTurboWorldTheme } from './levels';
@@ -221,14 +222,22 @@ export class TinyTurboRenderer implements TurboRendererLike {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly theme: TurboWorldTheme;
   private readonly track: TurboTrack;
+  private readonly motionQuery: MediaQueryList;
+  private readonly unsubscribeTheme: () => void;
 
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
   private readonly disposableTextures: THREE.Texture[] = [];
   private readonly particleMats = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly headlightMats: THREE.MeshStandardMaterial[] = [];
+  private readonly taillightMats: THREE.MeshStandardMaterial[] = [];
+  private skyTex: THREE.CanvasTexture | null = null;
+  private nightStarfield: THREE.Points | null = null;
+  private isDarkMode = false;
 
   private readonly shared: SharedDynamicAssets;
 
@@ -285,12 +294,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.renderer.toneMappingExposure = this.theme.id === 'neon' ? 1.12 : 1.06;
 
     this.scene = new THREE.Scene();
-    this.scene.background = this.createSkyGradientTexture(
-      this.theme.skyTop,
-      this.theme.skyBottom,
-      this.theme.id === 'neon'
-    );
-    this.scene.fog = new THREE.Fog(this.theme.fogColor, this.theme.fogNear, this.theme.fogFar);
+    this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const initW = Math.max(1, canvas.clientWidth || canvas.width || 390);
     const initH = Math.max(1, canvas.clientHeight || canvas.height || 844);
@@ -301,12 +305,12 @@ export class TinyTurboRenderer implements TurboRendererLike {
 
     // Lighting: hemisphere + moving shadow-casting sun
     const groundTint = new THREE.Color(this.theme.groundColor).getHex();
-    const hemi = new THREE.HemisphereLight(
+    this.hemiLight = new THREE.HemisphereLight(
       this.theme.ambientLight,
       groundTint,
       this.theme.ambientIntensity * 1.45
     );
-    this.scene.add(hemi);
+    this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(this.theme.sunLight, this.theme.sunIntensity);
     this.sunLight.castShadow = true;
@@ -342,6 +346,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
       this.buildRacer(rival, null);
     }
 
+    // Apply current Light/Dark paddock lighting and subscribe for live theme switches
+    this.applyTheme(getTheme() === 'dark');
+    this.unsubscribeTheme = subscribeTheme((mode) => this.applyTheme(mode === 'dark'));
+
     // Initial dynamic entities
     this.syncProps(initialState);
     this.syncGoos(initialState);
@@ -349,6 +357,80 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.syncRacers(initialState, 0);
     this.updateCamera(initialState, 0, true);
     this.updateSun(initialState.player);
+  }
+
+  private applyTheme(dark: boolean): void {
+    this.isDarkMode = dark;
+    const isNeon = this.theme.id === 'neon';
+    let skyTop = this.theme.skyTop;
+    let skyBottom = this.theme.skyBottom;
+    let skyHorizon = isNeon ? '#2A1E66' : '#FFFDF6';
+    let fogColor = this.theme.fogColor;
+    let hemiSky = this.theme.ambientLight;
+    let hemiGround = new THREE.Color(this.theme.groundColor).getHex();
+    let hemiIntensity = this.theme.ambientIntensity * 1.45;
+    let sunColor = this.theme.sunLight;
+    let sunIntensity = this.theme.sunIntensity;
+    let exposure = isNeon ? 1.12 : 1.06;
+
+    if (dark && !isNeon) {
+      if (this.theme.id === 'beach') {
+        skyTop = '#16283E';
+        skyBottom = '#2C516C';
+        skyHorizon = '#4D6B7E';
+        fogColor = '#254057';
+        hemiSky = 0x9ad4ec;
+        hemiGround = 0x1e3840;
+        hemiIntensity = 0.98;
+        sunColor = 0xffe4bc;
+        sunIntensity = 1.12;
+      } else if (this.theme.id === 'candy') {
+        skyTop = '#2A1C3A';
+        skyBottom = '#54355E';
+        skyHorizon = '#784A6D';
+        fogColor = '#462D50';
+        hemiSky = 0xe2badc;
+        hemiGround = 0x362236;
+        hemiIntensity = 1.0;
+        sunColor = 0xffe6d4;
+        sunIntensity = 1.08;
+      } else {
+        // Sunny Speedway at floodlit dusk
+        skyTop = '#1B253D';
+        skyBottom = '#3E486B';
+        skyHorizon = '#6D5566';
+        fogColor = '#333D58';
+        hemiSky = 0xa2b8e8;
+        hemiGround = 0x26342B;
+        hemiIntensity = 0.98;
+        sunColor = 0xffe2b0;
+        sunIntensity = 1.14;
+      }
+      exposure = 0.98;
+    } else if (dark && isNeon) {
+      exposure = 1.04;
+    }
+
+    this.skyTex?.dispose();
+    this.skyTex = this.createSkyGradientTexture(skyTop, skyBottom, skyHorizon);
+    this.scene.background = this.skyTex;
+    this.scene.fog = new THREE.Fog(fogColor, this.theme.fogNear, this.theme.fogFar);
+
+    this.hemiLight.color.setHex(hemiSky);
+    this.hemiLight.groundColor.setHex(hemiGround);
+    this.hemiLight.intensity = hemiIntensity;
+    this.sunLight.color.setHex(sunColor);
+    this.sunLight.intensity = sunIntensity;
+    this.renderer.toneMappingExposure = exposure;
+
+    if (this.nightStarfield) {
+      this.nightStarfield.visible = isNeon || dark;
+    }
+
+    const headGlow = dark ? 1.9 : 0.85;
+    const tailGlow = dark ? 1.65 : 0.75;
+    for (const mat of this.headlightMats) mat.emissiveIntensity = headGlow;
+    for (const mat of this.taillightMats) mat.emissiveIntensity = tailGlow;
   }
 
   resize(width: number, height: number): void {
@@ -364,26 +446,29 @@ export class TinyTurboRenderer implements TurboRendererLike {
 
   render(state: TurboRaceState, dt: number, events: readonly TurboRaceEvent[]): void {
     const safeDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0, 0.05);
+    const calm = this.motionQuery.matches;
     this.animTime += safeDt;
     const t = this.animTime;
 
-    // 1. Scroll boost pad chevrons & beach ocean shimmer
-    if (this.boostChevronTex) {
-      this.boostChevronTex.offset.y = -((t * 2.4) % 1);
-    }
-    if (this.oceanTex) {
-      this.oceanTex.offset.x = (t * 0.025) % 1;
-      this.oceanTex.offset.y = (t * 0.018) % 1;
+    // 1. Scroll boost pad chevrons & beach ocean shimmer (paused under reduced motion)
+    if (!calm) {
+      if (this.boostChevronTex) {
+        this.boostChevronTex.offset.y = -((t * 2.4) % 1);
+      }
+      if (this.oceanTex) {
+        this.oceanTex.offset.x = (t * 0.025) % 1;
+        this.oceanTex.offset.y = (t * 0.018) % 1;
+      }
     }
 
     // 2. Start gantry lights synced to countdown
     this.updateStartLights(state);
 
     // 3. Tunnel neon wave & finish arch waving flags & ambient scenery
-    this.animateWorldDetails(t);
+    this.animateWorldDetails(t, calm);
 
     // 4. Sync entities
-    this.syncCoins(state, t);
+    this.syncCoins(state, t, calm);
     this.syncBoostPads(state);
     this.syncRamps(state);
     this.syncProps(state);
@@ -396,7 +481,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     if (state.phase === 'finished') {
       this.finishTimer += safeDt;
       this.finishConfettiTimer -= safeDt;
-      if (this.finishConfettiTimer <= 0 && this.finishTimer < 4.5) {
+      if (!calm && this.finishConfettiTimer <= 0 && this.finishTimer < 4.5) {
         this.finishConfettiTimer = 0.22;
         const pPos = toWorld(this.track, state.player.s + 3, state.player.u, state.player.h + 4.5);
         this.spawnConfetti(pPos.x, pPos.y, pPos.z, 10);
@@ -415,6 +500,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
   }
 
   dispose(): void {
+    this.unsubscribeTheme();
+    this.skyTex?.dispose();
+    this.skyTex = null;
+
     for (const p of this.particles) {
       this.scene.remove(p.mesh);
     }
@@ -432,6 +521,8 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.disposableGeometries.length = 0;
     this.disposableMaterials.length = 0;
     this.disposableTextures.length = 0;
+    this.headlightMats.length = 0;
+    this.taillightMats.length = 0;
     this.particleMats.clear();
 
     this.renderer.dispose();
@@ -713,7 +804,11 @@ export class TinyTurboRenderer implements TurboRendererLike {
 
   /* ---------------------------------- Textures ---------------------------------- */
 
-  private createSkyGradientTexture(topHex: string, bottomHex: string, isNeon: boolean): THREE.CanvasTexture {
+  private createSkyGradientTexture(
+    topHex: string,
+    bottomHex: string,
+    horizonHex: string
+  ): THREE.CanvasTexture {
     const c = document.createElement('canvas');
     c.width = 4;
     c.height = 256;
@@ -722,11 +817,11 @@ export class TinyTurboRenderer implements TurboRendererLike {
       const grad = ctx.createLinearGradient(0, 0, 0, 256);
       grad.addColorStop(0, topHex);
       grad.addColorStop(0.68, bottomHex);
-      grad.addColorStop(1, isNeon ? '#2A1E66' : '#FFFDF6');
+      grad.addColorStop(1, horizonHex);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 4, 256);
     }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
+    const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
@@ -1437,29 +1532,29 @@ export class TinyTurboRenderer implements TurboRendererLike {
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // Twinkling starfield across sky volume for Neon Galaxy
-    if (this.theme.sceneryKind === 'neon') {
-      const starCount = 700;
-      const pts = new Float32Array(starCount * 3);
-      for (let i = 0; i < starCount; i++) {
-        const r1 = seededRand(i * 11.3 + 1);
-        const r2 = seededRand(i * 23.7 + 2);
-        const r3 = seededRand(i * 37.9 + 3);
-        pts[i * 3 + 0] = cx + (r1 - 0.5) * Math.min(width, 1600);
-        pts[i * 3 + 1] = bounds.maxY + 12 + r2 * 130;
-        pts[i * 3 + 2] = cz + (r3 - 0.5) * Math.min(depth, 1600);
-      }
-      const starGeo = this.trackGeo(new THREE.BufferGeometry());
-      starGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-      const starMat = this.trackMat(
-        new THREE.PointsMaterial({
-          color: '#FFF8D6',
-          size: 1.8,
-          fog: false,
-        })
-      );
-      this.scene.add(new THREE.Points(starGeo, starMat));
+    // Overhead starfield (always shown in Neon Galaxy, also revealed in Dark mode twilight)
+    const starCount = this.theme.sceneryKind === 'neon' ? 700 : 320;
+    const pts = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r1 = seededRand(i * 11.3 + 1);
+      const r2 = seededRand(i * 23.7 + 2);
+      const r3 = seededRand(i * 37.9 + 3);
+      pts[i * 3 + 0] = cx + (r1 - 0.5) * Math.min(width, 1600);
+      pts[i * 3 + 1] = bounds.maxY + 12 + r2 * 130;
+      pts[i * 3 + 2] = cz + (r3 - 0.5) * Math.min(depth, 1600);
     }
+    const starGeo = this.trackGeo(new THREE.BufferGeometry());
+    starGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    const starMat = this.trackMat(
+      new THREE.PointsMaterial({
+        color: '#FFF8D6',
+        size: this.theme.sceneryKind === 'neon' ? 1.8 : 1.5,
+        fog: false,
+      })
+    );
+    this.nightStarfield = new THREE.Points(starGeo, starMat);
+    this.nightStarfield.visible = this.theme.sceneryKind === 'neon';
+    this.scene.add(this.nightStarfield);
   }
 
   /* ---------------------------------- Road Ribbon, Curbs & Guardrails ---------------------------------- */
@@ -2922,7 +3017,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
       new THREE.MeshStandardMaterial({
         color: '#FFF9D6',
         emissive: '#FFE875',
-        emissiveIntensity: 0.85,
+        emissiveIntensity: this.isDarkMode ? 1.9 : 0.85,
         roughness: 0.15,
       })
     );
@@ -2930,10 +3025,12 @@ export class TinyTurboRenderer implements TurboRendererLike {
       new THREE.MeshStandardMaterial({
         color: '#FF3B30',
         emissive: '#FF2A1F',
-        emissiveIntensity: 0.75,
+        emissiveIntensity: this.isDarkMode ? 1.65 : 0.75,
         roughness: 0.2,
       })
     );
+    this.headlightMats.push(headlightMat);
+    this.taillightMats.push(taillightMat);
     const chromeMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#E6EAF2',
@@ -4296,13 +4393,15 @@ export class TinyTurboRenderer implements TurboRendererLike {
     }
   }
 
-  private animateWorldDetails(t: number): void {
+  private animateWorldDetails(t: number, calm: boolean): void {
     // Traveling neon pulse along glowing tunnel ribs
     const baseTunnel = this.theme.id === 'neon' ? 0.85 : 0.45;
     for (const rib of this.tunnelRibs) {
-      const wave = 0.5 + 0.5 * Math.sin(t * 5.2 - rib.phaseOffset);
+      const wave = calm ? 0.5 : 0.5 + 0.5 * Math.sin(t * 5.2 - rib.phaseOffset);
       rib.mat.emissiveIntensity = baseTunnel + wave * 0.65;
     }
+
+    if (calm) return;
 
     // Waving finish flags
     this.finishFlags.forEach((flag, idx) => {
@@ -4328,7 +4427,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     }
   }
 
-  private syncCoins(state: TurboRaceState, t: number): void {
+  private syncCoins(state: TurboRaceState, t: number, calm: boolean): void {
     for (const c of state.coins) {
       const vis = this.coinVisuals.get(c.id);
       if (!vis) continue;
@@ -4337,10 +4436,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
         continue;
       }
       vis.mesh.visible = true;
-      const bob = c.collected ? c.collectAnim * 2.4 : Math.sin(t * 3.8 + c.s * 0.28) * 0.18;
+      const bob = c.collected ? c.collectAnim * 2.4 : calm ? 0 : Math.sin(t * 3.8 + c.s * 0.28) * 0.18;
       const pos = toWorld(this.track, c.s, c.u, vis.baseH + bob);
       vis.mesh.position.set(pos.x, pos.y, pos.z);
-      vis.mesh.rotation.y = t * (c.collected ? 10 : 3.1) + c.s * 0.18;
+      vis.mesh.rotation.y = c.collected ? t * 10 + c.s * 0.18 : calm ? c.s * 0.18 : t * 3.1 + c.s * 0.18;
       const sc = c.collected ? Math.max(0.05, 1 - c.collectAnim * 0.95) : 1;
       vis.mesh.scale.setScalar(sc);
     }
