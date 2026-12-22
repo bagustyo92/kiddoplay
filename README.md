@@ -72,4 +72,4 @@ iOS Safari requires HTTPS to cache a PWA offline:
 5. Optional tip: Enable iPad **Guided Access** (triple-click the side button) so little fingers stay happily inside KiddoPlay.
 
 ## Adding Mini-Game #2, #3...
-Create a new folder under `src/games/<your-game>/` exporting a `MiniGameDefinition` and append it to `MINI_GAMES` in `src/core/registry.ts`.
+Create a new folder under `src/games/<your-game>/` exporting a `MiniGameDefinition` and append it to `MINI_GAMES` in `src/core/registry.ts`. Give it its own `icons.ts` and `styles.css` (import the stylesheet in `src/styles/main.css`), put its id on a shelf in `src/ui/categories.ts`, and follow [DESIGN.md](DESIGN.md).

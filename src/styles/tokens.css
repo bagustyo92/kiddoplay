@@ -1,3 +1,50 @@
+@font-face {
+  font-family: 'Fredoka';
+  src: url('/fonts/Fredoka-Variable.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/PlusJakartaSans-Variable.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+/* Shell palette (DESIGN.md, "shell" row). Games define their own tokens on their root class. */
+:root {
+  color-scheme: light;
+  --kp-page: #fff4de;
+  --kp-surface: #ffffff;
+  --kp-ink: #23324a;
+  --kp-muted: #55637a;
+  --kp-line: #857250;
+  --kp-primary: #1b7f45;
+  --kp-on-primary: #ffffff;
+  --kp-accent: #f5b727;
+  --kp-on-accent: #23324a;
+  /* One ring colour that keeps 3:1 on every light and dark page and surface in DESIGN.md. */
+  --kp-focus: #2b8bc6;
+  --kp-font-kids: 'Fredoka', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+  --kp-font-parent: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --kp-page: #20263a;
+  --kp-surface: #2d3650;
+  --kp-ink: #fff3dc;
+  --kp-muted: #c6cadb;
+  --kp-line: #8590b3;
+  --kp-primary: #6bd596;
+  --kp-on-primary: #10261a;
+  --kp-accent: #ffc94d;
+  --kp-on-accent: #23263a;
+}
+
+/* Colours the not-yet-revamped games read. Light in both themes on purpose: those games
+   paint light surfaces, so a dark --ink here would make their text unreadable. */
 :root {
   --bg-cream: #fff9e8;
   --bg-sky: #e3f8ff;
@@ -34,7 +81,7 @@ body,
   height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
-  background: var(--bg-cream);
+  background: var(--kp-page);
   color: var(--ink);
   font-family: 'Fredoka', 'Nunito', 'Quicksand', ui-rounded, 'SF Pro Rounded', -apple-system,
     BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -52,6 +99,26 @@ button {
 
 button:active {
   transform: translateY(3px) scale(0.97);
+}
+
+:where(a[href], button, summary, select, label[for], input[type='checkbox'], input[type='radio']),
+:where([role='button'], [role='tab'], [role='switch']) {
+  cursor: pointer;
+}
+
+:where(button, input, select):disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--kp-focus);
+  outline-offset: 2px;
+}
+
+/* Games are pinch-proof for small hands; the shell and Parent Control Center stay zoomable. */
+#app[data-surface='game'] {
+  touch-action: pan-x pan-y;
 }
 
 .screen {
@@ -119,5 +186,16 @@ button:active {
   100% {
     transform: scale(1) rotate(0deg);
     opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }
