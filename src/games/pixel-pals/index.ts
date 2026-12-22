@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderPixelPalsCardArtSvg } from '../../ui/icons';
+import { renderPixelPalsCardArtSvg } from './icons';
 import { openBrushModal } from './BrushModal';
 import { openMuseumModal } from './MuseumModal';
 import { mountPixelPlayView } from './PixelPlayView';

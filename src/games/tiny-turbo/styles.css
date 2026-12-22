@@ -1,0 +1,1693 @@
+/* =========================================================
+   Tiny Turbo (Mini-Game #5) Map, HUD, Turbo, Garage & Podium
+   ========================================================= */
+
+.tt-map-screen {
+  background: linear-gradient(180deg, #c9f1ff 0%, #fff6d9 55%, #ffe6d1 100%);
+}
+
+.tt-map-topbar {
+  gap: 8px;
+  align-items: center;
+  background: linear-gradient(
+    180deg,
+    rgba(201, 241, 255, 0.96) 0%,
+    rgba(201, 241, 255, 0.82) 78%,
+    rgba(201, 241, 255, 0) 100%
+  );
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  padding-bottom: 14px;
+}
+
+.tt-topbar-left,
+.tt-topbar-stats,
+.tt-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tt-map-avatar {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--pill-bg, #ffffff);
+  border: 3.5px solid var(--pill-border, #52c472);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.tt-map-avatar svg {
+  width: 92%;
+  height: 92%;
+  display: block;
+}
+
+.tt-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 3px solid #f0b429;
+  box-shadow: 0 4px 0 rgba(190, 130, 0, 0.24);
+  font-size: 1.02rem;
+  font-weight: 900;
+  color: #8f5800;
+  white-space: nowrap;
+}
+
+.tt-coins-pill {
+  border-color: #ff9a44;
+  color: #a64b00;
+}
+
+.tt-coins-pill.can-buy {
+  background: linear-gradient(180deg, #fff8cc 0%, #ffe082 100%);
+  border-color: #e08200;
+  box-shadow: 0 4px 0 #c96f00, 0 0 0 4px rgba(255, 217, 61, 0.45);
+}
+
+.tt-diff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3px solid #64b5f6;
+  box-shadow: 0 4px 0 rgba(25, 118, 210, 0.22);
+  flex-shrink: 0;
+}
+
+.tt-diff-btn {
+  width: 36px;
+  height: 34px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 2px solid transparent;
+  font-size: 1.15rem;
+  line-height: 1;
+  opacity: 0.62;
+  transition: transform 0.14s ease, opacity 0.14s ease, background 0.14s ease,
+    border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.tt-diff-btn:active {
+  transform: scale(0.92);
+}
+
+.tt-diff-btn.active {
+  opacity: 1;
+  transform: scale(1.04);
+}
+
+.tt-diff-btn.tt-diff-toddler.active {
+  background: linear-gradient(180deg, #e0f7ff 0%, #9ce0ff 100%);
+  border-color: #1e96d4;
+  box-shadow: 0 2px 0 rgba(20, 120, 180, 0.28);
+}
+
+.tt-diff-btn.tt-diff-arcade.active {
+  background: linear-gradient(180deg, #fff5a8 0%, #ffd23f 100%);
+  border-color: #d98b00;
+  box-shadow: 0 2px 0 rgba(190, 120, 0, 0.28);
+}
+
+.tt-diff-btn.tt-diff-pro.active {
+  background: linear-gradient(180deg, #ffd1c7 0%, #ff7a59 100%);
+  border-color: #d13b27;
+  box-shadow: 0 2px 0 rgba(190, 45, 25, 0.28);
+}
+
+.tt-garage-btn {
+  position: relative;
+  background: linear-gradient(180deg, #ffe999 0%, #ffba42 100%);
+  border-color: #d97a00;
+  box-shadow: 0 4px 0 #b86200;
+}
+
+.tt-garage-btn.has-affordable {
+  animation: ttGarageBounce 1.3s ease-in-out infinite;
+  box-shadow: 0 4px 0 #b86200, 0 0 0 6px rgba(255, 94, 91, 0.32);
+}
+
+.tt-garage-emoji {
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.tt-afford-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffe14d 0%, #ff3b30 70%);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(255, 59, 48, 0.55);
+  animation: ttDotPulse 1s ease-in-out infinite;
+}
+
+.tt-afford-dot.hidden {
+  display: none;
+}
+
+.tt-map-scroll {
+  padding-top: calc(82px + var(--safe-top));
+}
+
+.tt-worlds-list {
+  max-width: 660px;
+}
+
+.tt-world-card {
+  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.14);
+}
+
+.tt-world-emoji {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.tt-world-card.tt-world-dark .tt-world-badge {
+  background: rgba(24, 16, 62, 0.82);
+  border-color: #5cf2ff;
+  color: var(--world-ink);
+  box-shadow: 0 0 14px rgba(92, 242, 255, 0.25);
+}
+
+.tt-world-card.tt-world-dark .tt-stage-node.unlocked:not(.current) {
+  background: #f5f0ff;
+  border-color: #5cf2ff;
+  box-shadow: 0 8px 0 rgba(92, 242, 255, 0.35);
+}
+
+.tt-stage-node.boss {
+  border-color: #ff5e5b;
+  box-shadow: 0 8px 0 #c93432, 0 0 0 5px rgba(255, 217, 61, 0.45);
+}
+
+.tt-stage-node.boss.locked {
+  border-color: #c28e8e;
+  box-shadow: 0 6px 0 #946c6c;
+}
+
+.tt-boss-crown {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 1.65rem;
+  line-height: 1;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.25));
+  pointer-events: none;
+  animation: gentleFloat 2.4s ease-in-out infinite;
+}
+
+.tt-stage-wrap {
+  gap: 16px;
+}
+
+/* Gameplay Screen & Non-Reader HUD */
+.tt-play-screen {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.tt-canvas {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.tt-hud {
+  align-items: center;
+  gap: 8px;
+}
+
+.tt-hud-left,
+.tt-hud-right {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tt-pos-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 74px;
+  height: 52px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff6b8 0%, #ffd93d 100%);
+  border: 3.5px solid #d98b00;
+  box-shadow: 0 5px 0 #b37000;
+  font-weight: 900;
+  color: #5e3800;
+  pointer-events: none;
+}
+
+.tt-pos-badge.pos-2 {
+  background: linear-gradient(180deg, #ffffff 0%, #dbe7f5 100%);
+  border-color: #6b84a6;
+  box-shadow: 0 5px 0 #4d6482;
+  color: #2c3e54;
+}
+
+.tt-pos-badge.pos-3 {
+  background: linear-gradient(180deg, #ffe2c4 0%, #f5a662 100%);
+  border-color: #bd631c;
+  box-shadow: 0 5px 0 #944b12;
+  color: #5c2a04;
+}
+
+.tt-pos-badge.pos-4 {
+  background: linear-gradient(180deg, #f0e6ff 0%, #c8b0ff 100%);
+  border-color: #7c56d9;
+  box-shadow: 0 5px 0 #5b3bb0;
+  color: #361d75;
+}
+
+.tt-pos-badge.overtake-pop {
+  animation: ttOvertakePop 0.45s cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+
+.tt-pos-medal {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.tt-pos-num {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.tt-progress-pill {
+  flex: 1;
+  min-width: 110px;
+  max-width: 340px;
+  height: 46px;
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 3.5px solid #4fc3f7;
+  box-shadow: 0 5px 0 rgba(20, 120, 180, 0.24);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.tt-progress-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: #e1eef7;
+  border: 2px solid #b3d4eb;
+}
+
+.tt-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff6b6b 0%, #ffd93d 50%, #4ed986 100%);
+  transition: width 0.06s linear;
+}
+
+.tt-rival-dot {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff7eb6;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+
+.tt-boss-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -58%);
+  font-size: 1.15rem;
+  line-height: 1;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+  z-index: 3;
+}
+
+.tt-rival-dot.ai-surging {
+  background: #ff9f1c;
+  box-shadow: 0 0 0 4px rgba(255, 195, 0, 0.55), 0 0 10px rgba(255, 110, 64, 0.85);
+  animation: ttAiSurge 0.7s ease-out;
+}
+
+.tt-boss-marker.ai-surging {
+  filter: drop-shadow(0 0 8px rgba(255, 195, 0, 0.95));
+  animation: ttAiSurge 0.7s ease-out;
+}
+
+.tt-player-marker {
+  position: absolute;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 3px solid #ff9a44;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.tt-player-marker-avatar {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+
+.tt-player-marker-avatar svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tt-progress-flag {
+  font-size: 1.35rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.tt-coin-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tt-coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3.5px solid #f0b429;
+  box-shadow: 0 5px 0 rgba(190, 130, 0, 0.24);
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #8f5800;
+  pointer-events: none;
+}
+
+.tt-coin-pill.coin-pop {
+  animation: ttCoinPop 0.26s cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+
+.tt-coin-pill.coin-drop {
+  border-color: #ff5e5b;
+  animation: ttGentleShake 0.32s ease-in-out;
+}
+
+.tt-alert-layer {
+  position: absolute;
+  top: calc(74px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 21;
+}
+
+.tt-alert-pop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+.tt-alert-rescue {
+  min-width: 68px;
+  height: 56px;
+  padding: 0 18px;
+  background: linear-gradient(180deg, #ffffff 0%, #d8f4ff 100%);
+  border: 3.5px solid #4fc3f7;
+  font-size: 2rem;
+  line-height: 1;
+  animation: ttAlertPop 1.2s cubic-bezier(0.2, 1.5, 0.4, 1) forwards;
+}
+
+.tt-alert-shield {
+  min-width: 68px;
+  height: 56px;
+  padding: 0 18px;
+  background: linear-gradient(180deg, #fff8c4 0%, #ffd23f 100%);
+  border: 3.5px solid #ff7a33;
+  font-size: 1.9rem;
+  line-height: 1;
+  animation: ttAlertPop 1.2s cubic-bezier(0.2, 1.5, 0.4, 1) forwards;
+}
+
+.tt-coin-drop-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 3px 10px;
+  background: linear-gradient(180deg, #ffe5e5 0%, #ff9e9e 100%);
+  border: 2.5px solid #e03e3e;
+  color: #7a1212;
+  font-size: 0.95rem;
+  font-weight: 900;
+  white-space: nowrap;
+  z-index: 22;
+  animation: ttCoinDropFloat 1s ease-out forwards;
+}
+
+/* Traffic Light Start Countdown */
+.tt-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+  z-index: 22;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.tt-countdown-overlay.hidden {
+  opacity: 0;
+  transform: scale(1.1);
+}
+
+.tt-traffic-light {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #2d3548 0%, #1c2230 100%);
+  border: 5px solid #ffffff;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34), inset 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+.tt-lamp {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #3d4559;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.18s ease;
+}
+
+.tt-lamp-red.on {
+  background: radial-gradient(circle at 35% 35%, #ff9c9c 0%, #ff3b30 65%, #c81e1e 100%);
+  border-color: #ffd0d0;
+  box-shadow: 0 0 24px rgba(255, 59, 48, 0.95);
+  transform: scale(1.12);
+}
+
+.tt-lamp-yellow.on {
+  background: radial-gradient(circle at 35% 35%, #fff9b0 0%, #ffd93d 65%, #e69d00 100%);
+  border-color: #fff6cc;
+  box-shadow: 0 0 24px rgba(255, 217, 61, 0.95);
+  transform: scale(1.12);
+}
+
+.tt-lamp-green.on {
+  background: radial-gradient(circle at 35% 35%, #b8ffd0 0%, #2ee86c 65%, #16a34a 100%);
+  border-color: #d4ffe2;
+  box-shadow: 0 0 28px rgba(46, 232, 108, 0.98);
+  transform: scale(1.15);
+}
+
+.tt-countdown-label {
+  min-width: 112px;
+  padding: 6px 26px;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 3rem;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #ffffff;
+  border: 5px solid #ffffff;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
+}
+
+.tt-countdown-label.is-red {
+  background: linear-gradient(180deg, #ff6b6b 0%, #e53935 100%);
+}
+
+.tt-countdown-label.is-yellow {
+  background: linear-gradient(180deg, #ffe266 0%, #f59e0b 100%);
+}
+
+.tt-countdown-label.is-green {
+  background: linear-gradient(180deg, #5be384 0%, #22c55e 100%);
+}
+
+.tt-countdown-label.is-go {
+  font-size: 3.3rem;
+  background: linear-gradient(90deg, #ff5e5b 0%, #ffd93d 35%, #4ed986 70%, #4fc3f7 100%);
+}
+
+.tt-countdown-label.pop {
+  animation: ttCountPop 0.36s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.tt-drag-hint {
+  position: absolute;
+  bottom: calc(38px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 18;
+  transition: opacity 0.35s ease;
+}
+
+.tt-drag-hint.hidden {
+  opacity: 0;
+}
+
+.tt-pro-hint {
+  position: absolute;
+  bottom: calc(36px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 3px solid #ff7a59;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  font-size: 1.65rem;
+  line-height: 1;
+  pointer-events: none;
+  z-index: 18;
+  transition: opacity 0.35s ease;
+  animation: ttProPulse 1s ease-in-out infinite;
+}
+
+.tt-pro-hint.hidden {
+  opacity: 0;
+  animation: none;
+}
+
+/* Optional Big ⚡ Turbo Button */
+.tt-turbo-btn {
+  position: absolute;
+  right: calc(18px + var(--safe-right));
+  bottom: calc(20px + var(--safe-bottom));
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #5d6a85 0%, #3a4459 100%);
+  border: 4px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 7px 0 rgba(25, 32, 48, 0.55), 0 12px 24px rgba(0, 0, 0, 0.25);
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+  z-index: 20;
+  opacity: 0.86;
+  transition: transform 0.12s ease, opacity 0.25s ease, box-shadow 0.2s ease;
+}
+
+.tt-turbo-btn.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.75);
+}
+
+.tt-turbo-ring {
+  position: absolute;
+  inset: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.tt-turbo-ring-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.25);
+  stroke-width: 7;
+}
+
+.tt-turbo-ring-fill {
+  fill: none;
+  stroke: #ffd93d;
+  stroke-width: 7;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.08s linear;
+}
+
+.tt-turbo-bolt {
+  font-size: 2.35rem;
+  line-height: 1;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+}
+
+.tt-turbo-btn.ready {
+  opacity: 1;
+  background: linear-gradient(135deg, #ff5e5b 0%, #ffd93d 50%, #4fc3f7 100%);
+  border-color: #ffffff;
+  box-shadow: 0 7px 0 #c96200, 0 0 0 8px rgba(255, 217, 61, 0.5), 0 0 28px rgba(255, 94, 91, 0.65);
+  animation: ttTurboReadyPulse 0.9s ease-in-out infinite;
+}
+
+.tt-turbo-btn.ready .tt-turbo-ring-fill {
+  stroke: #ffffff;
+}
+
+.tt-turbo-btn.active {
+  opacity: 1;
+  background: linear-gradient(135deg, #ff3d8a 0%, #ffb703 45%, #3df5c8 100%);
+  border-color: #fff6b0;
+  box-shadow: 0 4px 0 #b82964, 0 0 0 12px rgba(92, 242, 255, 0.5), 0 0 34px rgba(255, 217, 61, 0.9);
+  animation: ttTurboBurst 0.35s ease-in-out infinite;
+}
+
+.tt-turbo-btn.active .tt-turbo-ring-fill {
+  stroke: #5cf2ff;
+}
+
+.tt-turbo-btn.pressed {
+  transform: translateY(4px) scale(0.92);
+}
+
+/* Garage Modal */
+.tt-garage-card {
+  max-width: 510px;
+  border-color: #ff9a44;
+  padding: 18px 18px 20px;
+}
+
+.tt-garage-header {
+  margin-bottom: 12px;
+}
+
+.tt-garage-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tt-garage-count-pill,
+.tt-garage-coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 1.05rem;
+  font-weight: 900;
+}
+
+.tt-garage-count-pill {
+  background: #e8f8ff;
+  border: 2.5px solid #4fc3f7;
+  color: #0d5e8c;
+}
+
+.tt-garage-coin-pill {
+  background: #fff6cc;
+  border: 2.5px solid #f0b429;
+  color: #8f5800;
+}
+
+.tt-garage-preview {
+  position: relative;
+  width: 100%;
+  height: 128px;
+  border-radius: 26px;
+  border: 4px solid #f0a830;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: inset 0 -10px 18px rgba(0, 0, 0, 0.08);
+}
+
+.tt-garage-preview.celebrating {
+  animation: ttPreviewCelebrate 0.65s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+.tt-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.tt-preview-trail {
+  width: 84px;
+  height: 42px;
+  margin-top: 22px;
+  margin-right: -12px;
+  animation: gentleFloat 2.2s ease-in-out infinite;
+}
+
+.tt-preview-trail svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tt-preview-car-wrap {
+  position: relative;
+  width: 150px;
+  height: 112px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.tt-preview-driver {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  border: 3px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+  z-index: 2;
+}
+
+.tt-preview-driver svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tt-preview-car {
+  width: 142px;
+  height: 110px;
+  z-index: 1;
+}
+
+.tt-preview-car svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tt-unlock-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tt-spark {
+  position: absolute;
+  font-size: 1.7rem;
+  animation: ttSparkPop 0.9s ease-out infinite;
+}
+
+.tt-spark.s1 {
+  top: 10px;
+  left: 16%;
+}
+
+.tt-spark.s2 {
+  top: 14px;
+  right: 16%;
+  animation-delay: 0.15s;
+}
+
+.tt-spark.s3 {
+  bottom: 12px;
+  left: 22%;
+  animation-delay: 0.3s;
+}
+
+.tt-spark.s4 {
+  bottom: 10px;
+  right: 20%;
+  animation-delay: 0.2s;
+}
+
+.tt-garage-section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tt-garage-section-icon {
+  width: 34px;
+  font-size: 1.45rem;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.tt-car-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.tt-car-tile {
+  position: relative;
+  min-height: 88px;
+  padding: 6px 6px 8px;
+  border-radius: 20px;
+  background: var(--tile-bg, #faf6eb);
+  border: 3.5px solid var(--tile-border, #e2d7bd);
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transition: transform 0.14s ease;
+}
+
+.tt-car-tile.selected {
+  border-color: #2ec462;
+  box-shadow: 0 5px 0 #1e9649, 0 0 0 4px rgba(46, 196, 98, 0.3);
+}
+
+.tt-car-tile.locked {
+  filter: saturate(0.45);
+  opacity: 0.8;
+}
+
+.tt-car-tile.affordable {
+  border-color: #f59e0b;
+  box-shadow: 0 5px 0 #c97a00, 0 0 0 4px rgba(255, 217, 61, 0.55);
+  animation: ttAffordableBounce 1.4s ease-in-out infinite;
+}
+
+.tt-car-tile.fresh-pop {
+  animation: popIn 0.4s cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+
+.tt-car-tile.tt-shake {
+  animation: ttGentleShake 0.36s ease-in-out;
+}
+
+.tt-car-tile-svg {
+  width: 72px;
+  height: 54px;
+  display: block;
+}
+
+.tt-car-tile-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tt-tile-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #2ec462;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffff;
+}
+
+.tt-tile-lock {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+
+.tt-tile-lock svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tt-car-price-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid #d5c7a3;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #6b5a3a;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.tt-car-price-pill.can-buy {
+  background: linear-gradient(180deg, #fff5a8 0%, #ffd93d 100%);
+  border-color: #d98b00;
+  color: #704100;
+}
+
+.tt-paint-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.tt-paint-btn {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  padding: 3px;
+  background: #ffffff;
+  border: 3px solid #e6dcc6;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.1);
+  display: grid;
+  place-items: center;
+}
+
+.tt-paint-btn.selected {
+  border-color: #2ec462;
+  box-shadow: 0 3px 0 #1e9649, 0 0 0 3px rgba(46, 196, 98, 0.3);
+  transform: scale(1.06);
+}
+
+.tt-paint-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tt-paint-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tt-swatch-check {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #2ec462;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffff;
+}
+
+.tt-trail-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.tt-trail-chip {
+  height: 54px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #f9f5ea;
+  border: 3px solid #e2d7bd;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.tt-trail-chip.selected {
+  background: #e8faee;
+  border-color: #2ec462;
+  box-shadow: 0 4px 0 #1e9649, 0 0 0 3px rgba(46, 196, 98, 0.28);
+}
+
+.tt-trail-emoji {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.tt-trail-svg {
+  width: 48px;
+  height: 22px;
+  display: block;
+}
+
+.tt-trail-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tt-garage-footer {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.tt-garage-done-btn {
+  min-width: 160px;
+}
+
+/* Podium Celebration Overlay */
+.tt-podium-card {
+  position: relative;
+  max-width: 410px;
+  padding: 24px 20px 24px;
+}
+
+.tt-podium-map-btn {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  width: 44px;
+  height: 44px;
+}
+
+.tt-podium-map-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.tt-podium-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 24px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+  border: 4px solid #d98b00;
+  background: linear-gradient(180deg, #fff5a8 0%, #ffd93d 100%);
+  box-shadow: 0 6px 0 #b87400;
+  color: #5c3400;
+}
+
+.tt-podium-rank-badge.podium-2 {
+  background: linear-gradient(180deg, #ffffff 0%, #dbe7f5 100%);
+  border-color: #6b84a6;
+  box-shadow: 0 6px 0 #4d6482;
+  color: #283a50;
+}
+
+.tt-podium-rank-badge.podium-3 {
+  background: linear-gradient(180deg, #ffe2c4 0%, #f5a662 100%);
+  border-color: #bd631c;
+  box-shadow: 0 6px 0 #944b12;
+  color: #5c2a04;
+}
+
+.tt-podium-rank-badge.podium-4 {
+  background: linear-gradient(180deg, #f3e8ff 0%, #d4b8ff 100%);
+  border-color: #7c56d9;
+  box-shadow: 0 6px 0 #5b3bb0;
+  color: #361d75;
+}
+
+.tt-podium-medal {
+  font-size: 2.1rem;
+  line-height: 1;
+}
+
+.tt-podium-ordinal {
+  font-size: 1.85rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.tt-podium-showcase {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 16px;
+  margin: 4px auto 8px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #e8f8ff 0%, #fff7db 100%);
+  border: 3px solid #f0d79a;
+}
+
+.tt-podium-avatar {
+  width: 62px;
+  height: 62px;
+  flex-shrink: 0;
+}
+
+.tt-podium-avatar svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tt-podium-car {
+  width: 118px;
+  height: 86px;
+  flex-shrink: 0;
+}
+
+.tt-podium-car svg {
+  width: 100%;
+  height: 100%;
+}
+
+.tt-podium-stars {
+  margin: 8px 0 14px;
+}
+
+.tt-podium-coins-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.tt-podium-coins-earned {
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff5b8 0%, #ffd93d 100%);
+  border: 3px solid #d98b00;
+  font-size: 1.3rem;
+  font-weight: 900;
+  color: #6b4100;
+  box-shadow: 0 4px 0 rgba(190, 130, 0, 0.25);
+}
+
+.tt-podium-bank-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #faf4e3;
+  border: 2.5px solid #e0d0a6;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #7c5c1f;
+}
+
+.tt-podium-garage-btn {
+  position: relative;
+  background: linear-gradient(180deg, #ffe58f 0%, #ffaa33 100%);
+  border-color: #d47400;
+}
+
+.tt-podium-garage-btn.has-affordable {
+  animation: ttGarageBounce 1.2s ease-in-out infinite;
+  box-shadow: 0 7px 0 rgba(0, 0, 0, 0.18), 0 0 0 6px rgba(255, 94, 91, 0.35);
+}
+
+.tt-podium-garage-emoji {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+/* Friendly Retry Podium Card */
+.tt-podium-card.tt-retry-card {
+  border-color: #6bc5f8;
+  box-shadow: 0 14px 0 #3a8ec4, 0 24px 48px rgba(0, 0, 0, 0.24);
+}
+
+.tt-podium-rank-badge.tt-retry-badge {
+  background: linear-gradient(180deg, #e8f7ff 0%, #bae6ff 100%);
+  border-color: #3a9ad9;
+  box-shadow: 0 6px 0 #2677b0;
+  color: #164b73;
+}
+
+.tt-podium-rank-badge.tt-retry-badge.is-boss-retry {
+  background: linear-gradient(180deg, #fff0db 0%, #ffc48c 100%);
+  border-color: #e07628;
+  box-shadow: 0 6px 0 #b55414;
+  color: #6b2d06;
+}
+
+.tt-retry-boss-crown {
+  animation: gentleFloat 1.8s ease-in-out infinite;
+}
+
+.tt-retry-boss-sep {
+  font-size: 1.55rem;
+  font-weight: 900;
+  line-height: 1;
+  opacity: 0.72;
+}
+
+.tt-retry-card .tt-podium-showcase {
+  background: linear-gradient(180deg, #eef8ff 0%, #f4eeff 100%);
+  border-color: #b7d7f0;
+}
+
+.tt-retry-card .tt-podium-stars .victory-star {
+  opacity: 0.72;
+}
+
+.tt-retry-replay-cta svg {
+  width: 42px;
+  height: 42px;
+}
+
+/* Tiny Turbo Keyframes */
+@keyframes ttGarageBounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.06);
+  }
+}
+
+@keyframes ttDotPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.24);
+  }
+}
+
+@keyframes ttOvertakePop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.28) rotate(-5deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes ttCoinPop {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ttCountPop {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.4;
+  }
+  70% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ttTurboReadyPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.09);
+  }
+}
+
+@keyframes ttTurboBurst {
+  0%,
+  100% {
+    transform: scale(1.04) rotate(-3deg);
+  }
+  50% {
+    transform: scale(1.12) rotate(3deg);
+  }
+}
+
+@keyframes ttAffordableBounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes ttGentleShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes ttPreviewCelebrate {
+  0% {
+    transform: scale(0.94);
+  }
+  45% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ttSparkPop {
+  0% {
+    transform: scale(0.6) translateY(6px);
+    opacity: 0;
+  }
+  45% {
+    transform: scale(1.15) translateY(-4px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.8) translateY(-10px);
+    opacity: 0;
+  }
+}
+
+@keyframes ttAlertPop {
+  0% {
+    transform: scale(0.4) translateY(10px);
+    opacity: 0;
+  }
+  18% {
+    transform: scale(1.15) translateY(-2px);
+    opacity: 1;
+  }
+  32% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+  75% {
+    transform: scale(1) translateY(-4px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.88) translateY(-18px);
+    opacity: 0;
+  }
+}
+
+@keyframes ttCoinDropFloat {
+  0% {
+    transform: translateY(-4px) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(2px) scale(1.1);
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(14px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(24px) scale(0.88);
+    opacity: 0;
+  }
+}
+
+@keyframes ttProPulse {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1);
+  }
+  50% {
+    transform: translateX(-50%) scale(1.09);
+  }
+}
+
+@keyframes ttAiSurge {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  40% {
+    transform: translate(-50%, -50%) scale(1.45);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* Tiny Turbo Responsive Breakpoints */
+@media (min-width: 960px) {
+  .tt-worlds-list {
+    max-width: 1120px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 24px;
+  }
+}
+
+@media (max-width: 600px) {
+  .tt-map-topbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .tt-topbar-left {
+    order: 1;
+  }
+
+  .tt-topbar-right {
+    order: 2;
+  }
+
+  .tt-topbar-stats {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .tt-map-scroll {
+    padding-top: calc(126px + var(--safe-top));
+  }
+
+  .tt-map-avatar {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tt-stat-pill {
+    height: 38px;
+    padding: 0 10px;
+    font-size: 0.92rem;
+    gap: 4px;
+  }
+
+  .tt-diff-pill {
+    height: 38px;
+    padding: 2px 3px;
+    gap: 2px;
+  }
+
+  .tt-diff-btn {
+    width: 32px;
+    height: 30px;
+    font-size: 1rem;
+  }
+
+  .tt-hud {
+    gap: 6px;
+    padding-left: calc(10px + var(--safe-left));
+    padding-right: calc(10px + var(--safe-right));
+  }
+
+  .tt-hud-left {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .tt-hud-right {
+    gap: 5px;
+  }
+
+  .tt-pos-badge {
+    min-width: 56px;
+    height: 44px;
+    padding: 0 8px;
+    gap: 3px;
+  }
+
+  .tt-pos-medal {
+    font-size: 1.1rem;
+  }
+
+  .tt-pos-num {
+    font-size: 1.15rem;
+  }
+
+  .tt-progress-pill {
+    min-width: 72px;
+    height: 40px;
+    padding: 0 8px 0 10px;
+    gap: 5px;
+  }
+
+  .tt-player-marker {
+    width: 24px;
+    height: 24px;
+    border-width: 2.5px;
+  }
+
+  .tt-player-marker-avatar {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tt-coin-pill {
+    height: 42px;
+    padding: 0 9px;
+    gap: 3px;
+    font-size: 0.96rem;
+  }
+
+  .tt-turbo-btn {
+    width: 78px;
+    height: 78px;
+    right: calc(14px + var(--safe-right));
+    bottom: calc(16px + var(--safe-bottom));
+  }
+
+  .tt-turbo-bolt {
+    font-size: 2rem;
+  }
+
+  .tt-garage-card {
+    padding: 14px 14px 16px;
+  }
+
+  .tt-garage-preview {
+    height: 112px;
+  }
+
+  .tt-car-tile {
+    min-height: 78px;
+  }
+
+  .tt-car-tile-svg {
+    width: 60px;
+    height: 46px;
+  }
+
+  .tt-garage-section-icon {
+    width: 26px;
+    font-size: 1.2rem;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .tt-alert-layer {
+    top: calc(60px + var(--safe-top));
+  }
+
+  .tt-traffic-light {
+    padding: 10px 16px;
+    gap: 10px;
+  }
+
+  .tt-lamp {
+    width: 34px;
+    height: 34px;
+  }
+
+  .tt-countdown-label {
+    font-size: 2.3rem;
+    padding: 4px 20px;
+  }
+
+  .tt-turbo-btn {
+    width: 74px;
+    height: 74px;
+    bottom: calc(12px + var(--safe-bottom));
+  }
+
+  .tt-podium-card {
+    padding: 14px 18px 16px;
+  }
+
+  .tt-podium-showcase {
+    padding: 6px 12px;
+    margin: 2px auto 4px;
+  }
+
+  .tt-podium-avatar {
+    width: 48px;
+    height: 48px;
+  }
+
+  .tt-podium-car {
+    width: 92px;
+    height: 68px;
+  }
+
+  .tt-podium-stars {
+    margin: 4px 0 8px;
+  }
+
+  .tt-podium-stars .victory-star {
+    width: 52px;
+    height: 52px;
+  }
+
+  .tt-podium-coins-row {
+    margin-bottom: 10px;
+  }
+}

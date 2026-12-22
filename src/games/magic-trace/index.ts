@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderMagicTraceCardArtSvg } from '../../ui/icons';
+import { renderMagicTraceCardArtSvg } from './icons';
 import { mountFreeDrawView } from './FreeDrawView';
 import { openStickerAlbumModal } from './StickerAlbumModal';
 import { mountTracePlayView } from './TracePlayView';

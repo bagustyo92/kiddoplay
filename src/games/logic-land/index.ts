@@ -1,6 +1,6 @@
 import { appStore } from '../../core/storage';
 import type { LogicWorldId, MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderLogicLandCardArtSvg } from '../../ui/icons';
+import { renderLogicLandCardArtSvg } from './icons';
 import { TOTAL_LOGIC_LAND_STAGES } from './catalog';
 import { mountLogicMapView } from './LogicMapView';
 import { mountLogicPlayView } from './LogicPlayView';

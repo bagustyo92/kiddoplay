@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderMathPlayCardArtSvg } from '../../ui/icons';
+import { renderMathPlayCardArtSvg } from './icons';
 import { TOTAL_MATH_STARS } from './levels';
 import { mountMathMapView } from './MathMapView';
 import { mountMathPlayView } from './MathPlayView';

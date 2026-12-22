@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderBouncyRollCardArtSvg } from '../../ui/icons';
+import { renderBouncyRollCardArtSvg } from './icons';
 import { openCapsuleModal } from './CapsuleModal';
 import { TOTAL_ROLL_LEVELS } from './levels';
 import { mountRollMap } from './RollMapView';

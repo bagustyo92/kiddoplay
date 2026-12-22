@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderStarPopCardArtSvg } from '../../ui/icons';
+import { renderStarPopCardArtSvg } from './icons';
 import { openHangarModal } from './HangarModal';
 import { TOTAL_STAR_POP_LEVELS } from './levels';
 import { mountStarPopMap } from './StarPopMapView';

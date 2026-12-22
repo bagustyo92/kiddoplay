@@ -1,5 +1,5 @@
 import type { MiniGameDefinition } from '../../core/types';
-import { renderPetPalsCardArtSvg } from '../../ui/icons';
+import { renderPetPalsCardArtSvg } from './icons';
 import { PET_PALS_PETS } from './catalog';
 import { mountPetPalsStudioView } from './PetPalsStudioView';
 

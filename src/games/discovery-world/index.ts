@@ -1,5 +1,5 @@
 import type { MiniGameDefinition } from '../../core/types';
-import { renderDiscoveryWorldCardArtSvg } from '../../ui/icons';
+import { renderDiscoveryWorldCardArtSvg } from './icons';
 import { TOTAL_DISCOVERY_STARS } from './catalog';
 import { mountDiscoveryWorldView } from './DiscoveryWorldView';
 

@@ -1,6 +1,6 @@
 import { appStore } from '../../core/storage';
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderTankRoyaleCardArtSvg } from '../../ui/icons';
+import { renderTankRoyaleCardArtSvg } from './icons';
 import { TOTAL_TANK_ROYALE_STAGES } from './chapters';
 import { openTankGarageModal } from './GarageModal';
 import { mountTankBattleView } from './TankBattleView';

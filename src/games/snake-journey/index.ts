@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderSnakeCardArtSvg } from '../../ui/icons';
+import { renderSnakeCardArtSvg } from './icons';
 import { mountJourneyMap } from './JourneyMapView';
 import { TOTAL_SNAKE_LEVELS } from './levels';
 import { mountSnakePlayView } from './SnakePlayView';

@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderJellyBlocksCardArtSvg } from '../../ui/icons';
+import { renderJellyBlocksCardArtSvg } from './icons';
 import { mountJellyModePicker } from './JellyModePicker';
 import { mountJellyPlayView } from './JellyPlayView';
 import type { JellyBlocksMode, SpeedPreset, TimerPreset } from './types';

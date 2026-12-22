@@ -1,0 +1,323 @@
+/* Star Pop Mini-Game Styles */
+.starpop-map-screen {
+  background: radial-gradient(circle at 20% 10%, #d8f3ff 0%, #c8c0ff 55%, #9c8df0 100%);
+}
+
+.boss-node {
+  border-color: #f59f00;
+}
+
+.boss-node-crown {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.2));
+}
+
+.boss-node-crown svg {
+  width: 100%;
+  height: 100%;
+}
+
+.weapon-lv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2.5px solid #ffb703;
+  box-shadow: 0 3px 0 rgba(180, 110, 0, 0.22);
+}
+
+.weapon-pip {
+  font-size: 0.92rem;
+  opacity: 0.25;
+  filter: grayscale(1);
+  transition: transform 0.18s ease, opacity 0.18s ease, filter 0.18s ease;
+}
+
+.weapon-pip.active {
+  opacity: 1;
+  filter: none;
+  transform: scale(1.08);
+}
+
+.weapon-pip.super-pip.active {
+  transform: scale(1.22);
+  filter: drop-shadow(0 0 6px #ff922b);
+}
+
+.starpop-fever-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 2px solid #ff6b9d;
+  box-shadow: 0 2px 0 rgba(184, 29, 83, 0.22);
+  min-width: 108px;
+}
+
+.starpop-fever-icon {
+  font-size: 0.82rem;
+  line-height: 1;
+}
+
+.starpop-fever-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(43, 58, 103, 0.14);
+  overflow: hidden;
+}
+
+.starpop-fever-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff922b, #ffd93d, #ff5d8f);
+  transition: width 0.12s linear;
+}
+
+.starpop-fever-bar.is-fever {
+  border-color: #ffd93d;
+  box-shadow: 0 0 14px rgba(255, 107, 157, 0.65);
+  animation: pulseBadge 0.55s ease-in-out infinite alternate;
+}
+
+.starpop-fever-bar.is-fever .starpop-fever-fill {
+  background: linear-gradient(90deg, #ff595e, #ffd93d, #52c472, #4d96ff, #c77dff);
+}
+
+.starpop-score-pill {
+  min-width: min(230px, 44vw);
+  padding: 6px 12px;
+}
+
+.starpop-progress-track {
+  position: relative;
+  width: 100%;
+  height: 13px;
+  border-radius: 999px;
+  background: #ece6d6;
+  border: 2px solid #d5cab0;
+  overflow: hidden;
+  margin-top: 3px;
+}
+
+.starpop-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4cc9f0 0%, #7b66d8 55%, #ffd93d 100%);
+  transition: width 0.2s ease;
+}
+
+.starpop-progress-track.boss-mode {
+  background: #ffe3eb;
+  border-color: #e64980;
+}
+
+.starpop-progress-track.boss-mode .starpop-progress-fill {
+  background: linear-gradient(90deg, #ff5d8f 0%, #ff922b 55%, #ffd93d 100%);
+}
+
+.starpop-progress-icon {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.78rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* Ship Hangar Modal */
+.hangar-card {
+  border-color: #7b66d8;
+}
+
+.hangar-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #f3efff;
+  border: 3px solid #9c8df0;
+  font-weight: 800;
+  color: #3b2c94;
+}
+
+.hangar-preview {
+  width: 100%;
+  height: 126px;
+  border-radius: 24px;
+  background: #32267a;
+  border: 3px solid #7b66d8;
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+.hangar-preview canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hangar-shot-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.hangar-lock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.hangar-lock svg {
+  width: 22px;
+  height: 22px;
+}
+
+.lock-star-req {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #7a5200;
+  background: rgba(255, 247, 214, 0.95);
+  border-radius: 999px;
+  padding: 0 5px;
+  line-height: 1.3;
+}
+
+
+/* Star Pop Upgrade: Hearts, Weapon Type Badge, Shot Tags, Retry Card */
+.starpop-hud-left {
+  align-items: flex-start;
+}
+
+.starpop-status-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.starpop-hearts-pill {
+  padding: 3px 8px;
+  gap: 2px;
+}
+
+.starpop-heart {
+  width: 18px;
+  height: 18px;
+}
+
+.toddler-heart-badge {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #c9184a;
+  padding: 1px 4px;
+}
+
+.weapon-type-badge {
+  font-size: 1.05rem;
+  margin-right: 3px;
+}
+
+.shot-short-tag {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: #4a3f9e;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.retry-card {
+  border-color: #7b66d8;
+}
+
+.retry-hero-icon {
+  font-size: 3.4rem;
+  line-height: 1.1;
+  margin-bottom: 10px;
+  animation: gentleFloat 2.4s ease-in-out infinite;
+}
+
+@media (max-width: 540px) {
+  .starpop-heart {
+    width: 17px;
+    height: 17px;
+  }
+  .weapon-lv-pill {
+    padding: 4px 8px;
+  }
+  .weapon-pip,
+  .weapon-type-badge {
+    font-size: 0.9rem;
+  }
+}
+
+
+/* Star Pop 2.0: 4-Stage World Map & 10-Ship Hangar with Perks */
+.world-path.four-stage {
+  gap: 16px;
+  padding: 12px 8px 20px;
+}
+
+.hangar-preview {
+  position: relative;
+}
+
+.hangar-perk-bar {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid #9c8df0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #3b2c94;
+  white-space: nowrap;
+}
+
+.hangar-ship-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ship-perk-tag {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #3b2c94;
+  background: rgba(255, 255, 255, 0.88);
+  border-radius: 999px;
+  padding: 0 4px;
+  line-height: 1.3;
+  pointer-events: none;
+}

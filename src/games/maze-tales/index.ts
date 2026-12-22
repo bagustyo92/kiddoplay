@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderMazeTalesCardArtSvg } from '../../ui/icons';
+import { renderMazeTalesCardArtSvg } from './icons';
 import { TOTAL_MAZE_LEVELS } from './chapters';
 import { openMazeHatClosetModal } from './HatClosetModal';
 import { mountMazeMapView } from './MazeMapView';

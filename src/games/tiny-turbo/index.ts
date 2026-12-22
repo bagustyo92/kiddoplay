@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderTinyTurboCardArtSvg } from '../../ui/icons';
+import { renderTinyTurboCardArtSvg } from './icons';
 import { openTurboGarageModal } from './GarageModal';
 import { TOTAL_TURBO_LEVELS } from './levels';
 import { mountTurboMap } from './TurboMapView';
