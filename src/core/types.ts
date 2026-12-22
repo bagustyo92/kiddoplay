@@ -355,6 +355,49 @@ export interface DiscoveryWorldSettings {
   toddlerAssist: boolean;
 }
 
+export type BrickBlitzMode = 'campaign' | 'ironman';
+
+export interface BrickBlitzRunCheckpoint {
+  mode: BrickBlitzMode;
+  segmentIndex: number;
+  levelInSegment: number;
+  hearts: number;
+  score: number;
+  streak: number;
+  nextLaunchBalls: number;
+  bricksBrokenInRun: number;
+  peakBallsInRun: number;
+  levelsClearedInRun: number;
+}
+
+export interface BrickBlitzProgress {
+  /** Highest unlocked segment (1..8). Segment 1 starts unlocked. */
+  highestUnlockedSegment: number;
+  /** Level ID (1..80) -> best stars earned (1..3); 240 stars total on Hub card */
+  starsByLevel: Record<number, number>;
+  /** Segment number (1..8) -> best campaign gauntlet score */
+  bestScoreBySegment: Record<number, number>;
+  bestCampaignScore: number;
+  /** Highest level reached (0..80) in Ironman 1-heart mode */
+  bestIronmanLevel: number;
+  bestIronmanScore: number;
+  maxSimultaneousBalls: number;
+  totalBricksSmashed: number;
+  unlockedPaddleIds: string[];
+  selectedPaddleId: string;
+  unlockedTrailIds: string[];
+  selectedTrailId: string;
+  /** Saved strictly at inter-level break screen; null during live play */
+  checkpoint: BrickBlitzRunCheckpoint | null;
+}
+
+export interface BrickBlitzSettings {
+  /** Wider paddle, gentler speed, debuffs off, longer aim line. Default false. */
+  kidsAssist: boolean;
+  /** Procedural segment and per-level BGM. Default true. */
+  bgmEnabled: boolean;
+}
+
 export interface ProfileData {
   id: ProfileId;
   /** Game IDs this profile has already opened (drives automatic New Game announcements) */
@@ -374,6 +417,7 @@ export interface ProfileData {
   petPals: PetPalsProgress;
   tankRoyale: TankRoyaleProgress;
   discoveryWorld: DiscoveryWorldProgress;
+  brickBlitz: BrickBlitzProgress;
 }
 
 export interface AudioSettings {
@@ -417,6 +461,8 @@ export interface AppStorageState {
   tankRoyaleSettings: TankRoyaleSettings;
   /** Discovery World global parent-configurable settings */
   discoveryWorldSettings: DiscoveryWorldSettings;
+  /** Brick Blitz global parent-configurable settings */
+  brickBlitzSettings: BrickBlitzSettings;
   profiles: Record<ProfileId, ProfileData>;
 }
 

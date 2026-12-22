@@ -1175,3 +1175,5 @@ export function renderDiscoveryWorldCardArtSvg(): string {
     <circle cx="334" cy="96" r="4" fill="#FDE047" opacity="0.88"/>
   </svg>`;
 }
+
+export { renderBrickBlitzCardArtSvg } from '../games/brick-blitz/icons';

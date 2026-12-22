@@ -865,19 +865,24 @@ describe('AppStore', () => {
     const mem = createMemoryStorage();
     const store = new AppStore(mem);
 
-    // Fresh / migrated profiles automatically detect post-baseline games (logic-land, pet-pals, tank-royale, discovery-world)
+    // Fresh / migrated profiles automatically detect post-baseline games (logic-land, pet-pals, tank-royale, discovery-world, brick-blitz)
     const dinoUnseen = getUnseenNewGames(MINI_GAMES, store.getProfile('dino'));
     expect(dinoUnseen.map((g) => g.id)).toEqual([
       'logic-land',
       'pet-pals',
       'tank-royale',
       'discovery-world',
+      'brick-blitz',
     ]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
-      'discovery-world'
+      'brick-blitz'
     );
 
     // Dismissing latest banners hides them while keeping NEW badge on cards until opened
+    store.dismissGameAnnouncement('dino', 'brick-blitz');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
+      'discovery-world'
+    );
     store.dismissGameAnnouncement('dino', 'discovery-world');
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe('tank-royale');
     store.dismissGameAnnouncement('dino', 'tank-royale');
@@ -891,18 +896,20 @@ describe('AppStore', () => {
       'pet-pals',
       'tank-royale',
       'discovery-world',
+      'brick-blitz',
     ]);
 
     // Sibling profile (bunny) still sees the latest banner independently
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe(
-      'discovery-world'
+      'brick-blitz'
     );
 
-    // Opening all four post-baseline games marks them seen permanently for dino (clears badge & dismissed state)
+    // Opening all five post-baseline games marks them seen permanently for dino (clears badge & dismissed state)
     store.markGameSeen('dino', 'logic-land');
     store.markGameSeen('dino', 'pet-pals');
     store.markGameSeen('dino', 'tank-royale');
     store.markGameSeen('dino', 'discovery-world');
+    store.markGameSeen('dino', 'brick-blitz');
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
     expect(store.getProfile('dino').dismissedAnnouncementIds).toEqual([]);
@@ -911,20 +918,20 @@ describe('AppStore', () => {
     const reloaded = new AppStore(mem);
     expect(getUnseenNewGames(MINI_GAMES, reloaded.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe(
-      'discovery-world'
+      'brick-blitz'
     );
 
-    // Future Game #14 appended to MINI_GAMES is automatically announced without any migration
+    // Future Game #15 appended to MINI_GAMES is automatically announced without any migration
     const futureGames = [
       ...MINI_GAMES,
       {
         ...MINI_GAMES[0],
-        id: 'future-quest-14',
+        id: 'future-quest-15',
         title: 'Future Quest',
       },
     ];
     expect(getActiveHubBannerGame(futureGames, reloaded.getProfile('dino'))?.id).toBe(
-      'future-quest-14'
+      'future-quest-15'
     );
   });
 
@@ -1108,7 +1115,7 @@ describe('AppStore', () => {
     );
 
     const store = new AppStore(mem);
-    expect(store.getState().version).toBe(15);
+    expect(store.getState().version).toBeGreaterThanOrEqual(15);
     expect(store.getState().activeProfileId).toBe('bunny');
     expect(store.getProfile('bunny').tankRoyale.highestUnlockedStage).toBe(6);
     expect(store.getProfile('bunny').tankRoyale.pointBank).toBe(420);
@@ -1278,5 +1285,117 @@ describe('AppStore', () => {
       equipped: { ...DEFAULT_DISCOVERY_COSMETICS },
       completedProjects: [],
     });
+  });
+
+  it('migrates v15 state cleanly and manages Brick Blitz progress, checkpoints, cosmetics, and unlock-all', () => {
+    const mem = createMemoryStorage();
+    const v15State = {
+      version: 15,
+      activeProfileId: 'dino',
+      audio: { muted: false, sfxEnabled: true, musicEnabled: true },
+      profiles: {
+        dino: {
+          id: 'dino',
+          snake: { highestUnlockedLevel: 3, starsByLevel: { 1: 3 } },
+        },
+      },
+    };
+    mem.setItem('kiddoplay_state_v1', JSON.stringify(v15State));
+
+    const store = new AppStore(mem);
+    expect(store.getState().version).toBe(16);
+    expect(store.getState().brickBlitzSettings).toEqual({
+      kidsAssist: false,
+      bgmEnabled: true,
+    });
+    expect(store.getProfile('dino').snake.highestUnlockedLevel).toBe(3);
+
+    const initialBlitz = store.getProfile('dino').brickBlitz;
+    expect(initialBlitz.highestUnlockedSegment).toBe(1);
+    expect(initialBlitz.unlockedPaddleIds).toEqual(['vault-terracotta']);
+    expect(initialBlitz.unlockedTrailIds).toEqual(['kinetic-white']);
+    expect(initialBlitz.checkpoint).toBeNull();
+
+    // Record campaign level clears and segment 1 completion
+    const clear1 = store.recordBrickBlitzLevelClear('dino', {
+      mode: 'campaign',
+      levelId: 1,
+      segmentIndex: 0,
+      levelInSegment: 0,
+      starsEarned: 3,
+      runScore: 4200,
+      bricksBroken: 340,
+      peakBalls: 185,
+      segmentCompleted: false,
+    });
+    expect(clear1.newBestStars).toBe(true);
+    expect(clear1.unlockedNextSegment).toBe(false);
+
+    // Boss level 10 clears Segment 1 and unlocks Segment 2 + prism-cyan paddle
+    const bossClear = store.recordBrickBlitzLevelClear('dino', {
+      mode: 'campaign',
+      levelId: 10,
+      segmentIndex: 0,
+      levelInSegment: 9,
+      starsEarned: 3,
+      runScore: 48500,
+      bricksBroken: 420,
+      peakBalls: 300,
+      segmentCompleted: true,
+    });
+    expect(bossClear.unlockedNextSegment).toBe(true);
+    expect(bossClear.newlyUnlockedPaddles).toContain('prism-cyan');
+
+    store.selectBrickBlitzPaddle('dino', 'prism-cyan');
+    expect(store.getProfile('dino').brickBlitz.selectedPaddleId).toBe('prism-cyan');
+    // Cannot equip locked paddle
+    store.selectBrickBlitzPaddle('dino', 'citadel-imperial');
+    expect(store.getProfile('dino').brickBlitz.selectedPaddleId).toBe('prism-cyan');
+
+    // Checkpoint save and clear (inter-level break only)
+    store.saveBrickBlitzCheckpoint('dino', {
+      mode: 'campaign',
+      segmentIndex: 1,
+      levelInSegment: 3,
+      hearts: 2,
+      score: 14200,
+      streak: 3,
+      nextLaunchBalls: 2,
+      bricksBrokenInRun: 980,
+      peakBallsInRun: 260,
+      levelsClearedInRun: 3,
+    });
+    expect(store.getProfile('dino').brickBlitz.checkpoint?.levelInSegment).toBe(3);
+
+    // Ironman run end updates records and clears checkpoint
+    store.recordBrickBlitzRunEnd('dino', {
+      mode: 'ironman',
+      segmentIndex: 1,
+      highestClearedLevel: 14,
+      runScore: 62000,
+      bricksBroken: 1200,
+      peakBalls: 295,
+    });
+    const afterIronman = store.getProfile('dino').brickBlitz;
+    expect(afterIronman.bestIronmanLevel).toBe(14);
+    expect(afterIronman.bestIronmanScore).toBe(62000);
+    expect(afterIronman.checkpoint).toBeNull();
+
+    // Parent Gate settings & unlock-all on sibling profile
+    store.setBrickBlitzSettings({ kidsAssist: true, bgmEnabled: false });
+    store.unlockAllBrickBlitz('bunny');
+    expect(store.getProfile('bunny').brickBlitz.highestUnlockedSegment).toBe(8);
+    expect(store.getProfile('bunny').brickBlitz.unlockedPaddleIds).toHaveLength(8);
+    expect(store.getProfile('bunny').brickBlitz.unlockedTrailIds).toHaveLength(8);
+
+    // Reload persistence verification
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().brickBlitzSettings).toEqual({
+      kidsAssist: true,
+      bgmEnabled: false,
+    });
+    expect(reloaded.getProfile('dino').brickBlitz.highestUnlockedSegment).toBe(2);
+    expect(reloaded.getProfile('dino').brickBlitz.selectedPaddleId).toBe('prism-cyan');
+    expect(reloaded.getProfile('bunny').brickBlitz.highestUnlockedSegment).toBe(8);
   });
 });

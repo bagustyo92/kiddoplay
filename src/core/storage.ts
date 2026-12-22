@@ -1,6 +1,10 @@
 import type {
   AppStorageState,
   AudioSettings,
+  BrickBlitzMode,
+  BrickBlitzProgress,
+  BrickBlitzRunCheckpoint,
+  BrickBlitzSettings,
   DiscoveryAvatarGender,
   DiscoveryCosmeticSlot,
   DiscoveryEquippedCosmetics,
@@ -52,7 +56,7 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 15;
+const CURRENT_VERSION = 16;
 
 /**
  * Legacy mini-games shipped before the New Game announcement system.
@@ -141,6 +145,33 @@ export const DISCOVERY_STAR_MILESTONE_COSMETICS: readonly string[] = [
   'head-crown-scientist', // 20 ★
   'paint-galaxy',         // 22 ★
   'buddy-star-bot',       // 24 ★
+];
+
+export const TOTAL_BRICK_BLITZ_SEGMENTS = 8;
+export const TOTAL_BRICK_BLITZ_LEVELS_COUNT = 80;
+export const DEFAULT_BRICK_BLITZ_PADDLE_ID = 'vault-terracotta';
+export const DEFAULT_BRICK_BLITZ_TRAIL_ID = 'kinetic-white';
+
+export const BRICK_BLITZ_SEGMENT_PADDLES: readonly string[] = [
+  'vault-terracotta',
+  'prism-cyan',
+  'foundry-brass',
+  'arcade-crimson',
+  'cyber-titanium',
+  'portal-alloy',
+  'gravity-obsidian',
+  'citadel-imperial',
+];
+
+export const BRICK_BLITZ_TRAIL_MILESTONES: ReadonlyArray<{ id: string; stars: number }> = [
+  { id: 'kinetic-white', stars: 0 },
+  { id: 'prism-beam', stars: 15 },
+  { id: 'ember-spark', stars: 35 },
+  { id: 'marquee-gold', stars: 60 },
+  { id: 'cyber-pulse', stars: 90 },
+  { id: 'ion-ribbon', stars: 125 },
+  { id: 'solar-comet', stars: 165 },
+  { id: 'citadel-crown', stars: 210 },
 ];
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
@@ -440,6 +471,31 @@ export function createDefaultDiscoveryWorldSettings(): DiscoveryWorldSettings {
   };
 }
 
+export function createDefaultBrickBlitzProgress(): BrickBlitzProgress {
+  return {
+    highestUnlockedSegment: 1,
+    starsByLevel: {},
+    bestScoreBySegment: {},
+    bestCampaignScore: 0,
+    bestIronmanLevel: 0,
+    bestIronmanScore: 0,
+    maxSimultaneousBalls: 0,
+    totalBricksSmashed: 0,
+    unlockedPaddleIds: [DEFAULT_BRICK_BLITZ_PADDLE_ID],
+    selectedPaddleId: DEFAULT_BRICK_BLITZ_PADDLE_ID,
+    unlockedTrailIds: [DEFAULT_BRICK_BLITZ_TRAIL_ID],
+    selectedTrailId: DEFAULT_BRICK_BLITZ_TRAIL_ID,
+    checkpoint: null,
+  };
+}
+
+export function createDefaultBrickBlitzSettings(): BrickBlitzSettings {
+  return {
+    kidsAssist: false,
+    bgmEnabled: true,
+  };
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
@@ -458,6 +514,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     petPals: createDefaultPetPalsProgress(),
     tankRoyale: createDefaultTankRoyaleProgress(),
     discoveryWorld: createDefaultDiscoveryWorldProgress(),
+    brickBlitz: createDefaultBrickBlitzProgress(),
   };
 }
 
@@ -486,6 +543,7 @@ export function createDefaultState(): AppStorageState {
     petPalsSettings: createDefaultPetPalsSettings(),
     tankRoyaleSettings: createDefaultTankRoyaleSettings(),
     discoveryWorldSettings: createDefaultDiscoveryWorldSettings(),
+    brickBlitzSettings: createDefaultBrickBlitzSettings(),
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -1474,6 +1532,160 @@ function sanitizeDiscoveryWorldProgress(raw: unknown): DiscoveryWorldProgress {
   };
 }
 
+function sanitizeBrickBlitzSettings(raw: unknown): BrickBlitzSettings {
+  const def = createDefaultBrickBlitzSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<BrickBlitzSettings>;
+  return {
+    kidsAssist: typeof obj.kidsAssist === 'boolean' ? obj.kidsAssist : def.kidsAssist,
+    bgmEnabled: typeof obj.bgmEnabled === 'boolean' ? obj.bgmEnabled : def.bgmEnabled,
+  };
+}
+
+function sanitizeBrickBlitzCheckpoint(raw: unknown): BrickBlitzRunCheckpoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<BrickBlitzRunCheckpoint>;
+  const mode: BrickBlitzMode | null =
+    obj.mode === 'campaign' || obj.mode === 'ironman' ? obj.mode : null;
+  if (!mode) return null;
+  const seg = Number(obj.segmentIndex);
+  const lvl = Number(obj.levelInSegment);
+  if (
+    !Number.isInteger(seg) ||
+    seg < 0 ||
+    seg >= TOTAL_BRICK_BLITZ_SEGMENTS ||
+    !Number.isInteger(lvl) ||
+    lvl < 0 ||
+    lvl > 9
+  ) {
+    return null;
+  }
+  const cleanNonNeg = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+  const maxHearts = mode === 'ironman' ? 1 : 3;
+  const hearts = Math.max(1, Math.min(maxHearts, cleanNonNeg(obj.hearts) || maxHearts));
+  return {
+    mode,
+    segmentIndex: seg,
+    levelInSegment: lvl,
+    hearts,
+    score: cleanNonNeg(obj.score),
+    streak: cleanNonNeg(obj.streak),
+    nextLaunchBalls: Math.max(1, Math.min(3, cleanNonNeg(obj.nextLaunchBalls) || 1)),
+    bricksBrokenInRun: cleanNonNeg(obj.bricksBrokenInRun),
+    peakBallsInRun: cleanNonNeg(obj.peakBallsInRun),
+    levelsClearedInRun: cleanNonNeg(obj.levelsClearedInRun),
+  };
+}
+
+function computeBrickBlitzEarnedCosmetics(
+  highestUnlockedSegment: number,
+  starsByLevel: Record<number, number>,
+  existingPaddles: readonly string[],
+  existingTrails: readonly string[]
+): { paddles: string[]; trails: string[] } {
+  const paddleSet = new Set<string>([DEFAULT_BRICK_BLITZ_PADDLE_ID, ...existingPaddles]);
+  const unlockedSegCount = Math.max(1, Math.min(TOTAL_BRICK_BLITZ_SEGMENTS, highestUnlockedSegment));
+  for (let i = 0; i < unlockedSegCount; i++) {
+    const pid = BRICK_BLITZ_SEGMENT_PADDLES[i];
+    if (pid) paddleSet.add(pid);
+  }
+  if ((starsByLevel[TOTAL_BRICK_BLITZ_LEVELS_COUNT] ?? 0) > 0) {
+    paddleSet.add(BRICK_BLITZ_SEGMENT_PADDLES[TOTAL_BRICK_BLITZ_SEGMENTS - 1]);
+  }
+
+  let totalStars = 0;
+  for (const v of Object.values(starsByLevel)) {
+    totalStars += v;
+  }
+  const trailSet = new Set<string>([DEFAULT_BRICK_BLITZ_TRAIL_ID, ...existingTrails]);
+  for (const milestone of BRICK_BLITZ_TRAIL_MILESTONES) {
+    if (totalStars >= milestone.stars) {
+      trailSet.add(milestone.id);
+    }
+  }
+  return {
+    paddles: Array.from(paddleSet),
+    trails: Array.from(trailSet),
+  };
+}
+
+function sanitizeBrickBlitzProgress(raw: unknown): BrickBlitzProgress {
+  const def = createDefaultBrickBlitzProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<BrickBlitzProgress>;
+
+  const cleanNonNeg = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
+  const highestUnlockedSegment =
+    typeof obj.highestUnlockedSegment === 'number' &&
+    Number.isFinite(obj.highestUnlockedSegment) &&
+    obj.highestUnlockedSegment >= 1
+      ? Math.min(TOTAL_BRICK_BLITZ_SEGMENTS, Math.floor(obj.highestUnlockedSegment))
+      : 1;
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, val) =>
+    Number.isInteger(lvl) &&
+    lvl >= 1 &&
+    lvl <= TOTAL_BRICK_BLITZ_LEVELS_COUNT &&
+    val >= 1 &&
+    val <= 3
+      ? Math.round(val)
+      : null
+  );
+
+  const bestScoreBySegment = sanitizeNumberMap(obj.bestScoreBySegment, (seg, val) =>
+    Number.isInteger(seg) &&
+    seg >= 1 &&
+    seg <= TOTAL_BRICK_BLITZ_SEGMENTS &&
+    Number.isFinite(val) &&
+    val > 0
+      ? Math.floor(val)
+      : null
+  );
+
+  const rawPaddles = sanitizeStringIdList(obj.unlockedPaddleIds, [DEFAULT_BRICK_BLITZ_PADDLE_ID]);
+  const rawTrails = sanitizeStringIdList(obj.unlockedTrailIds, [DEFAULT_BRICK_BLITZ_TRAIL_ID]);
+  const { paddles, trails } = computeBrickBlitzEarnedCosmetics(
+    highestUnlockedSegment,
+    starsByLevel,
+    rawPaddles,
+    rawTrails
+  );
+
+  const selectedPaddleId =
+    typeof obj.selectedPaddleId === 'string' && paddles.includes(obj.selectedPaddleId)
+      ? obj.selectedPaddleId
+      : DEFAULT_BRICK_BLITZ_PADDLE_ID;
+
+  const selectedTrailId =
+    typeof obj.selectedTrailId === 'string' && trails.includes(obj.selectedTrailId)
+      ? obj.selectedTrailId
+      : DEFAULT_BRICK_BLITZ_TRAIL_ID;
+
+  let maxSegScore = 0;
+  for (const val of Object.values(bestScoreBySegment)) {
+    if (val > maxSegScore) maxSegScore = val;
+  }
+
+  return {
+    highestUnlockedSegment,
+    starsByLevel,
+    bestScoreBySegment,
+    bestCampaignScore: Math.max(maxSegScore, cleanNonNeg(obj.bestCampaignScore)),
+    bestIronmanLevel: Math.min(TOTAL_BRICK_BLITZ_LEVELS_COUNT, cleanNonNeg(obj.bestIronmanLevel)),
+    bestIronmanScore: cleanNonNeg(obj.bestIronmanScore),
+    maxSimultaneousBalls: Math.min(300, cleanNonNeg(obj.maxSimultaneousBalls)),
+    totalBricksSmashed: cleanNonNeg(obj.totalBricksSmashed),
+    unlockedPaddleIds: paddles,
+    selectedPaddleId,
+    unlockedTrailIds: trails,
+    selectedTrailId,
+    checkpoint: sanitizeBrickBlitzCheckpoint(obj.checkpoint),
+  };
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -1506,6 +1718,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       petPals: sanitizePetPalsProgress(obj.profiles?.dino?.petPals),
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.dino?.tankRoyale),
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.dino?.discoveryWorld),
+      brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.dino?.brickBlitz),
     },
     bunny: {
       id: 'bunny',
@@ -1524,6 +1737,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       petPals: sanitizePetPalsProgress(obj.profiles?.bunny?.petPals),
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.bunny?.tankRoyale),
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.bunny?.discoveryWorld),
+      brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.bunny?.brickBlitz),
     },
     fox: {
       id: 'fox',
@@ -1542,6 +1756,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       petPals: sanitizePetPalsProgress(obj.profiles?.fox?.petPals),
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.fox?.tankRoyale),
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.fox?.discoveryWorld),
+      brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.fox?.brickBlitz),
     },
   };
 
@@ -1578,6 +1793,7 @@ function sanitizeState(raw: unknown): AppStorageState {
     petPalsSettings: sanitizePetPalsSettings(obj.petPalsSettings),
     tankRoyaleSettings: sanitizeTankRoyaleSettings(obj.tankRoyaleSettings),
     discoveryWorldSettings: sanitizeDiscoveryWorldSettings(obj.discoveryWorldSettings),
+    brickBlitzSettings: sanitizeBrickBlitzSettings(obj.brickBlitzSettings),
     profiles,
   };
 }
@@ -3529,6 +3745,236 @@ export class AppStore {
       ...prev,
       earnedStarIds: mergedStars,
       unlockedCosmeticIds: mergedCosmetics,
+    });
+  }
+
+  // ---- Brick Blitz ----
+
+  setBrickBlitzSettings(patch: Partial<BrickBlitzSettings>): void {
+    this.state = {
+      ...this.state,
+      brickBlitzSettings: sanitizeBrickBlitzSettings({
+        ...this.state.brickBlitzSettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  private updateBrickBlitz(profileId: ProfileId, next: BrickBlitzProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          brickBlitz: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  recordBrickBlitzLevelClear(
+    profileId: ProfileId,
+    opts: {
+      mode: BrickBlitzMode;
+      levelId: number;
+      segmentIndex: number;
+      levelInSegment: number;
+      starsEarned: number;
+      runScore: number;
+      bricksBroken: number;
+      peakBalls: number;
+      segmentCompleted: boolean;
+    }
+  ): {
+    unlockedNextSegment: boolean;
+    newBestStars: boolean;
+    newlyUnlockedPaddles: string[];
+    newlyUnlockedTrails: string[];
+  } {
+    const prev = this.state.profiles[profileId].brickBlitz;
+    const cleanLevel = Math.max(1, Math.min(TOTAL_BRICK_BLITZ_LEVELS_COUNT, Math.floor(opts.levelId)));
+    const cleanStars = Math.max(1, Math.min(3, Math.round(opts.starsEarned)));
+    const cleanScore = Math.max(0, Math.floor(opts.runScore));
+    const cleanBricks = Math.max(0, Math.floor(opts.bricksBroken));
+    const cleanPeak = Math.max(0, Math.min(300, Math.floor(opts.peakBalls)));
+    const segNum = Math.max(1, Math.min(TOTAL_BRICK_BLITZ_SEGMENTS, opts.segmentIndex + 1));
+
+    const starsByLevel = { ...prev.starsByLevel };
+    const prevStars = prev.starsByLevel[cleanLevel] ?? 0;
+    const newBestStars = cleanStars > prevStars;
+    if (newBestStars) {
+      starsByLevel[cleanLevel] = cleanStars;
+    }
+
+    let highestUnlockedSegment = prev.highestUnlockedSegment;
+    if (opts.segmentCompleted && segNum < TOTAL_BRICK_BLITZ_SEGMENTS) {
+      highestUnlockedSegment = Math.max(highestUnlockedSegment, segNum + 1);
+    }
+    const unlockedNextSegment = highestUnlockedSegment > prev.highestUnlockedSegment;
+
+    const bestScoreBySegment = { ...prev.bestScoreBySegment };
+    let bestCampaignScore = prev.bestCampaignScore;
+    let bestIronmanLevel = prev.bestIronmanLevel;
+    let bestIronmanScore = prev.bestIronmanScore;
+
+    if (opts.mode === 'campaign') {
+      if (cleanScore > (bestScoreBySegment[segNum] ?? 0)) {
+        bestScoreBySegment[segNum] = cleanScore;
+      }
+      if (cleanScore > bestCampaignScore) {
+        bestCampaignScore = cleanScore;
+      }
+    } else {
+      if (cleanLevel > bestIronmanLevel) {
+        bestIronmanLevel = cleanLevel;
+      }
+      if (cleanScore > bestIronmanScore) {
+        bestIronmanScore = cleanScore;
+      }
+    }
+
+    const { paddles, trails } = computeBrickBlitzEarnedCosmetics(
+      highestUnlockedSegment,
+      starsByLevel,
+      prev.unlockedPaddleIds,
+      prev.unlockedTrailIds
+    );
+    const newlyUnlockedPaddles = paddles.filter((id) => !prev.unlockedPaddleIds.includes(id));
+    const newlyUnlockedTrails = trails.filter((id) => !prev.unlockedTrailIds.includes(id));
+
+    this.updateBrickBlitz(profileId, {
+      ...prev,
+      highestUnlockedSegment,
+      starsByLevel,
+      bestScoreBySegment,
+      bestCampaignScore,
+      bestIronmanLevel,
+      bestIronmanScore,
+      maxSimultaneousBalls: Math.max(prev.maxSimultaneousBalls, cleanPeak),
+      totalBricksSmashed: prev.totalBricksSmashed + cleanBricks,
+      unlockedPaddleIds: paddles,
+      unlockedTrailIds: trails,
+    });
+
+    return {
+      unlockedNextSegment,
+      newBestStars,
+      newlyUnlockedPaddles,
+      newlyUnlockedTrails,
+    };
+  }
+
+  recordBrickBlitzRunEnd(
+    profileId: ProfileId,
+    opts: {
+      mode: BrickBlitzMode;
+      segmentIndex: number;
+      highestClearedLevel: number;
+      runScore: number;
+      bricksBroken: number;
+      peakBalls: number;
+    }
+  ): void {
+    const prev = this.state.profiles[profileId].brickBlitz;
+    const cleanScore = Math.max(0, Math.floor(opts.runScore));
+    const cleanBricks = Math.max(0, Math.floor(opts.bricksBroken));
+    const cleanPeak = Math.max(0, Math.min(300, Math.floor(opts.peakBalls)));
+    const segNum = Math.max(1, Math.min(TOTAL_BRICK_BLITZ_SEGMENTS, opts.segmentIndex + 1));
+
+    const bestScoreBySegment = { ...prev.bestScoreBySegment };
+    let bestCampaignScore = prev.bestCampaignScore;
+    let bestIronmanLevel = prev.bestIronmanLevel;
+    let bestIronmanScore = prev.bestIronmanScore;
+
+    if (opts.mode === 'campaign') {
+      if (cleanScore > (bestScoreBySegment[segNum] ?? 0)) {
+        bestScoreBySegment[segNum] = cleanScore;
+      }
+      if (cleanScore > bestCampaignScore) {
+        bestCampaignScore = cleanScore;
+      }
+    } else {
+      const cleanLvl = Math.max(
+        0,
+        Math.min(TOTAL_BRICK_BLITZ_LEVELS_COUNT, Math.floor(opts.highestClearedLevel))
+      );
+      if (cleanLvl > bestIronmanLevel) {
+        bestIronmanLevel = cleanLvl;
+      }
+      if (cleanScore > bestIronmanScore) {
+        bestIronmanScore = cleanScore;
+      }
+    }
+
+    this.updateBrickBlitz(profileId, {
+      ...prev,
+      bestScoreBySegment,
+      bestCampaignScore,
+      bestIronmanLevel,
+      bestIronmanScore,
+      maxSimultaneousBalls: Math.max(prev.maxSimultaneousBalls, cleanPeak),
+      totalBricksSmashed: prev.totalBricksSmashed + cleanBricks,
+      checkpoint: null,
+    });
+  }
+
+  saveBrickBlitzCheckpoint(
+    profileId: ProfileId,
+    checkpoint: BrickBlitzRunCheckpoint | null
+  ): void {
+    const prev = this.state.profiles[profileId].brickBlitz;
+    const clean = sanitizeBrickBlitzCheckpoint(checkpoint);
+    this.updateBrickBlitz(profileId, {
+      ...prev,
+      checkpoint: clean,
+    });
+  }
+
+  clearBrickBlitzCheckpoint(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].brickBlitz;
+    if (prev.checkpoint === null) return;
+    this.updateBrickBlitz(profileId, {
+      ...prev,
+      checkpoint: null,
+    });
+  }
+
+  selectBrickBlitzPaddle(profileId: ProfileId, paddleId: string): void {
+    const prev = this.state.profiles[profileId].brickBlitz;
+    if (!prev.unlockedPaddleIds.includes(paddleId)) return;
+    if (prev.selectedPaddleId === paddleId) return;
+    this.updateBrickBlitz(profileId, {
+      ...prev,
+      selectedPaddleId: paddleId,
+    });
+  }
+
+  selectBrickBlitzTrail(profileId: ProfileId, trailId: string): void {
+    const prev = this.state.profiles[profileId].brickBlitz;
+    if (!prev.unlockedTrailIds.includes(trailId)) return;
+    if (prev.selectedTrailId === trailId) return;
+    this.updateBrickBlitz(profileId, {
+      ...prev,
+      selectedTrailId: trailId,
+    });
+  }
+
+  unlockAllBrickBlitz(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].brickBlitz;
+    const allPaddles = Array.from(
+      new Set([...prev.unlockedPaddleIds, ...BRICK_BLITZ_SEGMENT_PADDLES])
+    );
+    const allTrails = Array.from(
+      new Set([...prev.unlockedTrailIds, ...BRICK_BLITZ_TRAIL_MILESTONES.map((m) => m.id)])
+    );
+    this.updateBrickBlitz(profileId, {
+      ...prev,
+      highestUnlockedSegment: TOTAL_BRICK_BLITZ_SEGMENTS,
+      unlockedPaddleIds: allPaddles,
+      unlockedTrailIds: allTrails,
     });
   }
 
