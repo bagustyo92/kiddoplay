@@ -36,6 +36,7 @@ export const snakeJourneyGame: MiniGameDefinition = {
           closeWardrobe?.();
           closeWardrobe = openWardrobeModal(ctx.profileId, () => {
             closeWardrobe = null;
+            ctx.container.querySelector<HTMLElement>('[data-act="outfits"]')?.focus();
           });
         },
         onExitToHub: ctx.onExitToHub,
