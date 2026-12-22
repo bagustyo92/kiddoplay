@@ -85,6 +85,7 @@ function openParentSettings(): void {
     allDiscoveryCosmeticIds: ALL_DISCOVERY_COSMETIC_IDS,
     onClose: () => {
       closeParentGate = null;
+      activeGameHandle?.refresh?.();
     },
   });
 }

@@ -10,6 +10,7 @@ import type {
   ProfileId,
   TinyTurboDifficulty,
 } from '../core/types';
+import { MAX_BRICK_BLITZ_STARS, TOTAL_SEGMENTS } from '../games/brick-blitz/types';
 import { renderAvatarSvg } from './icons';
 
 const LOGIC_WORLD_LABELS: ReadonlyArray<{ id: LogicWorldId; label: string }> = [
@@ -199,6 +200,9 @@ export function openParentGateModal({
     const discoveryCostumesUnlocked = DISCOVERY_STAR_MILESTONE_COSMETICS.filter((id) =>
       discoveryProg.unlockedCosmeticIds.includes(id)
     ).length;
+    const bbProg = state.profiles[activeId].brickBlitz;
+    const bbSettings = state.brickBlitzSettings;
+    const bbStarsTotal = Object.values(bbProg.starsByLevel).reduce((sum, s) => sum + s, 0);
 
     overlay.innerHTML = `
       <div class="modal-card parent-card" role="dialog" aria-modal="true" aria-label="Parent Settings">
@@ -596,6 +600,30 @@ export function openParentGateModal({
         }
 
         ${
+          showGame('brick-blitz')
+            ? `<div class="parent-section">
+          <div class="parent-profile-heading">
+            <span class="mini-avatar">${renderAvatarSvg(activeId)}</span>
+            <h3>${profileDef.label}'s Brick Blitz (Seg ${bbProg.highestUnlockedSegment}/${TOTAL_SEGMENTS} | ${bbStarsTotal}/${MAX_BRICK_BLITZ_STARS} Stars | ${bbProg.unlockedPaddleIds.length}/8 Paddles)</h3>
+          </div>
+          <div class="parent-row" style="margin: 8px 0;">
+            <label class="toggle-chip">
+              <input type="checkbox" class="bb-kids-assist-toggle" ${bbSettings.kidsAssist ? 'checked' : ''} />
+              <span>Kids Assist (Wider Paddle, Gentler Speed, No Debuffs)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" class="bb-bgm-toggle" ${bbSettings.bgmEnabled ? 'checked' : ''} />
+              <span>Brick Blitz BGM</span>
+            </label>
+          </div>
+          <div class="unlock-grid" style="margin-top: 8px;">
+            <button class="small-action-btn primary" data-unlock-brick-blitz="1" type="button" style="grid-column: 1 / -1;">Unlock All Segments &amp; Cosmetics</button>
+          </div>
+        </div>`
+            : ''
+        }
+
+        ${
           activeGameId && !showAllGames
             ? `<div class="parent-section">
                 <button class="small-action-btn" data-show-all-games="1" type="button" style="width: 100%;">⚙️ Show Settings for All Games</button>
@@ -936,6 +964,30 @@ export function openParentGateModal({
       ?.addEventListener('click', () => {
         appStore.unlockAllDiscoveryWorld(activeId, allDiscoveryStarIds, allDiscoveryCosmeticIds);
         audioManager.playAchievementUnlock();
+        renderSettings();
+      });
+
+    overlay
+      .querySelector<HTMLInputElement>('.bb-kids-assist-toggle')
+      ?.addEventListener('change', (e) => {
+        const checked = (e.target as HTMLInputElement).checked;
+        appStore.setBrickBlitzSettings({ kidsAssist: checked });
+        audioManager.playTap();
+      });
+
+    overlay
+      .querySelector<HTMLInputElement>('.bb-bgm-toggle')
+      ?.addEventListener('change', (e) => {
+        const checked = (e.target as HTMLInputElement).checked;
+        appStore.setBrickBlitzSettings({ bgmEnabled: checked });
+        audioManager.playTap();
+      });
+
+    overlay
+      .querySelector<HTMLButtonElement>('[data-unlock-brick-blitz]')
+      ?.addEventListener('click', () => {
+        appStore.unlockAllBrickBlitz(activeId);
+        audioManager.playPowerUp();
         renderSettings();
       });
 
