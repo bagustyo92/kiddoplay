@@ -101,6 +101,16 @@ World or level colours inside a game (each snake world, each brick segment) are 
 - No emoji, no Unicode symbol standing in for an icon (including the cross, tick, star, and arrow characters), no icon-library look.
 - Inner SVG is `aria-hidden="true"`; the button carries `aria-label`.
 
+## In-game art (playfield and entities)
+
+A game revamp is not finished when only the menu, map, and HUD change. Everything inside the playfield (characters, enemies, vehicles, pickups, obstacles, projectiles, and world ground or backdrop) must reach the same hand-made toybox bar set by `src/games/snake-journey/` (`snakeArt.ts`, `props.ts`, `sprites.ts`, `ground.ts`).
+
+- **Unified silhouettes, not cobbled primitives.** Never leave a character, vehicle, cloud, or enemy looking like stacked bare circles, raw untextured boxes, or basic cones. Draw one cohesive silhouette with shading, specular shine, darker outer outline (2D) or bevelled/textured toy geometry (3D), and small expressive details (blinking eyes, banking tilt, spinning wheels, swaying antennae).
+- **Hand-crafted small items.** Every coin, fruit, star, gem, crate, power-up, obstacle, and projectile gets proper illustrated art (2D: 48-unit multi-layer vector shapes cached into high-DPI `SpriteCache` bitmaps with a subtle warm rim in dark mode; 3D: canvas-painted textures with embossed rims, stripes, wood grain, or decals instead of flat single-colour materials).
+- **Living world ground and backdrops.** Replace flat fills and repeating polka-dot grids with layered, seeded world scenery (grass tufts, blossoms, pebbles, strata, clouds, constellations, grandstands, wood grain) cached offscreen where static, adapted cleanly for both light and dark modes.
+- **Single source of truth.** The character, ship, marble, car, or tank shown in the hub card, map marker, customization preview, and summary must be drawn by the same art module as the live playfield.
+- **Strict collision contract.** Visual craft never alters where `engine.ts` places an object or how big its hitbox counts.
+
 ## Words
 
 | Slot | Limit |
