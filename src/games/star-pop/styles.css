@@ -1121,6 +1121,16 @@
   min-height: 72px;
 }
 
+.sp-swatch-shot:disabled {
+  padding-top: 22px;
+}
+
+.sp-swatch-shot:disabled .sp-swatch-req {
+  top: 4px;
+  right: 4px;
+  bottom: auto;
+}
+
 .sp-swatch-shot-icon {
   width: 34px;
   height: 34px;
