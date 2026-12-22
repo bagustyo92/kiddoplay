@@ -1,7 +1,8 @@
 import type { TankRoyaleId } from '../../core/types';
+import { getTheme } from '../../ui/theme';
 import { getTankChassis, getTankSkin } from './catalog';
 import { TankRoyaleEngine, formatElevationDeg } from './engine';
-import type { TankBattleState, TankEntity, TankSkinDef } from './types';
+import type { ChapterBiomeId, TankBattleState, TankEntity, TankSkinDef } from './types';
 
 interface AmbientParticle {
   x: number;
@@ -42,11 +43,350 @@ export interface MiniRadarRect {
   worldWidth: number;
 }
 
+type PopupGlyph =
+  | 'none'
+  | 'heart'
+  | 'bolt'
+  | 'coin'
+  | 'crate'
+  | 'frost'
+  | 'star'
+  | 'shield'
+  | 'trophy'
+  | 'flame'
+  | 'blast'
+  | 'down';
+
+const FONT_KIDS = "'Fredoka', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif";
+
+/** Dark-mode twilight sky & back-hill palettes keep bedtime play cozy while silhouettes pop. */
+const DARK_BIOME_SKY: Record<
+  ChapterBiomeId,
+  { skyTop: string; skyMid: string; skyBottom: string; hillBack: string; hillMid: string }
+> = {
+  valley: {
+    skyTop: '#16202C',
+    skyMid: '#243546',
+    skyBottom: '#3B4B44',
+    hillBack: '#324837',
+    hillMid: '#26392B',
+  },
+  desert: {
+    skyTop: '#241B29',
+    skyMid: '#4D2F32',
+    skyBottom: '#8C5432',
+    hillBack: '#6E452C',
+    hillMid: '#56331F',
+  },
+  frost: {
+    skyTop: '#101B2E',
+    skyMid: '#1C3252',
+    skyBottom: '#305275',
+    hillBack: '#395A7A',
+    hillMid: '#284563',
+  },
+  volcano: {
+    skyTop: '#1A0E1F',
+    skyMid: '#4C1B28',
+    skyBottom: '#9C3B24',
+    hillBack: '#421922',
+    hillMid: '#2E1118',
+  },
+  moon: {
+    skyTop: '#0A0D20',
+    skyMid: '#16163C',
+    skyBottom: '#2F205C',
+    hillBack: '#262052',
+    hillMid: '#372B6E',
+  },
+};
+
+const EMOJI_STRIP_RE =
+  /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\uFE0E\uFE0F\u200D]/gu;
+
+function parsePopupVisual(raw: string): { glyph: PopupGlyph; text: string } {
+  let glyph: PopupGlyph = 'none';
+  if (raw.includes('❤')) glyph = 'heart';
+  else if (raw.includes('⚡')) glyph = 'bolt';
+  else if (raw.includes('🪙')) glyph = 'coin';
+  else if (raw.includes('📦')) glyph = 'crate';
+  else if (raw.includes('❄') || raw.includes('🌨')) glyph = 'frost';
+  else if (raw.includes('🌠') || raw.includes('★')) glyph = 'star';
+  else if (raw.includes('🛡')) glyph = 'shield';
+  else if (raw.includes('🏆')) glyph = 'trophy';
+  else if (raw.includes('🔥') || raw.includes('🌋')) glyph = 'flame';
+  else if (raw.includes('💥')) glyph = 'blast';
+  else if (raw.includes('⬇')) glyph = 'down';
+  const text = raw.replace(EMOJI_STRIP_RE, '').replace(/\s+/g, ' ').trim();
+  return { glyph, text };
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function drawBarrelShape(
+  ctx: CanvasRenderingContext2D,
+  silhouette: TankRoyaleId,
+  skin: TankSkinDef,
+  recoilShift: number
+): void {
+  ctx.strokeStyle = '#181B12';
+  ctx.lineWidth = 2.4;
+
+  if (silhouette === 'volt') {
+    ctx.fillStyle = '#2B3548';
+    drawRoundedRectPath(ctx, 2 + recoilShift, -5, 25, 4, 2);
+    ctx.fill();
+    ctx.stroke();
+    drawRoundedRectPath(ctx, 2 + recoilShift, 1, 25, 4, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#3CF4FF';
+    ctx.fillRect(6 + recoilShift, -1.2, 20, 2.4);
+  } else if (silhouette === 'nova') {
+    ctx.fillStyle = skin.bodyDark;
+    drawRoundedRectPath(ctx, 2 + recoilShift, -5.5, 28, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFD54F';
+    drawRoundedRectPath(ctx, 25 + recoilShift, -7, 6, 14, 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (silhouette === 'frosty') {
+    ctx.fillStyle = skin.bodyDark;
+    drawRoundedRectPath(ctx, 2 + recoilShift, -4, 24, 8, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#B5F4FF';
+    ctx.beginPath();
+    ctx.moveTo(24 + recoilShift, -6);
+    ctx.lineTo(31 + recoilShift, 0);
+    ctx.lineTo(24 + recoilShift, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#424834';
+    drawRoundedRectPath(ctx, 2 + recoilShift, -4, 24, 8, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = skin.stripeColor;
+    drawRoundedRectPath(ctx, 22 + recoilShift, -5.5, 5.5, 11, 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+function drawSkinAccentShape(ctx: CanvasRenderingContext2D, skin: TankSkinDef): void {
+  ctx.save();
+  ctx.fillStyle = skin.stripeColor;
+  if (skin.pattern === 'stripe') {
+    ctx.fillRect(-16, -15, 32, 3.5);
+  } else if (skin.pattern === 'chevron') {
+    ctx.beginPath();
+    ctx.moveTo(-6, -18);
+    ctx.lineTo(0, -12);
+    ctx.lineTo(6, -18);
+    ctx.lineTo(3, -18);
+    ctx.lineTo(0, -15);
+    ctx.lineTo(-3, -18);
+    ctx.closePath();
+    ctx.fill();
+  } else if (skin.pattern === 'star') {
+    ctx.beginPath();
+    ctx.arc(0, -13.5, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (skin.pattern === 'neon') {
+    ctx.fillRect(-15, -14, 30, 2.5);
+    ctx.fillStyle = skin.glowColor;
+    ctx.fillRect(-10, -11, 20, 2);
+  } else if (skin.pattern === 'camo') {
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.ellipse(-9, -13, 5, 3, 0.3, 0, Math.PI * 2);
+    ctx.ellipse(7, -14, 6, 3, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawTankHullAndTurret(
+  ctx: CanvasRenderingContext2D,
+  silhouette: TankRoyaleId,
+  skin: TankSkinDef,
+  facing: 1 | -1,
+  aimAngleRad: number,
+  bodyTilt: number,
+  recoilShift: number,
+  hitFlash: number,
+  isBoss: boolean,
+  wheelPhase = 0
+): void {
+  // Ground contact shadow
+  ctx.fillStyle = 'rgba(24, 27, 18, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 27, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rotating cannon barrel (world aim angle)
+  ctx.save();
+  ctx.translate(0, -16);
+  ctx.rotate(aimAngleRad);
+  drawBarrelShape(ctx, silhouette, skin, recoilShift);
+  ctx.restore();
+
+  // Tilted treads & stamped riveted tin hull
+  ctx.save();
+  ctx.rotate(bodyTilt);
+
+  // Armored treads
+  ctx.fillStyle = '#2B2F22';
+  ctx.strokeStyle = '#14170F';
+  ctx.lineWidth = 2.6;
+  drawRoundedRectPath(ctx, -24, -10, 48, 12, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rolling road wheels with spoke notch so motion reads clearly
+  for (let wx = -17; wx <= 17; wx += 8.5) {
+    ctx.fillStyle = '#8F9679';
+    ctx.beginPath();
+    ctx.arc(wx, -4, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    if (wheelPhase !== 0) {
+      ctx.strokeStyle = '#242818';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(wx, -4);
+      ctx.lineTo(wx + Math.cos(wheelPhase) * 2.6, -4 + Math.sin(wheelPhase) * 2.6);
+      ctx.stroke();
+    }
+  }
+
+  // Chassis Hull
+  const hullGrad = ctx.createLinearGradient(0, -24, 0, -6);
+  hullGrad.addColorStop(0, skin.bodyHighlight);
+  hullGrad.addColorStop(0.45, skin.bodyMain);
+  hullGrad.addColorStop(1, skin.bodyDark);
+  ctx.fillStyle = hitFlash > 0.2 ? '#FFFFFF' : hullGrad;
+  ctx.strokeStyle = '#181B12';
+  ctx.lineWidth = 2.6;
+
+  ctx.beginPath();
+  if (silhouette === 'nova') {
+    ctx.moveTo(-25, -8);
+    ctx.lineTo(-21, -20);
+    ctx.lineTo(21, -20);
+    ctx.lineTo(25, -8);
+  } else if (silhouette === 'boing') {
+    drawRoundedRectPath(ctx, -22, -20, 44, 13, 7);
+  } else {
+    ctx.moveTo(-23, -8);
+    ctx.lineTo(-18, -19);
+    ctx.lineTo(18, -19);
+    ctx.lineTo(23, -8);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  drawSkinAccentShape(ctx, skin);
+
+  // Subtle corner rivets stamped on hull plate
+  ctx.fillStyle = 'rgba(20, 23, 15, 0.55)';
+  for (const [rx, ry] of [
+    [-17, -11],
+    [17, -11],
+    [-15, -17],
+    [15, -17],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Turret dome tailored to chassis
+  ctx.fillStyle = hitFlash > 0.2 ? '#FFFFFF' : skin.turretColor;
+  ctx.strokeStyle = '#181B12';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  if (silhouette === 'frosty') {
+    ctx.moveTo(-13, -17);
+    ctx.lineTo(-8, -28);
+    ctx.lineTo(0, -31);
+    ctx.lineTo(9, -28);
+    ctx.lineTo(13, -17);
+    ctx.closePath();
+  } else if (silhouette === 'volt') {
+    ctx.moveTo(-14, -17);
+    ctx.lineTo(-10, -27);
+    ctx.lineTo(12, -26);
+    ctx.lineTo(14, -17);
+    ctx.closePath();
+  } else if (silhouette === 'blazer') {
+    ctx.arc(0, -17, 13, Math.PI, 0);
+    ctx.closePath();
+  } else if (silhouette === 'nova') {
+    ctx.moveTo(-16, -18);
+    ctx.lineTo(-12, -30);
+    ctx.lineTo(12, -30);
+    ctx.lineTo(16, -18);
+    ctx.closePath();
+  } else {
+    ctx.arc(0, -17, 12.5, Math.PI, 0);
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.stroke();
+
+  // Turret visor
+  ctx.fillStyle = skin.glowColor;
+  ctx.beginPath();
+  ctx.arc(facing * 5, -22, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Boss crown
+  if (isBoss) {
+    ctx.fillStyle = '#FFD54F';
+    ctx.strokeStyle = '#7A4700';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-10, -30);
+    ctx.lineTo(-12, -40);
+    ctx.lineTo(-5, -35);
+    ctx.lineTo(0, -43);
+    ctx.lineTo(5, -35);
+    ctx.lineTo(12, -40);
+    ctx.lineTo(10, -30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 export class TankRoyaleRenderer {
   private ambient: AmbientParticle[] = [];
   private edgeBadgeHits: EdgeBadgeHit[] = [];
   private miniRadarRect: MiniRadarRect | null = null;
   private aimArcScreenPts: Array<{ x: number; y: number }> = [];
+  private dark: boolean = getTheme() === 'dark';
   private lastTransform: ViewportTransform = {
     scale: 1,
     baseScale: 1,
@@ -70,6 +410,10 @@ export class TankRoyaleRenderer {
         phase: Math.random() * Math.PI * 2,
       });
     }
+  }
+
+  setDark(dark: boolean): void {
+    this.dark = dark;
   }
 
   getTransform(): ViewportTransform {
@@ -116,7 +460,6 @@ export class TankRoyaleRenderer {
   hitTestMiniRadar(sx: number, sy: number): { worldX: number } | null {
     const r = this.miniRadarRect;
     if (!r) return null;
-    // Generous vertical touch padding so thumbs easily tap or scrub the radar strip
     if (sx >= r.x - 10 && sx <= r.x + r.w + 10 && sy >= r.y - 8 && sy <= r.y + r.h + 14) {
       const u = Math.max(0, Math.min(1, (sx - r.x) / Math.max(1, r.w)));
       return { worldX: u * r.worldWidth };
@@ -143,7 +486,6 @@ export class TankRoyaleRenderer {
       const dy = sy - pts[i].y;
       if (dx * dx + dy * dy <= r2) return true;
       if (i > 0) {
-        // Point-to-segment distance so fast-spaced dots are still 100% grabbable!
         const ax = pts[i - 1].x;
         const ay = pts[i - 1].y;
         const bx = pts[i].x;
@@ -177,32 +519,33 @@ export class TankRoyaleRenderer {
     engine: TankRoyaleEngine,
     canvasW: number,
     canvasH: number,
-    aimingNow: boolean
+    aimingNow: boolean,
+    reducedMotion = false
   ): void {
     const state = engine.state;
     const biome = state.biome;
+    const decorTime = reducedMotion ? 0 : state.time;
 
-    // 1. Compute responsive camera transform (works seamlessly on iPhone Portrait & iPad Landscape)
     const transform = this.computeTransform(state, canvasW, canvasH);
     this.lastTransform = transform;
 
     ctx.save();
     ctx.clearRect(0, 0, canvasW, canvasH);
 
-    // 2. Sky gradient & celestial decor (screen space)
-    this.drawSky(ctx, state, canvasW, canvasH);
+    // 1. Sky gradient & celestial landmarks (follows Light / Dark theme!)
+    this.drawSky(ctx, state, canvasW, canvasH, decorTime);
 
-    // 3. Parallax background hills (screen space shifted by camera X)
+    // 2. Parallax background hills
     this.drawParallaxHills(ctx, state, canvasW, canvasH, transform);
 
-    // 4. Drifting biome wind particles
-    this.drawAmbientWindParticles(ctx, state, canvasW, canvasH);
+    // 3. Drifting biome wind particles (paused under reduced-motion)
+    this.drawAmbientWindParticles(ctx, state, canvasW, canvasH, decorTime);
 
-    // 5. Enter World Space (with optional explosion micro-shake)
+    // 4. World space
     ctx.save();
     let shakeX = 0;
     let shakeY = 0;
-    if (state.camera.shakeTimer > 0) {
+    if (!reducedMotion && state.camera.shakeTimer > 0) {
       const m = state.camera.shakeMag * (state.camera.shakeTimer / 0.4);
       shakeX = (Math.random() - 0.5) * m * 2;
       shakeY = (Math.random() - 0.5) * m * 2;
@@ -210,20 +553,15 @@ export class TankRoyaleRenderer {
     ctx.translate(transform.offsetX + shakeX, transform.offsetY + shakeY);
     ctx.scale(transform.scale, transform.scale);
 
-    // 6. Destructible terrain & Volcano lava lake
     this.drawTerrain(ctx, engine);
     if (state.lavaY !== null) {
-      this.drawLavaLake(ctx, state);
+      this.drawLavaLake(ctx, state, decorTime);
     }
 
-    // 7. Napalm fire zones & Armed mines
-    this.drawNapalmZones(ctx, state);
-    this.drawMines(ctx, state);
+    this.drawNapalmZones(ctx, state, decorTime);
+    this.drawMines(ctx, state, decorTime);
+    this.drawCrates(ctx, state, reducedMotion);
 
-    // 8. Supply crates
-    this.drawCrates(ctx, state);
-
-    // 9. Last-Shot ghost marker & Live Trajectory preview (when human aiming)
     this.aimArcScreenPts = [];
     const active = engine.getActiveTank();
     if (state.turnPhase === 'player_aim' && active.alive && active.controller !== 'ai') {
@@ -231,17 +569,15 @@ export class TankRoyaleRenderer {
       this.drawTrajectoryPreview(ctx, engine, active, aimingNow);
     }
 
-    // 10. All Living Tanks + Health Bars
     for (const tank of state.tanks) {
       if (!tank.alive) continue;
-      this.drawTank(ctx, tank, tank.id === active.id, state);
+      this.drawTank(ctx, tank, tank.id === active.id, state, decorTime);
     }
     for (const tank of state.tanks) {
       if (!tank.alive) continue;
       this.drawTankHealthBar(ctx, tank, tank.id === active.id, state);
     }
 
-    // 11. Projectiles, Lasers, Explosions, Parachutes, Particles & Floating Popups
     this.drawProjectiles(ctx, state);
     this.drawLasers(ctx, state);
     this.drawExplosions(ctx, state);
@@ -249,62 +585,61 @@ export class TankRoyaleRenderer {
     this.drawParticles(ctx, state);
     this.drawPopups(ctx, state);
 
-    // 12. On-tank aim angle & power pill during human aim
     if (state.turnPhase === 'player_aim' && active.alive && active.controller !== 'ai') {
-      this.drawAimReadoutRing(ctx, active, aimingNow, state);
+      this.drawAimReadoutRing(ctx, active, aimingNow, state, decorTime);
     }
 
-    ctx.restore(); // Exit World Space
+    ctx.restore();
 
-    // 13. Off-screen rival edge indicators (tappable!) + Live Mini-Radar Strip (screen space)
+    // 5. Screen-space riveted HUD overlays (Offscreen indicators + Mini-Radar)
     this.edgeBadgeHits = [];
     if (!state.camera.overview) {
       this.drawOffscreenIndicators(ctx, state, canvasW, canvasH);
     }
     this.drawMiniRadar(ctx, engine, transform, canvasW);
 
-    // 14. Overview mode banner hint (shifted cleanly below Mini-Radar)
+    // 6. Overview banner (crisp drawn radar glyph + Fredoka text, zero emoji!)
     if (state.camera.overview) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      const bw = 196;
-      const bh = 26;
+      const alive = state.tanks.filter((t) => t.alive).length;
+      const bw = 186;
+      const bh = 28;
       const bx = (canvasW - bw) * 0.5;
       const by = 40;
-      this.roundRect(ctx, bx, by, bw, bh, 13);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
+      ctx.save();
+      this.drawTinPlate(ctx, bx, by, bw, bh, 10);
+      this.drawMiniRadarGlyph(ctx, bx + 20, by + bh * 0.5, this.dark ? '#B5CB7A' : '#54682A');
+      ctx.fillStyle = this.dark ? '#F3F0DE' : '#2F3320';
+      ctx.font = `700 13px ${FONT_KIDS}`;
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🗺️ FULL MAP · ${state.tanks.filter((t) => t.alive).length} TANKS`, canvasW * 0.5, by + bh * 0.5);
+      ctx.fillText(`FULL MAP · ${alive} TANKS`, bx + 34, by + bh * 0.5 + 0.5);
       ctx.restore();
     }
 
-    // 15. Mid-air TAP TO SPLIT prompt when Cluster Bomb is flying!
+    // 7. Mid-air Cluster Bomb split prompt (crisp drawn starburst + Fredoka, zero emoji!)
     if (
       state.turnPhase === 'projectiles_active' &&
       state.projectiles.some((p) => p.canTapMidAir && !p.hasSplit)
     ) {
-      const pulse = 1 + Math.sin(state.time * 12) * 0.06;
+      const pulse = reducedMotion ? 1 : 1 + Math.sin(state.time * 10) * 0.05;
       ctx.save();
       ctx.translate(canvasW * 0.5, 58);
       ctx.scale(pulse, pulse);
-      ctx.fillStyle = 'rgba(255, 78, 120, 0.92)';
-      this.roundRect(ctx, -108, -18, 216, 36, 18);
+      ctx.fillStyle = '#C63B24';
+      drawRoundedRectPath(ctx, -104, -18, 208, 36, 12);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
+      ctx.strokeStyle = '#FFE066';
       ctx.lineWidth = 2.5;
       ctx.stroke();
+      this.drawStarburstGlyph(ctx, -78, 0, 9, '#FFE066', '#242818');
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 14px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
+      ctx.font = `700 14px ${FONT_KIDS}`;
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('💥 TAP ANYWHERE TO SPLIT!', 0, 1);
+      ctx.fillText('TAP TO SPLIT!', -62, 1);
       ctx.restore();
     }
 
-    // Subtle biome vignette polish
     if (biome.id === 'volcano' || biome.id === 'moon') {
       const vig = ctx.createRadialGradient(
         canvasW * 0.5,
@@ -315,11 +650,243 @@ export class TankRoyaleRenderer {
         Math.max(canvasW, canvasH) * 0.78
       );
       vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(10,6,20,0.28)');
+      vig.addColorStop(1, 'rgba(10,6,20,0.26)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, canvasW, canvasH);
     }
 
+    ctx.restore();
+  }
+
+  private isBrightSky(biomeId: ChapterBiomeId): boolean {
+    if (this.dark) return false;
+    return biomeId === 'valley' || biomeId === 'desert' || biomeId === 'frost';
+  }
+
+  private drawTinPlate(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number
+  ): void {
+    ctx.fillStyle = this.dark ? 'rgba(46, 51, 36, 0.94)' : 'rgba(255, 252, 242, 0.94)';
+    drawRoundedRectPath(ctx, x, y, w, h, r);
+    ctx.fill();
+    ctx.strokeStyle = this.dark ? '#8A8E6D' : '#7D8060';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Four tiny corner rivets
+    ctx.fillStyle = this.dark ? '#C2C3A6' : '#7D8060';
+    const inset = Math.min(6, h * 0.24);
+    for (const [rx, ry] of [
+      [x + inset, y + inset],
+      [x + w - inset, y + inset],
+      [x + inset, y + h - inset],
+      [x + w - inset, y + h - inset],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private drawMiniRadarGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string): void {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + 4.5, cy - 4.5);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawStarburstGlyph(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    fill: string,
+    stroke: string
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6 - Math.PI / 2;
+      const rad = i % 2 === 0 ? r : r * 0.46;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawCrateSymbol(
+    ctx: CanvasRenderingContext2D,
+    kind: 'heal' | 'points' | 'charge'
+  ): void {
+    ctx.save();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#181B12';
+    ctx.lineWidth = 1.4;
+    ctx.lineJoin = 'round';
+
+    if (kind === 'heal') {
+      // Crisp vector heart
+      ctx.beginPath();
+      ctx.moveTo(0, 7.5);
+      ctx.bezierCurveTo(-9, 1.5, -9, -7, -4.2, -7);
+      ctx.bezierCurveTo(-1.4, -7, 0, -4.5, 0, -3.5);
+      ctx.bezierCurveTo(0, -4.5, 1.4, -7, 4.2, -7);
+      ctx.bezierCurveTo(9, -7, 9, 1.5, 0, 7.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'charge') {
+      // Crisp vector lightning bolt
+      ctx.beginPath();
+      ctx.moveTo(2, -8.5);
+      ctx.lineTo(-5.5, 0.5);
+      ctx.lineTo(0, 0.5);
+      ctx.lineTo(-2, 8.5);
+      ctx.lineTo(5.5, -0.5);
+      ctx.lineTo(0, -0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Crisp vector 5-point star
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        const rad = i % 2 === 0 ? 8.5 : 3.8;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawPopupGlyph(
+    ctx: CanvasRenderingContext2D,
+    glyph: PopupGlyph,
+    cx: number,
+    cy: number,
+    r: number
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = '#181B12';
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
+    if (glyph === 'heart') {
+      ctx.scale(r / 9, r / 9);
+      this.drawCrateSymbol(ctx, 'heal');
+    } else if (glyph === 'bolt') {
+      ctx.scale(r / 9, r / 9);
+      ctx.fillStyle = '#FFE066';
+      ctx.beginPath();
+      ctx.moveTo(2, -8.5);
+      ctx.lineTo(-5.5, 0.5);
+      ctx.lineTo(0, 0.5);
+      ctx.lineTo(-2, 8.5);
+      ctx.lineTo(5.5, -0.5);
+      ctx.lineTo(0, -0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (glyph === 'coin') {
+      ctx.fillStyle = '#F5B82E';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (glyph === 'shield') {
+      ctx.fillStyle = '#69DBFF';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.9);
+      ctx.lineTo(r * 0.8, -r * 0.45);
+      ctx.lineTo(r * 0.8, r * 0.15);
+      ctx.quadraticCurveTo(r * 0.5, r * 0.75, 0, r * 0.95);
+      ctx.quadraticCurveTo(-r * 0.5, r * 0.75, -r * 0.8, r * 0.15);
+      ctx.lineTo(-r * 0.8, -r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (glyph === 'flame') {
+      ctx.fillStyle = '#FF7B29';
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.quadraticCurveTo(r * 0.9, -r * 0.1, r * 0.65, r * 0.6);
+      ctx.quadraticCurveTo(0, r * 1.05, -r * 0.65, r * 0.6);
+      ctx.quadraticCurveTo(-r * 0.9, -r * 0.1, 0, -r);
+      ctx.fill();
+      ctx.stroke();
+    } else if (glyph === 'frost') {
+      ctx.strokeStyle = '#7CE8FF';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(-Math.cos(a) * r * 0.85, -Math.sin(a) * r * 0.85);
+        ctx.lineTo(Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85);
+        ctx.stroke();
+      }
+    } else if (glyph === 'blast') {
+      this.drawStarburstGlyph(ctx, 0, 0, r, '#FF7B29', '#181B12');
+    } else if (glyph === 'trophy' || glyph === 'star') {
+      ctx.scale(r / 9, r / 9);
+      ctx.fillStyle = '#FFD54F';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        const rad = i % 2 === 0 ? 8.5 : 3.8;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (glyph === 'crate') {
+      ctx.fillStyle = '#D99B43';
+      drawRoundedRectPath(ctx, -r * 0.75, -r * 0.75, r * 1.5, r * 1.5, 2.5);
+      ctx.fill();
+      ctx.stroke();
+    } else if (glyph === 'down') {
+      ctx.fillStyle = '#FF7875';
+      ctx.beginPath();
+      ctx.moveTo(0, r * 0.85);
+      ctx.lineTo(-r * 0.75, -r * 0.35);
+      ctx.lineTo(r * 0.75, -r * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -331,10 +898,7 @@ export class TankRoyaleRenderer {
     const cam = state.camera;
     const isPortrait = canvasH > canvasW * 1.05;
 
-    // Exact Full-Arena Fit scale (maximum zoom-out)
     const minScale = Math.min(canvasW / state.worldWidth, (canvasH * 0.92) / state.worldHeight);
-
-    // Comfortable default framing: slightly wider on Portrait so surroundings are readable, crisp on Landscape
     const targetVisibleW = isPortrait
       ? Math.min(state.worldWidth, 840)
       : state.worldWidth <= 1300
@@ -354,7 +918,6 @@ export class TankRoyaleRenderer {
     const visibleW = canvasW / scale;
     const visibleH = canvasH / scale;
 
-    // Allow subtle edge overscroll (~150px) so player tank near left/right spawn sits dead-center on screen!
     let cx = cam.x;
     if (visibleW >= state.worldWidth - 4) {
       cx = state.worldWidth * 0.5;
@@ -366,7 +929,6 @@ export class TankRoyaleRenderer {
       cx = Math.max(minCx, Math.min(maxCx, cx));
     }
 
-    // Anchor terrain nicely in lower area so sky arcs + Mini-Radar have clean breathing room
     let cy = cam.y;
     const desiredBottomY = state.worldHeight + 22;
     const maxCy = desiredBottomY - visibleH * 0.5;
@@ -399,57 +961,93 @@ export class TankRoyaleRenderer {
     ctx: CanvasRenderingContext2D,
     state: TankBattleState,
     w: number,
-    h: number
+    h: number,
+    decorTime: number
   ): void {
     const b = state.biome;
+    const palette = this.dark ? DARK_BIOME_SKY[b.id] : b;
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, b.skyTop);
-    grad.addColorStop(0.58, b.skyMid);
-    grad.addColorStop(1, b.skyBottom);
+    grad.addColorStop(0, palette.skyTop);
+    grad.addColorStop(0.58, palette.skyMid);
+    grad.addColorStop(1, palette.skyBottom);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Biome-specific sky landmarks
+    if (this.dark && b.id !== 'volcano') {
+      // Soft starlight scattered organically across dark-mode twilight skies
+      ctx.save();
+      for (let i = 0; i < 42; i++) {
+        const hx = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+        const hy = Math.sin(i * 78.233 + 1.7321) * 28461.1234;
+        const sx = (hx - Math.floor(hx)) * w;
+        const sy = (0.04 + (hy - Math.floor(hy)) * 0.54) * h;
+        const twinkle = decorTime === 0 ? 0.65 : 0.4 + 0.5 * Math.sin(decorTime * 2.1 + i * 1.7);
+        ctx.fillStyle = `rgba(243, 240, 222, ${twinkle.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, i % 4 === 0 ? 2.0 : 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     if (b.id === 'valley') {
-      // Bright sun + drifting fluffy cartoon clouds
       const sx = w * 0.82;
       const sy = h * 0.18;
       ctx.save();
-      const glow = ctx.createRadialGradient(sx, sy, 12, sx, sy, 76);
-      glow.addColorStop(0, 'rgba(255, 248, 175, 0.95)');
-      glow.addColorStop(0.45, 'rgba(255, 224, 102, 0.45)');
-      glow.addColorStop(1, 'rgba(255, 224, 102, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 76, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFF3A8';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 26, 0, Math.PI * 2);
-      ctx.fill();
+      if (this.dark) {
+        // Cozy bedtime crescent moon
+        ctx.fillStyle = '#F7E7A8';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = palette.skyTop;
+        ctx.beginPath();
+        ctx.arc(sx + 8, sy - 5, 19, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const glow = ctx.createRadialGradient(sx, sy, 12, sx, sy, 76);
+        glow.addColorStop(0, 'rgba(255, 248, 175, 0.95)');
+        glow.addColorStop(0.45, 'rgba(255, 224, 102, 0.42)');
+        glow.addColorStop(1, 'rgba(255, 224, 102, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 76, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFF3A8';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 26, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
 
-      this.drawCloud(ctx, ((w * 0.2 + state.time * 8) % (w + 160)) - 80, h * 0.16, 1.0);
-      this.drawCloud(ctx, ((w * 0.62 + state.time * 5) % (w + 160)) - 80, h * 0.24, 0.8);
+      const cloudAlpha = this.dark ? 0.22 : 0.82;
+      this.drawCloud(ctx, ((w * 0.2 + decorTime * 8) % (w + 160)) - 80, h * 0.16, 1.0, cloudAlpha);
+      this.drawCloud(ctx, ((w * 0.62 + decorTime * 5) % (w + 160)) - 80, h * 0.24, 0.8, cloudAlpha);
     } else if (b.id === 'desert') {
       const sx = w * 0.22;
       const sy = h * 0.22;
-      const glow = ctx.createRadialGradient(sx, sy, 10, sx, sy, 90);
-      glow.addColorStop(0, 'rgba(255, 244, 190, 0.95)');
-      glow.addColorStop(0.5, 'rgba(255, 180, 70, 0.42)');
-      glow.addColorStop(1, 'rgba(255, 180, 70, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 90, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFF3C4';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 30, 0, Math.PI * 2);
-      ctx.fill();
+      if (this.dark) {
+        ctx.fillStyle = '#FFA24D';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 24, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const glow = ctx.createRadialGradient(sx, sy, 10, sx, sy, 90);
+        glow.addColorStop(0, 'rgba(255, 244, 190, 0.95)');
+        glow.addColorStop(0.5, 'rgba(255, 180, 70, 0.42)');
+        glow.addColorStop(1, 'rgba(255, 180, 70, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 90, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFF3C4';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 30, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (b.id === 'frost') {
-      // Shimmering polar aurora ribbon
       ctx.save();
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = this.dark ? 0.34 : 0.26;
       const aur = ctx.createLinearGradient(0, h * 0.08, w, h * 0.28);
       aur.addColorStop(0, '#47F5C6');
       aur.addColorStop(0.5, '#7CE8FF');
@@ -458,7 +1056,7 @@ export class TankRoyaleRenderer {
       ctx.beginPath();
       ctx.moveTo(0, h * 0.18);
       for (let x = 0; x <= w; x += 40) {
-        ctx.lineTo(x, h * 0.14 + Math.sin(x * 0.01 + state.time * 0.8) * 18);
+        ctx.lineTo(x, h * 0.14 + Math.sin(x * 0.01 + decorTime * 0.8) * 18);
       }
       ctx.lineTo(w, h * 0.28);
       ctx.lineTo(0, h * 0.26);
@@ -466,7 +1064,6 @@ export class TankRoyaleRenderer {
       ctx.fill();
       ctx.restore();
     } else if (b.id === 'volcano') {
-      // Distant smoking volcano cone
       ctx.save();
       ctx.fillStyle = '#381523';
       ctx.beginPath();
@@ -476,7 +1073,6 @@ export class TankRoyaleRenderer {
       ctx.lineTo(w * 0.94, h * 0.78);
       ctx.closePath();
       ctx.fill();
-      // Lava glow at caldera rim
       const cal = ctx.createRadialGradient(w * 0.75, h * 0.34, 4, w * 0.75, h * 0.34, 65);
       cal.addColorStop(0, 'rgba(255, 130, 45, 0.85)');
       cal.addColorStop(1, 'rgba(255, 80, 30, 0)');
@@ -486,18 +1082,18 @@ export class TankRoyaleRenderer {
       ctx.fill();
       ctx.restore();
     } else if (b.id === 'moon') {
-      // Starfield + ringed cosmic planet
       ctx.save();
-      for (let i = 0; i < 48; i++) {
-        const sx = ((i * 197.3) % 1) * w;
-        const sy = ((i * 91.7) % 0.65) * h;
-        const twinkle = 0.45 + 0.55 * Math.sin(state.time * 2.5 + i);
-        ctx.fillStyle = `rgba(255, 255, 255, ${twinkle.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, (i % 3 === 0 ? 2.2 : 1.3), 0, Math.PI * 2);
-        ctx.fill();
+      if (!this.dark) {
+        for (let i = 0; i < 48; i++) {
+          const sx = ((i * 197.3) % 1) * w;
+          const sy = ((i * 91.7) % 0.65) * h;
+          const twinkle = decorTime === 0 ? 0.75 : 0.45 + 0.55 * Math.sin(decorTime * 2.5 + i);
+          ctx.fillStyle = `rgba(255, 255, 255, ${twinkle.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, i % 3 === 0 ? 2.2 : 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
-      // Ringed planet
       const px = w * 0.78;
       const py = h * 0.2;
       const pGrad = ctx.createLinearGradient(px - 32, py - 32, px + 32, py + 32);
@@ -516,11 +1112,17 @@ export class TankRoyaleRenderer {
     }
   }
 
-  private drawCloud(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  private drawCloud(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    s: number,
+    alpha: number
+  ): void {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(s, s);
-    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.fillStyle = `rgba(255, 252, 242, ${alpha})`;
     ctx.beginPath();
     ctx.arc(0, 0, 18, 0, Math.PI * 2);
     ctx.arc(18, -6, 22, 0, Math.PI * 2);
@@ -537,27 +1139,32 @@ export class TankRoyaleRenderer {
     t: ViewportTransform
   ): void {
     const b = state.biome;
+    const palette = this.dark ? DARK_BIOME_SKY[b.id] : b;
     const parallax1 = (t.offsetX * 0.14) % 420;
     const parallax2 = (t.offsetX * 0.28) % 320;
 
-    // Back hill silhouette
-    ctx.fillStyle = b.hillBack;
+    ctx.fillStyle = palette.hillBack;
     ctx.beginPath();
     ctx.moveTo(0, h);
     for (let x = -40; x <= w + 40; x += 28) {
-      const y = h * 0.62 + Math.sin((x - parallax1) * 0.0075) * 42 + Math.cos((x - parallax1) * 0.015) * 18;
+      const y =
+        h * 0.62 +
+        Math.sin((x - parallax1) * 0.0075) * 42 +
+        Math.cos((x - parallax1) * 0.015) * 18;
       ctx.lineTo(x, y);
     }
     ctx.lineTo(w, h);
     ctx.closePath();
     ctx.fill();
 
-    // Mid hill silhouette
-    ctx.fillStyle = b.hillMid;
+    ctx.fillStyle = palette.hillMid;
     ctx.beginPath();
     ctx.moveTo(0, h);
     for (let x = -40; x <= w + 40; x += 24) {
-      const y = h * 0.72 + Math.sin((x - parallax2) * 0.011 + 1.4) * 32 + Math.cos((x - parallax2) * 0.022) * 14;
+      const y =
+        h * 0.72 +
+        Math.sin((x - parallax2) * 0.011 + 1.4) * 32 +
+        Math.cos((x - parallax2) * 0.022) * 14;
       ctx.lineTo(x, y);
     }
     ctx.lineTo(w, h);
@@ -569,7 +1176,8 @@ export class TankRoyaleRenderer {
     ctx: CanvasRenderingContext2D,
     state: TankBattleState,
     w: number,
-    h: number
+    h: number,
+    decorTime: number
   ): void {
     const kind = state.biome.particleKind;
     if (kind === 'none') return;
@@ -577,33 +1185,33 @@ export class TankRoyaleRenderer {
 
     ctx.save();
     for (const p of this.ambient) {
-      const px = (((p.x + state.time * (windVel * p.speed + 0.01)) % 1) + 1) % 1;
+      const px = (((p.x + decorTime * (windVel * p.speed + 0.01)) % 1) + 1) % 1;
       const verticalDir = kind === 'ember' ? -0.05 : kind === 'star' ? 0.008 : 0.045;
-      const py = (((p.y + state.time * verticalDir * p.speed) % 1) + 1) % 1;
+      const py = (((p.y + decorTime * verticalDir * p.speed) % 1) + 1) % 1;
       const x = px * w;
       const y = py * h;
 
       if (kind === 'snow') {
-        ctx.fillStyle = 'rgba(255,255,255,0.78)';
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
         ctx.beginPath();
         ctx.arc(x, y, p.size * 0.7, 0, Math.PI * 2);
         ctx.fill();
       } else if (kind === 'sand') {
-        ctx.fillStyle = 'rgba(255, 224, 145, 0.55)';
+        ctx.fillStyle = 'rgba(255, 224, 145, 0.5)';
         ctx.fillRect(x, y, p.size * 2.2, 2);
       } else if (kind === 'ember') {
-        ctx.fillStyle = 'rgba(255, 160, 50, 0.8)';
+        ctx.fillStyle = 'rgba(255, 160, 50, 0.78)';
         ctx.beginPath();
         ctx.arc(x, y, p.size * 0.65, 0, Math.PI * 2);
         ctx.fill();
       } else if (kind === 'leaf') {
         if (Math.abs(state.wind) < 1 && p.size > 3.5) continue;
-        ctx.fillStyle = 'rgba(130, 235, 110, 0.65)';
+        ctx.fillStyle = 'rgba(130, 235, 110, 0.6)';
         ctx.beginPath();
-        ctx.ellipse(x, y, p.size, p.size * 0.5, state.time + p.phase, 0, Math.PI * 2);
+        ctx.ellipse(x, y, p.size, p.size * 0.5, decorTime + p.phase, 0, Math.PI * 2);
         ctx.fill();
       } else if (kind === 'star') {
-        ctx.fillStyle = 'rgba(110, 242, 255, 0.5)';
+        ctx.fillStyle = 'rgba(110, 242, 255, 0.48)';
         ctx.fillRect(x, y, p.size * 1.4, 1.5);
       }
     }
@@ -616,7 +1224,6 @@ export class TankRoyaleRenderer {
     const h = terrain.height;
     const w = terrain.width;
 
-    // 1. Subsoil main polygon (with seamless left/right border apron so tank centering near edges never shows void!)
     const leftEdgeY = terrain.heights[0] ?? h * 0.6;
     const rightEdgeY = terrain.heights[terrain.heights.length - 1] ?? h * 0.6;
     const apron = 360;
@@ -638,7 +1245,6 @@ export class TankRoyaleRenderer {
     ctx.fillStyle = bodyGrad;
     ctx.fill();
 
-    // Subtle geological strata bands clipped inside terrain
     ctx.save();
     ctx.clip();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
@@ -653,9 +1259,12 @@ export class TankRoyaleRenderer {
       ctx.closePath();
       ctx.fill();
     }
+    if (this.dark) {
+      ctx.fillStyle = 'rgba(18, 22, 16, 0.16)';
+      ctx.fillRect(-apron, 0, w + apron * 2, h + 180);
+    }
     ctx.restore();
 
-    // 2. Crisp stylized biome top crust ribbon
     ctx.beginPath();
     ctx.moveTo(-apron, leftEdgeY);
     for (let i = 0; i < terrain.heights.length; i++) {
@@ -670,14 +1279,17 @@ export class TankRoyaleRenderer {
     ctx.strokeStyle = b.groundTop;
     ctx.stroke();
 
-    // Bold comic outline along top edge
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(20, 26, 38, 0.45)';
+    ctx.strokeStyle = 'rgba(20, 26, 20, 0.5)';
     ctx.stroke();
     ctx.restore();
   }
 
-  private drawLavaLake(ctx: CanvasRenderingContext2D, state: TankBattleState): void {
+  private drawLavaLake(
+    ctx: CanvasRenderingContext2D,
+    state: TankBattleState,
+    decorTime: number
+  ): void {
     const lavaY = state.lavaY!;
     ctx.save();
     const grad = ctx.createLinearGradient(0, lavaY - 6, 0, state.worldHeight + 40);
@@ -688,7 +1300,7 @@ export class TankRoyaleRenderer {
     ctx.beginPath();
     ctx.moveTo(0, state.worldHeight + 60);
     for (let x = 0; x <= state.worldWidth; x += 28) {
-      const wave = Math.sin(x * 0.04 + state.time * 4.5) * 4;
+      const wave = Math.sin(x * 0.04 + decorTime * 4.5) * 4;
       ctx.lineTo(x, lavaY + wave);
     }
     ctx.lineTo(state.worldWidth, state.worldHeight + 60);
@@ -697,13 +1309,17 @@ export class TankRoyaleRenderer {
     ctx.restore();
   }
 
-  private drawNapalmZones(ctx: CanvasRenderingContext2D, state: TankBattleState): void {
+  private drawNapalmZones(
+    ctx: CanvasRenderingContext2D,
+    state: TankBattleState,
+    decorTime: number
+  ): void {
     for (const z of state.napalmZones) {
       ctx.save();
       const flames = 7;
       for (let i = 0; i < flames; i++) {
         const fx = z.x - z.radius * 0.8 + (z.radius * 1.6 * i) / (flames - 1);
-        const flicker = Math.sin(state.time * 14 + i * 1.7) * 8;
+        const flicker = Math.sin(decorTime * 14 + i * 1.7) * 8;
         const fh = 22 + Math.abs(flicker);
         const grad = ctx.createRadialGradient(fx, z.y - 6, 2, fx, z.y - 10, fh);
         grad.addColorStop(0, '#FFF3A8');
@@ -718,7 +1334,11 @@ export class TankRoyaleRenderer {
     }
   }
 
-  private drawMines(ctx: CanvasRenderingContext2D, state: TankBattleState): void {
+  private drawMines(
+    ctx: CanvasRenderingContext2D,
+    state: TankBattleState,
+    decorTime: number
+  ): void {
     for (const m of state.mines) {
       ctx.save();
       ctx.translate(m.x, m.y);
@@ -730,8 +1350,7 @@ export class TankRoyaleRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Blinking armed light
-      const blink = m.armed && Math.sin(state.time * 12) > 0;
+      const blink = m.armed && (decorTime === 0 || Math.sin(decorTime * 12) > 0);
       ctx.fillStyle = blink ? '#FF4F6D' : '#D57CFF';
       ctx.beginPath();
       ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
@@ -740,15 +1359,18 @@ export class TankRoyaleRenderer {
     }
   }
 
-  private drawCrates(ctx: CanvasRenderingContext2D, state: TankBattleState): void {
+  private drawCrates(
+    ctx: CanvasRenderingContext2D,
+    state: TankBattleState,
+    reducedMotion: boolean
+  ): void {
     for (const c of state.crates) {
       ctx.save();
-      const bob = c.landed ? Math.sin(c.bobPhase) * 2.5 : 0;
+      const bob = c.landed && !reducedMotion ? Math.sin(c.bobPhase) * 2.5 : 0;
       ctx.translate(c.x, c.y + bob);
 
-      // Cute parachute canopy while descending
       if (!c.landed) {
-        ctx.strokeStyle = '#FFFFFF';
+        ctx.strokeStyle = '#FFFCF2';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(-10, -10);
@@ -757,8 +1379,9 @@ export class TankRoyaleRenderer {
         ctx.lineTo(18, -32);
         ctx.stroke();
 
-        ctx.fillStyle = c.kind === 'heal' ? '#4AE880' : c.kind === 'charge' ? '#47D8FF' : '#FFD54F';
-        ctx.strokeStyle = '#1B2233';
+        ctx.fillStyle =
+          c.kind === 'heal' ? '#4AE880' : c.kind === 'charge' ? '#47D8FF' : '#FFD54F';
+        ctx.strokeStyle = '#181B12';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, -32, 20, Math.PI, 0);
@@ -767,19 +1390,15 @@ export class TankRoyaleRenderer {
         ctx.stroke();
       }
 
-      // Glowing supply crate box
-      ctx.fillStyle = c.kind === 'heal' ? '#28C76F' : c.kind === 'charge' ? '#13C2E6' : '#FFB82E';
-      ctx.strokeStyle = '#1B2233';
+      ctx.fillStyle =
+        c.kind === 'heal' ? '#28A85B' : c.kind === 'charge' ? '#218BA8' : '#E08B1F';
+      ctx.strokeStyle = '#181B12';
       ctx.lineWidth = 2.5;
-      this.roundRect(ctx, -14, -14, 28, 28, 6);
+      drawRoundedRectPath(ctx, -14, -14, 28, 28, 6);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 15px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(c.kind === 'heal' ? '❤' : c.kind === 'charge' ? '⚡' : '★', 0, 1);
+      this.drawCrateSymbol(ctx, c.kind);
       ctx.restore();
     }
   }
@@ -790,17 +1409,15 @@ export class TankRoyaleRenderer {
     tank: TankEntity
   ): void {
     if (tank.lastShotAngleRad === null || tank.lastShotPower === null) return;
-    const biomeId = engine.state.biome.id;
-    const isBrightSky = biomeId === 'valley' || biomeId === 'desert' || biomeId === 'frost';
+    const brightSky = this.isBrightSky(engine.state.biome.id);
     const pivotY = tank.y - 16;
     const len = 46 + tank.lastShotPower * 54;
     const gx = tank.x + Math.cos(tank.lastShotAngleRad) * len;
     const gy = pivotY + Math.sin(tank.lastShotAngleRad) * len;
 
     ctx.save();
-    // Dark outline under-dash + inner contrasting dash for readability on any sky
     ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = isBrightSky ? 'rgba(15, 23, 42, 0.55)' : 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeStyle = brightSky ? 'rgba(24, 27, 18, 0.55)' : 'rgba(243, 240, 222, 0.58)';
     ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.moveTo(tank.x, pivotY);
@@ -808,8 +1425,8 @@ export class TankRoyaleRenderer {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = isBrightSky ? '#1E293B' : '#FFFFFF';
-    ctx.strokeStyle = isBrightSky ? '#FFFFFF' : '#0F172A';
+    ctx.fillStyle = brightSky ? '#242818' : '#FFFCF2';
+    ctx.strokeStyle = brightSky ? '#FFFCF2' : '#181B12';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(gx, gy, 5.5, 0, Math.PI * 2);
@@ -818,13 +1435,13 @@ export class TankRoyaleRenderer {
 
     const { deg } = formatElevationDeg(tank.lastShotAngleRad);
     const pct = Math.round(tank.lastShotPower * 100);
-    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.font = `700 11px ${FONT_KIDS}`;
     ctx.textAlign = 'center';
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
-    ctx.strokeText(`${deg}°·${pct}%`, gx, gy - 11);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(`${deg}°·${pct}%`, gx, gy - 11);
+    ctx.strokeStyle = 'rgba(24, 27, 18, 0.88)';
+    ctx.strokeText(`${deg}° · ${pct}%`, gx, gy - 11);
+    ctx.fillStyle = '#FFFCF2';
+    ctx.fillText(`${deg}° · ${pct}%`, gx, gy - 11);
     ctx.restore();
   }
 
@@ -837,11 +1454,9 @@ export class TankRoyaleRenderer {
     const preview = engine.computeTrajectoryPreview();
     if (preview.points.length === 0) return;
 
-    const biomeId = engine.state.biome.id;
-    const isBrightSky = biomeId === 'valley' || biomeId === 'desert' || biomeId === 'frost';
+    const brightSky = this.isBrightSky(engine.state.biome.id);
     const start = engine.getMuzzlePosition(tank);
 
-    // Record screen-space trajectory arc so players can grab ANYWHERE along the dotted track to aim!
     this.aimArcScreenPts = [
       this.worldToScreen(start.x, start.y),
       ...preview.points.map((pt) => this.worldToScreen(pt.x, pt.y)),
@@ -850,8 +1465,7 @@ export class TankRoyaleRenderer {
     ctx.save();
     if (preview.isLaser) {
       const last = preview.points[preview.points.length - 1];
-      // High-contrast dark casing + electric laser core
-      ctx.strokeStyle = 'rgba(10, 18, 34, 0.72)';
+      ctx.strokeStyle = 'rgba(18, 22, 16, 0.72)';
       ctx.lineWidth = aimingNow ? 9 : 7;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -859,7 +1473,7 @@ export class TankRoyaleRenderer {
       ctx.lineTo(last.x, last.y);
       ctx.stroke();
 
-      ctx.strokeStyle = isBrightSky ? '#00D4FF' : '#6CF2FF';
+      ctx.strokeStyle = brightSky ? '#00C8F0' : '#6CF2FF';
       ctx.lineWidth = aimingNow ? 4.5 : 3.2;
       ctx.setLineDash([12, 7]);
       ctx.beginPath();
@@ -871,33 +1485,31 @@ export class TankRoyaleRenderer {
       const pts = preview.points;
       const total = pts.length;
 
-      // Adaptive bold contrasting dashed guide curve underneath the dots
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(start.x, start.y);
       for (const pt of pts) ctx.lineTo(pt.x, pt.y);
 
-      ctx.strokeStyle = isBrightSky ? 'rgba(15, 23, 42, 0.62)' : 'rgba(10, 14, 30, 0.72)';
+      ctx.strokeStyle = brightSky ? 'rgba(24, 27, 18, 0.62)' : 'rgba(18, 20, 14, 0.72)';
       ctx.lineWidth = aimingNow ? 7.5 : 6;
       ctx.setLineDash([10, 10]);
       ctx.stroke();
 
-      ctx.strokeStyle = isBrightSky ? '#FF3B5C' : '#6CF2FF';
+      ctx.strokeStyle = brightSky ? '#E05524' : '#FFA24D';
       ctx.lineWidth = aimingNow ? 3.8 : 3;
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // High-contrast alternating trajectory dots with strong dark/light outline
-      const primaryDot = isBrightSky ? '#FF3B5C' : '#FFE866';
-      const secondaryDot = isBrightSky ? '#FFE866' : '#6CF2FF';
-      const outlineColor = isBrightSky ? '#0F172A' : '#121830';
+      const primaryDot = brightSky ? '#E05524' : '#FFE066';
+      const secondaryDot = brightSky ? '#FFE066' : '#B5CB7A';
+      const outlineColor = '#181B12';
 
       for (let i = 0; i < total; i++) {
         const pt = pts[i];
         const frac = 1 - i / total;
         const r = (aimingNow ? 6.0 : 5.0) * (0.52 + frac * 0.55);
-        ctx.globalAlpha = (aimingNow ? 1 : 0.9) * (0.45 + frac * 0.55);
+        ctx.globalAlpha = (aimingNow ? 1 : 0.92) * (0.45 + frac * 0.55);
         ctx.fillStyle = i % 2 === 0 ? primaryDot : secondaryDot;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
@@ -914,10 +1526,10 @@ export class TankRoyaleRenderer {
     ctx: CanvasRenderingContext2D,
     tank: TankEntity,
     aimingNow: boolean,
-    state: TankBattleState
+    state: TankBattleState,
+    decorTime: number
   ): void {
-    const isBrightSky =
-      state.biome.id === 'valley' || state.biome.id === 'desert' || state.biome.id === 'frost';
+    const brightSky = this.isBrightSky(state.biome.id);
     const pivotY = tank.y - 16;
     const ringR = 54 + tank.aimPower * 44;
     const handleX = tank.x + Math.cos(tank.aimAngleRad) * ringR;
@@ -926,60 +1538,51 @@ export class TankRoyaleRenderer {
     const pct = Math.round(tank.aimPower * 100);
 
     ctx.save();
-    // Double-contrasted aiming arc ring around player tank (clearly visible on bright & dark skies)
     ctx.setLineDash([7, 7]);
-    ctx.strokeStyle = isBrightSky
+    ctx.strokeStyle = brightSky
       ? aimingNow
-        ? 'rgba(15, 23, 42, 0.58)'
-        : 'rgba(15, 23, 42, 0.36)'
+        ? 'rgba(24, 27, 18, 0.58)'
+        : 'rgba(24, 27, 18, 0.36)'
       : aimingNow
-        ? 'rgba(255, 255, 255, 0.55)'
-        : 'rgba(255, 255, 255, 0.3)';
+        ? 'rgba(243, 240, 222, 0.62)'
+        : 'rgba(243, 240, 222, 0.34)';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.arc(tank.x, pivotY, ringR, -Math.PI, 0.2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Bold target crosshair drag handle knob
-    const pulse = aimingNow ? 1.16 : 1 + Math.sin(state.time * 5.5) * 0.1;
+    const pulse = aimingNow ? 1.16 : decorTime === 0 ? 1 : 1 + Math.sin(decorTime * 5.5) * 0.08;
     const knobR = 12 * pulse;
-    ctx.fillStyle = aimingNow ? '#FF3B5C' : '#FF7B29';
-    ctx.strokeStyle = '#FFFFFF';
+    ctx.fillStyle = aimingNow ? '#C63B24' : '#E07B1F';
+    ctx.strokeStyle = '#FFFCF2';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(handleX, handleY, knobR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Crisp outer dark border on knob so it pops on white snow / yellow desert
-    ctx.strokeStyle = '#0F172A';
+    ctx.strokeStyle = '#181B12';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(handleX, handleY, knobR + 2, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner bright center dot
-    ctx.fillStyle = '#FFE866';
+    ctx.fillStyle = '#FFE066';
     ctx.beginPath();
     ctx.arc(handleX, handleY, 4, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp Angle° · Power% badge floating cleanly above handle
+    // Stamped tin angle/power plate
     const pillText = `${deg}° · ${pct}%`;
-    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    ctx.font = `700 13px ${FONT_KIDS}`;
     const textW = ctx.measureText(pillText).width;
-    const pw = textW + 18;
-    const ph = 24;
+    const pw = textW + 20;
+    const ph = 25;
     const px = handleX - pw * 0.5;
-    const py = handleY - 38;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-    this.roundRect(ctx, px, py, pw, ph, 12);
-    ctx.fill();
-    ctx.strokeStyle = '#FFE066';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.fillStyle = '#FFFFFF';
+    const py = handleY - 39;
+    this.drawTinPlate(ctx, px, py, pw, ph, 10);
+    ctx.fillStyle = this.dark ? '#F3F0DE' : '#2F3320';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(pillText, handleX, py + ph * 0.5 + 0.5);
@@ -990,7 +1593,8 @@ export class TankRoyaleRenderer {
     ctx: CanvasRenderingContext2D,
     tank: TankEntity,
     isActive: boolean,
-    state: TankBattleState
+    state: TankBattleState,
+    decorTime: number
   ): void {
     const skin = getTankSkin(tank.skinId);
     const chassis = getTankChassis(tank.chassisId);
@@ -1000,134 +1604,17 @@ export class TankRoyaleRenderer {
     ctx.translate(tank.x, tank.y);
     ctx.scale(scale, scale);
 
-    // Ground contact shadow
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(0, 1, 27, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Rotating cannon barrel (drawn in world aim angle BEFORE body tilt so aim is accurate!)
-    ctx.save();
-    ctx.translate(0, -16);
-    ctx.rotate(tank.aimAngleRad);
-    const recoilShift = -tank.recoil * 6;
-    this.drawBarrelForChassis(ctx, chassis.silhouette, skin, recoilShift);
-    ctx.restore();
-
-    // Tilted tank treads & hull
-    ctx.save();
-    ctx.rotate(tank.angle);
-
-    // Armored treads
-    ctx.fillStyle = '#242B3A';
-    ctx.strokeStyle = '#101521';
-    ctx.lineWidth = 2.6;
-    this.roundRect(ctx, -24, -10, 48, 12, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    // Track wheels
-    ctx.fillStyle = '#57647D';
-    for (let wx = -17; wx <= 17; wx += 8.5) {
-      ctx.beginPath();
-      ctx.arc(wx, -4, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Chassis Hull
-    const hullGrad = ctx.createLinearGradient(0, -24, 0, -6);
-    hullGrad.addColorStop(0, skin.bodyHighlight);
-    hullGrad.addColorStop(0.45, skin.bodyMain);
-    hullGrad.addColorStop(1, skin.bodyDark);
-    ctx.fillStyle = tank.hitFlash > 0.2 ? '#FFFFFF' : hullGrad;
-    ctx.strokeStyle = '#151B28';
-    ctx.lineWidth = 2.6;
-
-    ctx.beginPath();
-    if (chassis.silhouette === 'nova') {
-      // Heavy wide dreadnought hull
-      ctx.moveTo(-25, -8);
-      ctx.lineTo(-21, -20);
-      ctx.lineTo(21, -20);
-      ctx.lineTo(25, -8);
-    } else if (chassis.silhouette === 'boing') {
-      // Rounded bouncy hull
-      this.roundRect(ctx, -22, -20, 44, 13, 7);
-    } else {
-      ctx.moveTo(-23, -8);
-      ctx.lineTo(-18, -19);
-      ctx.lineTo(18, -19);
-      ctx.lineTo(23, -8);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Skin accent pattern on hull
-    this.drawSkinAccent(ctx, skin);
-
-    // Turret dome tailored to chassis
-    ctx.fillStyle = tank.hitFlash > 0.2 ? '#FFFFFF' : skin.turretColor;
-    ctx.strokeStyle = '#151B28';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    if (chassis.silhouette === 'frosty') {
-      // Crystalline faceted dome
-      ctx.moveTo(-13, -17);
-      ctx.lineTo(-8, -28);
-      ctx.lineTo(0, -31);
-      ctx.lineTo(9, -28);
-      ctx.lineTo(13, -17);
-      ctx.closePath();
-    } else if (chassis.silhouette === 'volt') {
-      // Sleek cyber wedge turret
-      ctx.moveTo(-14, -17);
-      ctx.lineTo(-10, -27);
-      ctx.lineTo(12, -26);
-      ctx.lineTo(14, -17);
-      ctx.closePath();
-    } else if (chassis.silhouette === 'blazer') {
-      // Aggressive sloped turret + side pod
-      ctx.arc(0, -17, 13, Math.PI, 0);
-      ctx.closePath();
-    } else if (chassis.silhouette === 'nova') {
-      ctx.moveTo(-16, -18);
-      ctx.lineTo(-12, -30);
-      ctx.lineTo(12, -30);
-      ctx.lineTo(16, -18);
-      ctx.closePath();
-    } else {
-      ctx.arc(0, -17, 12.5, Math.PI, 0);
-      ctx.closePath();
-    }
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing turret visor / emblem
-    ctx.fillStyle = skin.glowColor;
-    ctx.beginPath();
-    ctx.arc(tank.facing * 5, -22, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Boss crown
-    if (tank.isBoss) {
-      ctx.fillStyle = '#FFD54F';
-      ctx.strokeStyle = '#7A4700';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-10, -30);
-      ctx.lineTo(-12, -40);
-      ctx.lineTo(-5, -35);
-      ctx.lineTo(0, -43);
-      ctx.lineTo(5, -35);
-      ctx.lineTo(12, -40);
-      ctx.lineTo(10, -30);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    ctx.restore(); // End body tilt
+    drawTankHullAndTurret(
+      ctx,
+      chassis.silhouette,
+      skin,
+      tank.facing,
+      tank.aimAngleRad,
+      tank.angle,
+      -tank.recoil * 6,
+      tank.hitFlash,
+      tank.isBoss
+    );
 
     // Shield bubble from Skip Turn
     if (tank.shieldActive) {
@@ -1148,31 +1635,42 @@ export class TankRoyaleRenderer {
       ctx.fillStyle = 'rgba(130, 232, 255, 0.48)';
       ctx.strokeStyle = '#E0FBFF';
       ctx.lineWidth = 2;
-      this.roundRect(ctx, -26, -32, 52, 34, 8);
+      drawRoundedRectPath(ctx, -26, -32, 52, 34, 8);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
 
-    // Low HP rising dark cartoon smoke puffs (<35% HP)
+    // Low HP rising smoke puffs (<35% HP)
     if (tank.hp / Math.max(1, tank.maxHp) < 0.35) {
-      const puffPhase = (state.time * 2.2 + tank.x) % 1;
+      const puffPhase = decorTime === 0 ? 0.3 : (decorTime * 2.2 + tank.x) % 1;
       ctx.save();
-      ctx.fillStyle = `rgba(60, 68, 84, ${(1 - puffPhase) * 0.55})`;
+      ctx.fillStyle = `rgba(60, 66, 54, ${(1 - puffPhase) * 0.55})`;
       ctx.beginPath();
-      ctx.arc(Math.sin(state.time * 4) * 5, -30 - puffPhase * 26, 5 + puffPhase * 7, 0, Math.PI * 2);
+      ctx.arc(
+        Math.sin(decorTime * 4) * 5,
+        -30 - puffPhase * 26,
+        5 + puffPhase * 7,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
       ctx.restore();
     }
 
-    // Active turn bouncing pointer chevron
+    // Active turn pointer triangle
     if (isActive && (state.turnPhase === 'player_aim' || state.turnPhase === 'ai_thinking')) {
-      const bounce = Math.sin(state.time * 7) * 5;
+      const bounce = decorTime === 0 ? 0 : Math.sin(decorTime * 7) * 5;
       ctx.save();
       ctx.translate(0, -68 + bounce);
-      ctx.fillStyle = tank.controller === 'player1' ? '#FFE066' : tank.controller === 'player2' ? '#6CF2FF' : '#FF7875';
-      ctx.strokeStyle = '#151B28';
-      ctx.lineWidth = 2;
+      ctx.fillStyle =
+        tank.controller === 'player1'
+          ? '#FFA24D'
+          : tank.controller === 'player2'
+            ? '#6CF2FF'
+            : '#FF7875';
+      ctx.strokeStyle = '#181B12';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(0, 10);
       ctx.lineTo(-8, -2);
@@ -1183,95 +1681,6 @@ export class TankRoyaleRenderer {
       ctx.restore();
     }
 
-    ctx.restore();
-  }
-
-  private drawBarrelForChassis(
-    ctx: CanvasRenderingContext2D,
-    silhouette: TankRoyaleId,
-    skin: TankSkinDef,
-    recoilShift: number
-  ): void {
-    ctx.strokeStyle = '#151B28';
-    ctx.lineWidth = 2.4;
-
-    if (silhouette === 'volt') {
-      // Twin neon plasma rails
-      ctx.fillStyle = '#2B3548';
-      this.roundRect(ctx, 2 + recoilShift, -5, 25, 4, 2);
-      ctx.fill();
-      ctx.stroke();
-      this.roundRect(ctx, 2 + recoilShift, 1, 25, 4, 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#3CF4FF';
-      ctx.fillRect(6 + recoilShift, -1.2, 20, 2.4);
-    } else if (silhouette === 'nova') {
-      // Heavy mega-cannon with gold muzzle ring
-      ctx.fillStyle = skin.bodyDark;
-      this.roundRect(ctx, 2 + recoilShift, -5.5, 28, 11, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FFD54F';
-      this.roundRect(ctx, 25 + recoilShift, -7, 6, 14, 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (silhouette === 'frosty') {
-      // Cryo barrel with icy tip
-      ctx.fillStyle = skin.bodyDark;
-      this.roundRect(ctx, 2 + recoilShift, -4, 24, 8, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#B5F4FF';
-      ctx.beginPath();
-      ctx.moveTo(24 + recoilShift, -6);
-      ctx.lineTo(31 + recoilShift, 0);
-      ctx.lineTo(24 + recoilShift, 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = '#374151';
-      this.roundRect(ctx, 2 + recoilShift, -4, 24, 8, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = skin.stripeColor;
-      this.roundRect(ctx, 22 + recoilShift, -5.5, 5.5, 11, 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  private drawSkinAccent(ctx: CanvasRenderingContext2D, skin: TankSkinDef): void {
-    ctx.save();
-    ctx.fillStyle = skin.stripeColor;
-    if (skin.pattern === 'stripe') {
-      ctx.fillRect(-16, -15, 32, 3.5);
-    } else if (skin.pattern === 'chevron') {
-      ctx.beginPath();
-      ctx.moveTo(-6, -18);
-      ctx.lineTo(0, -12);
-      ctx.lineTo(6, -18);
-      ctx.lineTo(3, -18);
-      ctx.lineTo(0, -15);
-      ctx.lineTo(-3, -18);
-      ctx.closePath();
-      ctx.fill();
-    } else if (skin.pattern === 'star') {
-      ctx.beginPath();
-      ctx.arc(0, -13.5, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (skin.pattern === 'neon') {
-      ctx.fillRect(-15, -14, 30, 2.5);
-      ctx.fillStyle = skin.glowColor;
-      ctx.fillRect(-10, -11, 20, 2);
-    } else if (skin.pattern === 'camo') {
-      ctx.globalAlpha = 0.72;
-      ctx.beginPath();
-      ctx.ellipse(-9, -13, 5, 3, 0.3, 0, Math.PI * 2);
-      ctx.ellipse(7, -14, 6, 3, -0.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
   }
 
@@ -1290,34 +1699,31 @@ export class TankRoyaleRenderer {
     const dispFrac = Math.max(hpFrac, Math.min(1, tank.displayHp / Math.max(1, tank.maxHp)));
 
     ctx.save();
-    // Crisp dark rounded container
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-    this.roundRect(ctx, bx - 2, by - 2, barW + 4, barH + 4, 5);
+    ctx.fillStyle = 'rgba(24, 27, 18, 0.88)';
+    drawRoundedRectPath(ctx, bx - 2, by - 2, barW + 4, barH + 4, 5);
     ctx.fill();
 
-    // Trailing smooth damage drain
     if (dispFrac > hpFrac) {
       ctx.fillStyle = '#FFE066';
-      this.roundRect(ctx, bx, by, barW * dispFrac, barH, 3);
+      drawRoundedRectPath(ctx, bx, by, barW * dispFrac, barH, 3);
       ctx.fill();
     }
 
-    // Dynamic green -> yellow -> red HP fill
-    ctx.fillStyle = hpFrac > 0.55 ? '#35E07B' : hpFrac > 0.25 ? '#FFC83D' : '#FF4F5E';
+    ctx.fillStyle = hpFrac > 0.55 ? '#66C957' : hpFrac > 0.25 ? '#F2B33D' : '#E0503B';
     if (hpFrac > 0) {
-      this.roundRect(ctx, bx, by, Math.max(4, barW * hpFrac), barH, 3);
+      drawRoundedRectPath(ctx, bx, by, Math.max(4, barW * hpFrac), barH, 3);
       ctx.fill();
     }
 
-    // Name + numeric HP above bar
-    const label = tank.controller === 'player1' && state.mode !== 'passplay'
-      ? `YOU · ${tank.hp}`
-      : `${tank.name} · ${tank.hp}`;
-    ctx.font = isActive ? '800 11px system-ui, sans-serif' : '700 10px system-ui, sans-serif';
+    const label =
+      tank.controller === 'player1' && state.mode !== 'passplay'
+        ? `YOU · ${tank.hp}`
+        : `${tank.name} · ${tank.hp}`;
+    ctx.font = isActive ? `700 11.5px ${FONT_KIDS}` : `600 10.5px ${FONT_KIDS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(10, 15, 28, 0.85)';
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = 'rgba(20, 23, 15, 0.9)';
     ctx.strokeText(label, tank.x, by - 3);
     ctx.fillStyle =
       tank.controller === 'player1'
@@ -1325,8 +1731,8 @@ export class TankRoyaleRenderer {
         : tank.controller === 'player2'
           ? '#7CE8FF'
           : tank.isBoss
-            ? '#FF9FF3'
-            : '#FFFFFF';
+            ? '#FFAFD8'
+            : '#FFFCF2';
     ctx.fillText(label, tank.x, by - 3);
     ctx.restore();
   }
@@ -1334,7 +1740,6 @@ export class TankRoyaleRenderer {
   private drawProjectiles(ctx: CanvasRenderingContext2D, state: TankBattleState): void {
     for (const p of state.projectiles) {
       ctx.save();
-      // Glowing tapered smoke/color trail
       if (p.trail.length > 1) {
         for (let i = 1; i < p.trail.length; i++) {
           const frac = i / p.trail.length;
@@ -1350,14 +1755,13 @@ export class TankRoyaleRenderer {
       }
       ctx.globalAlpha = 1;
       ctx.fillStyle = p.color;
-      ctx.strokeStyle = '#151B28';
+      ctx.strokeStyle = '#181B12';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Bright white core shine
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.arc(p.x - p.radius * 0.25, p.y - p.radius * 0.25, p.radius * 0.38, 0, Math.PI * 2);
@@ -1392,12 +1796,11 @@ export class TankRoyaleRenderer {
 
   private drawExplosions(ctx: CanvasRenderingContext2D, state: TankBattleState): void {
     for (const ex of state.explosions) {
-      const t = 1 - ex.life / ex.maxLife; // 0 -> 1
+      const t = 1 - ex.life / ex.maxLife;
       const alpha = Math.max(0, 1 - t);
       const r = ex.radius * (0.45 + t * 0.8);
 
       ctx.save();
-      // Expanding outer shockwave ring
       ctx.globalAlpha = alpha * 0.85;
       ctx.strokeStyle = ex.ringColor;
       ctx.lineWidth = Math.max(2, (1 - t) * 7);
@@ -1405,7 +1808,6 @@ export class TankRoyaleRenderer {
       ctx.arc(ex.x, ex.y, r * 1.12, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Vibrant cartoon fireball
       const grad = ctx.createRadialGradient(ex.x, ex.y, r * 0.1, ex.x, ex.y, r);
       grad.addColorStop(0, '#FFFFFF');
       grad.addColorStop(0.45, ex.color);
@@ -1427,9 +1829,8 @@ export class TankRoyaleRenderer {
       ctx.globalAlpha = alpha;
       ctx.translate(p.x + sway, p.y);
 
-      // Cute comic parachute canopy
-      ctx.fillStyle = '#FF6B9D';
-      ctx.strokeStyle = '#151B28';
+      ctx.fillStyle = '#E07B1F';
+      ctx.strokeStyle = '#181B12';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, -18, 16, Math.PI, 0);
@@ -1437,8 +1838,7 @@ export class TankRoyaleRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Strings
-      ctx.strokeStyle = '#FFFFFF';
+      ctx.strokeStyle = '#FFFCF2';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(-12, -18);
@@ -1447,9 +1847,8 @@ export class TankRoyaleRenderer {
       ctx.lineTo(4, 0);
       ctx.stroke();
 
-      // Little driver helmet waving safely away!
       ctx.fillStyle = '#FFE066';
-      ctx.strokeStyle = '#151B28';
+      ctx.strokeStyle = '#181B12';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 4, 7, 0, Math.PI * 2);
@@ -1475,16 +1874,31 @@ export class TankRoyaleRenderer {
   private drawPopups(ctx: CanvasRenderingContext2D, state: TankBattleState): void {
     for (const pop of state.popups) {
       const alpha = Math.min(1, (pop.life / pop.maxLife) * 1.6);
+      const { glyph, text } = parsePopupVisual(pop.text);
+      const fontSize = Math.round(16 * pop.scale);
+
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `900 ${Math.round(16 * pop.scale)}px system-ui, -apple-system, sans-serif`;
-      ctx.textAlign = 'center';
+      ctx.font = `700 ${fontSize}px ${FONT_KIDS}`;
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
-      ctx.strokeText(pop.text, pop.x, pop.y);
-      ctx.fillStyle = pop.color;
-      ctx.fillText(pop.text, pop.x, pop.y);
+
+      const textW = ctx.measureText(text).width;
+      const glyphW = glyph === 'none' ? 0 : fontSize * 0.95;
+      const gap = glyph === 'none' || !text ? 0 : 5;
+      const totalW = glyphW + gap + textW;
+      const startX = pop.x - totalW * 0.5;
+
+      if (glyph !== 'none') {
+        this.drawPopupGlyph(ctx, glyph, startX + glyphW * 0.5, pop.y, fontSize * 0.48);
+      }
+      if (text) {
+        ctx.textAlign = 'left';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(20, 23, 15, 0.92)';
+        ctx.strokeText(text, startX + glyphW + gap, pop.y);
+        ctx.fillStyle = pop.color;
+        ctx.fillText(text, startX + glyphW + gap, pop.y);
+      }
       ctx.restore();
     }
   }
@@ -1506,10 +1920,10 @@ export class TankRoyaleRenderer {
       const isLeft = sp.x < 20;
       const idx = isLeft ? leftCount++ : rightCount++;
       const skin = getTankSkin(tank.skinId);
-      const bx = isLeft ? 8 : canvasW - 58;
-      const by = Math.max(52, Math.min(canvasH - 96, 56 + idx * 36));
-      const bw = 50;
-      const bh = 28;
+      const bx = isLeft ? 8 : canvasW - 64;
+      const by = Math.max(50, Math.min(canvasH - 98, 52 + idx * 38));
+      const bw = 56;
+      const bh = 30;
 
       this.edgeBadgeHits.push({
         tankId: tank.id,
@@ -1522,18 +1936,34 @@ export class TankRoyaleRenderer {
       });
 
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      this.roundRect(ctx, bx, by, bw, bh, 14);
+      ctx.fillStyle = this.dark ? '#2E3324' : '#FFFCF2';
+      drawRoundedRectPath(ctx, bx, by, bw, bh, 10);
       ctx.fill();
-      ctx.strokeStyle = tank.controller === 'player1' ? '#FFE066' : skin.bodyMain;
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = tank.controller === 'player1' ? '#E07B1F' : skin.bodyMain;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 11px system-ui, sans-serif';
+      // Drawn vector triangle arrow (no Unicode arrow glyph)
+      const arrowColor = this.dark ? '#F3F0DE' : '#2F3320';
+      ctx.fillStyle = arrowColor;
+      const cy = by + bh * 0.5;
+      ctx.beginPath();
+      if (isLeft) {
+        ctx.moveTo(bx + 8, cy);
+        ctx.lineTo(bx + 15, cy - 4.5);
+        ctx.lineTo(bx + 15, cy + 4.5);
+      } else {
+        ctx.moveTo(bx + bw - 8, cy);
+        ctx.lineTo(bx + bw - 15, cy - 4.5);
+        ctx.lineTo(bx + bw - 15, cy + 4.5);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = `700 12px ${FONT_KIDS}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(isLeft ? `◀ ${tank.hp}` : `${tank.hp} ▶`, bx + bw * 0.5, by + bh * 0.5 + 0.5);
+      ctx.fillText(String(tank.hp), bx + (isLeft ? 34 : 22), cy + 0.5);
       ctx.restore();
     }
   }
@@ -1553,20 +1983,13 @@ export class TankRoyaleRenderer {
     this.miniRadarRect = { x: rx, y: ry, w: rw, h: rh, worldWidth: state.worldWidth };
 
     ctx.save();
-    // Translucent radar glass pill
-    ctx.fillStyle = 'rgba(10, 18, 34, 0.72)';
-    this.roundRect(ctx, rx, ry, rw, rh, 11);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    this.drawTinPlate(ctx, rx, ry, rw, rh, 10);
 
-    // Clip inside radar pill for terrain silhouette + camera viewport window
     ctx.save();
-    this.roundRect(ctx, rx + 2, ry + 2, rw - 4, rh - 4, 9);
+    drawRoundedRectPath(ctx, rx + 2, ry + 2, rw - 4, rh - 4, 8);
     ctx.clip();
 
-    // Miniature live destructible terrain silhouette
+    // Miniature terrain silhouette
     ctx.beginPath();
     ctx.moveTo(rx, ry + rh);
     const samples = 36;
@@ -1580,28 +2003,28 @@ export class TankRoyaleRenderer {
     }
     ctx.lineTo(rx + rw, ry + rh);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(130, 185, 160, 0.34)';
+    ctx.fillStyle = this.dark ? 'rgba(181, 203, 122, 0.28)' : 'rgba(84, 104, 42, 0.24)';
     ctx.fill();
 
-    // Current visible camera window highlight box
+    // Camera viewport window highlight
     const vx1 = rx + (t.viewLeftX / state.worldWidth) * rw;
     const vx2 = rx + (t.viewRightX / state.worldWidth) * rw;
     const vw = Math.max(12, vx2 - vx1);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillStyle = this.dark ? 'rgba(243, 240, 222, 0.14)' : 'rgba(47, 51, 32, 0.12)';
     ctx.fillRect(vx1, ry + 2, vw, rh - 4);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = this.dark ? '#F3F0DE' : '#2F3320';
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(vx1 + 0.5, ry + 2.5, vw - 1, rh - 5);
 
     // Supply crate blips
     for (const c of state.crates) {
       const cx = rx + (c.x / state.worldWidth) * rw;
       const cy = ry + Math.max(4, Math.min(rh - 5, (c.y / state.worldHeight) * rh));
-      ctx.fillStyle = c.kind === 'heal' ? '#35E07B' : '#FFD54F';
+      ctx.fillStyle = c.kind === 'heal' ? '#35A856' : '#E07B1F';
       ctx.fillRect(cx - 2, cy - 2, 4, 4);
     }
 
-    // Living tank radar blips (player = bright gold ring, enemies = skin colored dots)
+    // Tank blips
     const active = engine.getActiveTank();
     for (const tank of state.tanks) {
       if (!tank.alive) continue;
@@ -1609,12 +2032,16 @@ export class TankRoyaleRenderer {
       const ty = ry + Math.max(5, Math.min(rh - 5, ((tank.y - 12) / state.worldHeight) * rh));
       const skin = getTankSkin(tank.skinId);
       const isPlayer = tank.controller === 'player1';
-      ctx.fillStyle = isPlayer ? '#FFE066' : tank.controller === 'player2' ? '#6CF2FF' : skin.bodyMain;
+      ctx.fillStyle = isPlayer
+        ? '#E07B1F'
+        : tank.controller === 'player2'
+          ? '#218BA8'
+          : skin.bodyMain;
       ctx.beginPath();
       ctx.arc(tx, ty, isPlayer || tank.isBoss ? 4.2 : 3.2, 0, Math.PI * 2);
       ctx.fill();
       if (tank.id === active.id) {
-        ctx.strokeStyle = '#FFFFFF';
+        ctx.strokeStyle = this.dark ? '#F3F0DE' : '#2F3320';
         ctx.lineWidth = 1.6;
         ctx.stroke();
       }
@@ -1623,63 +2050,144 @@ export class TankRoyaleRenderer {
     ctx.restore();
     ctx.restore();
   }
-
-  private roundRect(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number
-  ): void {
-    const rad = Math.min(r, w * 0.5, h * 0.5);
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
-    ctx.closePath();
-  }
 }
 
-/** Crisp inline SVG tank preview for Garage, Menu, and Pass-and-Play cards */
+/** Live riveted tin-toy workshop preview canvas for the Garage modal (eases to rest). */
+export function drawWorkshopTank(
+  ctx: CanvasRenderingContext2D,
+  chassisId: TankRoyaleId,
+  skinId: string,
+  width: number,
+  height: number,
+  seconds: number,
+  dark: boolean,
+  reducedMotion: boolean
+): void {
+  const skin = getTankSkin(skinId);
+  const chassis = getTankChassis(chassisId);
+
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+
+  // Workshop backdrop (sunlit warm tin bench in light mode, warm lamp-lit olive bay in dark mode)
+  const bg = ctx.createLinearGradient(0, 0, 0, height);
+  if (dark) {
+    bg.addColorStop(0, '#23281C');
+    bg.addColorStop(0.68, '#2C3222');
+    bg.addColorStop(1, '#1E2118');
+  } else {
+    bg.addColorStop(0, '#E6F1D8');
+    bg.addColorStop(0.68, '#F4EED9');
+    bg.addColorStop(1, '#E2D8B8');
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle riveted wall seam line across backdrop
+  const floorY = height * 0.72;
+  ctx.strokeStyle = dark ? 'rgba(138, 142, 109, 0.35)' : 'rgba(125, 128, 96, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, floorY);
+  ctx.lineTo(width, floorY);
+  ctx.stroke();
+
+  // Workshop bench floor + stamped turntable plinth
+  ctx.fillStyle = dark ? '#383E2B' : '#DFD5B5';
+  ctx.fillRect(0, floorY, width, height - floorY);
+
+  const cx = width * 0.5;
+  const plinthW = Math.min(width * 0.72, 240);
+  const plinthH = 26;
+  ctx.fillStyle = dark ? '#2A2F21' : '#FFFCF2';
+  ctx.strokeStyle = dark ? '#8A8E6D' : '#7D8060';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(cx, floorY + 8, plinthW * 0.5, plinthH * 0.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Gentle roll-in and barrel salute that settles cleanly (0 motion when reducedMotion)
+  const settle = reducedMotion ? 1 : Math.min(1, seconds / 1.1);
+  const easeOut = 1 - Math.pow(1 - settle, 3);
+  const driveOffset = reducedMotion ? 0 : (1 - easeOut) * -46;
+  const barrelWave = reducedMotion
+    ? -0.34
+    : -0.32 - Math.sin(Math.min(seconds, 4.5) * 2.1) * 0.14 * Math.max(0, 1 - seconds / 4.5);
+  const wheelPhase = reducedMotion ? 0 : seconds * 2.4;
+  const scale = Math.min(width / 155, height / 95, 2.35);
+
+  ctx.save();
+  ctx.translate(cx + driveOffset, floorY + 5);
+  ctx.scale(scale, scale);
+  drawTankHullAndTurret(
+    ctx,
+    chassis.silhouette,
+    skin,
+    1,
+    barrelWave,
+    0,
+    0,
+    0,
+    chassis.silhouette === 'nova',
+    wheelPhase
+  );
+  ctx.restore();
+
+  // Four workshop frame corner rivets
+  ctx.fillStyle = dark ? '#8A8E6D' : '#7D8060';
+  for (const [rx, ry] of [
+    [10, 10],
+    [width - 10, 10],
+    [10, height - 10],
+    [width - 10, height - 10],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/** Crisp inline SVG tank preview for Garage chassis cards, Menu, and 2P Duel cards */
 export function renderTankPreviewSvg(chassisId: TankRoyaleId, skinId: string): string {
   const skin = getTankSkin(skinId);
   const chassis = getTankChassis(chassisId);
   const barrel =
     chassis.silhouette === 'volt'
-      ? `<rect x="52" y="25" width="32" height="5" rx="2" fill="#2B3548" stroke="#151B28" stroke-width="2.2"/>
-         <rect x="52" y="33" width="32" height="5" rx="2" fill="#2B3548" stroke="#151B28" stroke-width="2.2"/>
+      ? `<rect x="52" y="25" width="32" height="5" rx="2" fill="#2B3548" stroke="#181B12" stroke-width="2.2"/>
+         <rect x="52" y="33" width="32" height="5" rx="2" fill="#2B3548" stroke="#181B12" stroke-width="2.2"/>
          <rect x="56" y="30" width="24" height="3" fill="#3CF4FF"/>`
       : chassis.silhouette === 'nova'
-        ? `<rect x="50" y="23" width="34" height="12" rx="3" fill="${skin.bodyDark}" stroke="#151B28" stroke-width="2.4"/>
-           <rect x="78" y="21" width="8" height="16" rx="2" fill="#FFD54F" stroke="#151B28" stroke-width="2.2"/>`
-        : `<rect x="50" y="25" width="31" height="9" rx="3" fill="#374151" stroke="#151B28" stroke-width="2.4"/>
-           <rect x="76" y="23" width="7" height="13" rx="2" fill="${skin.stripeColor}" stroke="#151B28" stroke-width="2.2"/>`;
+        ? `<rect x="50" y="23" width="34" height="12" rx="3" fill="${skin.bodyDark}" stroke="#181B12" stroke-width="2.4"/>
+           <rect x="78" y="21" width="8" height="16" rx="2" fill="#FFD54F" stroke="#181B12" stroke-width="2.2"/>`
+        : `<rect x="50" y="25" width="31" height="9" rx="3" fill="#424834" stroke="#181B12" stroke-width="2.4"/>
+           <rect x="76" y="23" width="7" height="13" rx="2" fill="${skin.stripeColor}" stroke="#181B12" stroke-width="2.2"/>`;
 
   const turret =
     chassis.silhouette === 'frosty'
-      ? `<polygon points="28,39 36,21 48,18 60,21 66,39" fill="${skin.turretColor}" stroke="#151B28" stroke-width="2.6"/>`
+      ? `<polygon points="28,39 36,21 48,18 60,21 66,39" fill="${skin.turretColor}" stroke="#181B12" stroke-width="2.6"/>`
       : chassis.silhouette === 'nova'
-        ? `<polygon points="24,40 31,20 63,20 70,40" fill="${skin.turretColor}" stroke="#151B28" stroke-width="2.6"/>
+        ? `<polygon points="24,40 31,20 63,20 70,40" fill="${skin.turretColor}" stroke="#181B12" stroke-width="2.6"/>
            <polygon points="39,20 37,11 44,15 47,8 50,15 57,11 55,20" fill="#FFD54F" stroke="#7A4700" stroke-width="1.8"/>`
-        : `<path d="M 29 40 A 18 18 0 0 1 65 40 Z" fill="${skin.turretColor}" stroke="#151B28" stroke-width="2.6"/>`;
+        : `<path d="M 29 40 A 18 18 0 0 1 65 40 Z" fill="${skin.turretColor}" stroke="#181B12" stroke-width="2.6"/>`;
 
   return `
     <svg viewBox="0 0 100 68" class="tr-tank-svg" aria-hidden="true">
-      <ellipse cx="47" cy="60" rx="33" ry="5" fill="rgba(15,23,42,0.2)"/>
+      <ellipse cx="47" cy="60" rx="33" ry="5" fill="rgba(24,27,18,0.22)"/>
       <g transform="rotate(-14 48 32)">${barrel}</g>
       ${turret}
       <circle cx="54" cy="31" r="4" fill="${skin.glowColor}"/>
-      <polygon points="15,49 23,37 71,37 79,49" fill="${skin.bodyMain}" stroke="#151B28" stroke-width="2.6" stroke-linejoin="round"/>
+      <polygon points="15,49 23,37 71,37 79,49" fill="${skin.bodyMain}" stroke="#181B12" stroke-width="2.6" stroke-linejoin="round"/>
       <rect x="24" y="41" width="46" height="4.2" rx="2" fill="${skin.stripeColor}"/>
-      <rect x="14" y="47" width="66" height="14" rx="7" fill="#242B3A" stroke="#101521" stroke-width="2.6"/>
-      <circle cx="24" cy="54" r="4" fill="#64748B"/>
-      <circle cx="36" cy="54" r="4" fill="#64748B"/>
-      <circle cx="48" cy="54" r="4" fill="#64748B"/>
-      <circle cx="60" cy="54" r="4" fill="#64748B"/>
-      <circle cx="71" cy="54" r="4" fill="#64748B"/>
+      <circle cx="23" cy="45" r="1.4" fill="#181B12"/><circle cx="71" cy="45" r="1.4" fill="#181B12"/>
+      <rect x="14" y="47" width="66" height="14" rx="7" fill="#2B2F22" stroke="#14170F" stroke-width="2.6"/>
+      <circle cx="24" cy="54" r="4" fill="#8F9679"/>
+      <circle cx="36" cy="54" r="4" fill="#8F9679"/>
+      <circle cx="48" cy="54" r="4" fill="#8F9679"/>
+      <circle cx="60" cy="54" r="4" fill="#8F9679"/>
+      <circle cx="71" cy="54" r="4" fill="#8F9679"/>
     </svg>
   `;
 }

@@ -10,8 +10,8 @@ import type { BattleStartConfig } from './types';
 export const tankRoyaleGame: MiniGameDefinition = {
   id: 'tank-royale',
   title: 'Tank Royale',
-  accentColor: '#FF6B35',
-  cardGradient: 'linear-gradient(145deg, #2D9CDB 0%, #56CCF2 46%, #45C968 100%)',
+  accentColor: '#8DA64B',
+  cardGradient: 'linear-gradient(180deg, #C5E9F5 0%, #8BB86D 100%)',
   getStarsSummary(profile) {
     const earned = Object.values(profile.tankRoyale.starsByStage).reduce((sum, n) => sum + n, 0);
     return { earned, total: TOTAL_TANK_ROYALE_STAGES * 3 };
@@ -29,9 +29,15 @@ export const tankRoyaleGame: MiniGameDefinition = {
     };
 
     const openGarage = () => {
+      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       closeGarage?.();
       closeGarage = openTankGarageModal(ctx.profileId, () => {
         closeGarage = null;
+        if (opener && opener.isConnected) {
+          opener.focus();
+        } else {
+          ctx.container.querySelector<HTMLElement>('[data-action="garage"]')?.focus();
+        }
       });
     };
 
@@ -42,7 +48,7 @@ export const tankRoyaleGame: MiniGameDefinition = {
         biomeId: 'valley',
         alliance: 'duel',
         stageId: null,
-        stageName: '🎓 Tutorial',
+        stageName: 'Tutorial',
         enemyCount: 1,
         enemyTier: 0,
         aiAccuracy: 0.4,
