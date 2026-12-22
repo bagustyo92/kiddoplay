@@ -4,10 +4,28 @@ import { getRollWorldTheme } from './levels';
 import { getBallSkinById, paintBallSkinCanvas } from './skins';
 import type {
   RollEngineEvent,
+  RollWorldId,
   RollWorldState,
   RollWorldTheme,
   TrackSegment,
 } from './types';
+
+interface DarkSkyPalette {
+  skyTop: string;
+  skyBottom: string;
+  skyHorizon: string;
+  fogColor: string;
+}
+
+/** Cozy twilight playroom skies for dark mode: warm dusk tones, never black or neon. */
+const DARK_WORLD_SKY: Record<RollWorldId, DarkSkyPalette> = {
+  sky: { skyTop: '#1C2A45', skyBottom: '#394D73', skyHorizon: '#63596E', fogColor: '#374766' },
+  candy: { skyTop: '#331F3A', skyBottom: '#5D365A', skyHorizon: '#8A566B', fogColor: '#52314F' },
+  ocean: { skyTop: '#162F42', skyBottom: '#29546E', skyHorizon: '#4D7382', fogColor: '#244A61' },
+  galaxy: { skyTop: '#1A163B', skyBottom: '#36296B', skyHorizon: '#523F8A', fogColor: '#2E235C' },
+  frost: { skyTop: '#1A304A', skyBottom: '#2F5675', skyHorizon: '#527994', fogColor: '#2B4E6B' },
+  lava: { skyTop: '#2E1422', skyBottom: '#6B2B2E', skyHorizon: '#A34932', fogColor: '#592429' },
+};
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -40,8 +58,12 @@ export class BouncyRollRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly theme: RollWorldTheme;
+  private darkMode: boolean;
+  private skyTexture: THREE.CanvasTexture | null = null;
+  private cloudMat: THREE.MeshStandardMaterial | null = null;
 
   private readonly ballContainer: THREE.Group;
   private readonly ballMesh: THREE.Mesh;
@@ -74,9 +96,10 @@ export class BouncyRollRenderer {
   private skinId: string;
   private sparkleTimer = 0;
 
-  constructor(canvas: HTMLCanvasElement, initialState: RollWorldState, skinId: string) {
+  constructor(canvas: HTMLCanvasElement, initialState: RollWorldState, skinId: string, darkMode = false) {
     this.skinId = skinId;
     this.theme = getRollWorldTheme(initialState.level.worldId);
+    this.darkMode = darkMode;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -91,13 +114,11 @@ export class BouncyRollRenderer {
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.scene.background = this.createSkyGradientTexture(this.theme.skyTop, this.theme.skyBottom);
-    this.scene.fog = new THREE.Fog(this.theme.fogColor, 62, 165);
 
     this.camera = new THREE.PerspectiveCamera(56, 1, 0.2, 230);
 
-    const hemi = new THREE.HemisphereLight(this.theme.ambientLight, 0xe8f6ff, 1.35);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(this.theme.ambientLight, 0xe8f6ff, 1.35);
+    this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(this.theme.sunLight, 1.15);
     this.sunLight.castShadow = true;
@@ -139,6 +160,62 @@ export class BouncyRollRenderer {
 
     this.ballShadow = this.createBlobShadow();
     this.scene.add(this.ballShadow);
+
+    this.applyThemeLighting();
+  }
+
+  setDarkMode(dark: boolean): void {
+    if (this.darkMode === dark) return;
+    this.darkMode = dark;
+    this.applyThemeLighting();
+  }
+
+  hasActiveParticles(): boolean {
+    return this.particles.length > 0;
+  }
+
+  private applyThemeLighting(): void {
+    this.skyTexture?.dispose();
+    if (this.darkMode) {
+      const darkSky = DARK_WORLD_SKY[this.theme.id];
+      this.skyTexture = this.createSkyGradientTexture(
+        darkSky.skyTop,
+        darkSky.skyBottom,
+        darkSky.skyHorizon
+      );
+      this.scene.background = this.skyTexture;
+      this.scene.fog = new THREE.Fog(darkSky.fogColor, 62, 165);
+      this.hemiLight.color.setHex(0xe3d1bc);
+      this.hemiLight.groundColor.setHex(0x634d3d);
+      this.hemiLight.intensity = 1.08;
+      this.sunLight.color.setHex(0xffe0b2);
+      this.sunLight.intensity = 1.05;
+      this.renderer.toneMappingExposure = 0.96;
+      if (this.cloudMat) {
+        this.cloudMat.color.setHex(0xc8bfd4);
+        this.cloudMat.emissive.setHex(0x3a344f);
+        this.cloudMat.emissiveIntensity = 0.24;
+      }
+    } else {
+      this.skyTexture = this.createSkyGradientTexture(
+        this.theme.skyTop,
+        this.theme.skyBottom,
+        '#FFFDF5'
+      );
+      this.scene.background = this.skyTexture;
+      this.scene.fog = new THREE.Fog(this.theme.fogColor, 62, 165);
+      this.hemiLight.color.setHex(this.theme.ambientLight);
+      this.hemiLight.groundColor.setHex(0xe8f6ff);
+      this.hemiLight.intensity = 1.35;
+      this.sunLight.color.setHex(this.theme.sunLight);
+      this.sunLight.intensity = 1.15;
+      this.renderer.toneMappingExposure = 1.08;
+      if (this.cloudMat) {
+        this.cloudMat.color.setHex(0xffffff);
+        this.cloudMat.emissive.setHex(0xdceeff);
+        this.cloudMat.emissiveIntensity = 0.28;
+      }
+    }
   }
 
   resize(width: number, height: number): void {
@@ -226,11 +303,11 @@ export class BouncyRollRenderer {
     }
   }
 
-  render(state: RollWorldState, dt: number): void {
+  render(state: RollWorldState, dt: number, reducedMotion = false): void {
     const t = state.time;
 
     for (const tex of this.boostTextures) {
-      tex.offset.y = -((t * 1.9) % 1);
+      tex.offset.y = reducedMotion ? 0 : -((t * 1.9) % 1);
     }
 
     for (const entry of this.movingSegments.values()) {
@@ -301,7 +378,7 @@ export class BouncyRollRenderer {
     }
 
     // Sparkle trail when boosting or speeding fast
-    if (!state.failed && (ball.boostTimer > 0 || ball.vz > state.level.cruiseSpeed + 3.2)) {
+    if (!reducedMotion && !state.failed && (ball.boostTimer > 0 || ball.vz > state.level.cruiseSpeed + 3.2)) {
       this.sparkleTimer -= dt;
       if (this.sparkleTimer <= 0) {
         this.sparkleTimer = 0.045;
@@ -326,9 +403,11 @@ export class BouncyRollRenderer {
         continue;
       }
       obj.visible = true;
-      const bob = c.collected ? 0 : Math.sin(t * 3.5 + c.z * 0.35) * 0.18;
+      const bob = c.collected || reducedMotion ? 0 : Math.sin(t * 3.5 + c.z * 0.35) * 0.18;
       obj.position.set(c.x, c.y + bob, -c.z);
-      obj.rotation.y = t * (c.isGiantStar ? 2.4 : c.kind === 'gem' ? 3.2 : 2.9) + c.z * 0.2;
+      obj.rotation.y = reducedMotion
+        ? 0.45 + c.z * 0.15
+        : t * (c.isGiantStar ? 2.4 : c.kind === 'gem' ? 3.2 : 2.9) + c.z * 0.2;
       if (c.collected) {
         obj.scale.setScalar(Math.max(0.05, 1 - c.collectAnim * 0.9));
       }
@@ -455,6 +534,8 @@ export class BouncyRollRenderer {
     }
     this.particles.length = 0;
 
+    this.skyTexture?.dispose();
+    this.skyTexture = null;
     for (const g of this.disposableGeometries) g.dispose();
     for (const m of this.disposableMaterials) m.dispose();
     for (const tex of this.disposableTextures) tex.dispose();
@@ -481,7 +562,11 @@ export class BouncyRollRenderer {
     return t;
   }
 
-  private createSkyGradientTexture(topHex: string, bottomHex: string): THREE.CanvasTexture {
+  private createSkyGradientTexture(
+    topHex: string,
+    bottomHex: string,
+    horizonHex: string
+  ): THREE.CanvasTexture {
     const c = document.createElement('canvas');
     c.width = 4;
     c.height = 256;
@@ -490,11 +575,11 @@ export class BouncyRollRenderer {
       const grad = ctx.createLinearGradient(0, 0, 0, 256);
       grad.addColorStop(0, topHex);
       grad.addColorStop(0.68, bottomHex);
-      grad.addColorStop(1, '#FFFDF5');
+      grad.addColorStop(1, horizonHex);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 4, 256);
     }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
+    const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
@@ -1319,6 +1404,7 @@ export class BouncyRollRenderer {
         roughness: 0.9,
       })
     );
+    this.cloudMat = cloudMat;
     const puffGeo = this.trackGeo(new THREE.SphereGeometry(1, 12, 10));
 
     for (let z = 10; z < maxZ; z += 18) {
