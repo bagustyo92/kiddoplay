@@ -517,28 +517,94 @@ export function drawShipModel(
   ctx.restore();
 }
 
+interface ArenaSpacePalette {
+  top: string;
+  mid: string;
+  bottom: string;
+  starA: string;
+  starB: string;
+}
+
+/**
+ * Playfield space palettes stay richly dark in both Light and Dark app themes
+ * (DESIGN.md dark-arena rule) while preserving each world's distinct hue.
+ */
+const ARENA_PALETTES: Record<StarPopGameState['world']['id'], ArenaSpacePalette> = {
+  cloudy: {
+    top: '#102042',
+    mid: '#193563',
+    bottom: '#254C82',
+    starA: '#FFF3B0',
+    starB: '#A8F0FF',
+  },
+  candy: {
+    top: '#241238',
+    mid: '#3D1D56',
+    bottom: '#5A296B',
+    starA: '#FFF3B0',
+    starB: '#FFB3D9',
+  },
+  bubble: {
+    top: '#0C1E36',
+    mid: '#113554',
+    bottom: '#17506E',
+    starA: '#B2F7EF',
+    starB: '#FFF3B0',
+  },
+  galaxy: {
+    top: '#121636',
+    mid: '#1E275E',
+    bottom: '#2C3A82',
+    starA: '#FFE66D',
+    starB: '#B8F2E6',
+  },
+  cosmos: {
+    top: '#0E1230',
+    mid: '#1E1D52',
+    bottom: '#32296E',
+    starA: '#72EFDD',
+    starB: '#FFE66D',
+  },
+};
+
 function drawBackground(
   ctx: CanvasRenderingContext2D,
   state: StarPopGameState,
   viewW: number,
-  viewH: number
+  viewH: number,
+  calm: boolean
 ): void {
   const w = state.world;
+  const pal = ARENA_PALETTES[w.id];
   const grad = ctx.createLinearGradient(0, 0, 0, viewH);
-  grad.addColorStop(0, w.bgTop);
-  grad.addColorStop(0.55, w.bgMid);
-  grad.addColorStop(1, w.bgBottom);
+  grad.addColorStop(0, pal.top);
+  grad.addColorStop(0.55, pal.mid);
+  grad.addColorStop(1, pal.bottom);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, viewW, viewH);
 
-  const scroll = state.scrollOffset;
+  const scroll = calm ? 0 : state.scrollOffset;
+  const t = calm ? 0 : state.elapsed;
+
+  // Ambient twinkling starfield across every space sector
+  for (let i = 0; i < 28; i++) {
+    const sx = (i * 97 + 29) % viewW;
+    const sy = ((i * 113 + scroll * (0.35 + (i % 3) * 0.25)) % (viewH + 20)) - 10;
+    const twinkle = calm ? 0.65 : 0.42 + 0.52 * Math.sin(t * 3.1 + i * 1.7);
+    ctx.fillStyle = i % 3 === 0 ? pal.starA : i % 3 === 1 ? pal.starB : '#FFFFFF';
+    ctx.globalAlpha = twinkle;
+    ctx.beginPath();
+    ctx.arc(sx, sy, i % 5 === 0 ? 2.8 : 1.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 
   if (w.id === 'cloudy') {
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 8; i++) {
       const cx = ((i * 197 + 45) % (viewW + 140)) - 70;
-      const cy = ((i * 173 + scroll * (0.55 + (i % 3) * 0.2)) % (viewH + 140)) - 70;
-      const r = 24 + (i % 3) * 12;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      const cy = ((i * 173 + scroll * (0.52 + (i % 3) * 0.18)) % (viewH + 140)) - 70;
+      const r = 22 + (i % 3) * 11;
+      ctx.fillStyle = 'rgba(186, 224, 255, 0.16)';
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.moveTo(cx - r * 0.75 + r * 0.72, cy + r * 0.25);
@@ -552,33 +618,33 @@ function drawBackground(
       const cx = ((i * 223 + 60) % (viewW + 120)) - 60;
       const cy = ((i * 211 + scroll * 0.45) % (viewH + 140)) - 70;
       const r = 22 + (i % 3) * 10;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 243, 176, 0.28)' : 'rgba(255, 255, 255, 0.25)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 179, 217, 0.18)' : 'rgba(255, 243, 176, 0.16)';
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.strokeStyle = 'rgba(255, 214, 236, 0.26)';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.ellipse(cx, cy, r * 1.55, r * 0.42, -0.25, 0, Math.PI * 2);
       ctx.stroke();
     }
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 16; i++) {
       const sx = (i * 97 + 31) % viewW;
-      const sy = ((i * 131 + scroll * 0.95) % (viewH + 40)) - 20;
-      ctx.fillStyle = i % 3 === 0 ? '#FFF3B0' : i % 3 === 1 ? '#FFFFFF' : '#7BDFF2';
-      ctx.globalAlpha = 0.55;
+      const sy = ((i * 131 + scroll * 0.85) % (viewH + 40)) - 20;
+      ctx.fillStyle = i % 3 === 0 ? '#FFF3B0' : i % 3 === 1 ? '#FFB3D9' : '#7BDFF2';
+      ctx.globalAlpha = 0.36;
       ctx.beginPath();
       ctx.roundRect(sx, sy, 10, 4, 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     }
   } else if (w.id === 'bubble') {
-    for (let i = 0; i < 18; i++) {
-      const bx = (i * 113 + Math.sin(state.elapsed + i) * 18 + viewW) % viewW;
-      const by = ((i * 149 + scroll * (0.6 + (i % 3) * 0.22)) % (viewH + 80)) - 40;
+    for (let i = 0; i < 16; i++) {
+      const bx = (i * 113 + Math.sin(t + i) * 14 + viewW) % viewW;
+      const by = ((i * 149 + scroll * (0.55 + (i % 3) * 0.2)) % (viewH + 80)) - 40;
       const r = 10 + (i % 4) * 8;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
-      ctx.fillStyle = 'rgba(178, 247, 239, 0.14)';
+      ctx.strokeStyle = 'rgba(168, 240, 255, 0.28)';
+      ctx.fillStyle = 'rgba(114, 239, 221, 0.1)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
@@ -586,25 +652,24 @@ function drawBackground(
       ctx.stroke();
     }
   } else if (w.id === 'cosmos') {
-    // World 5: Shimmering Crystal Cosmos aurora ribbons & floating crystal diamonds!
     ctx.save();
     for (let b = 0; b < 3; b++) {
-      const yBase = viewH * (0.2 + b * 0.28) + Math.sin(state.elapsed * 0.9 + b) * 35;
+      const yBase = viewH * (0.22 + b * 0.28) + Math.sin(t * 0.8 + b) * 28;
       ctx.fillStyle =
         b === 0
-          ? 'rgba(114, 239, 221, 0.14)'
+          ? 'rgba(114, 239, 221, 0.12)'
           : b === 1
-            ? 'rgba(244, 185, 255, 0.15)'
-            : 'rgba(255, 217, 61, 0.11)';
+            ? 'rgba(244, 185, 255, 0.12)'
+            : 'rgba(255, 217, 61, 0.09)';
       ctx.beginPath();
-      ctx.ellipse(viewW * 0.5, yBase, viewW * 0.72, 65, -0.14 + b * 0.12, 0, Math.PI * 2);
+      ctx.ellipse(viewW * 0.5, yBase, viewW * 0.72, 60, -0.14 + b * 0.12, 0, Math.PI * 2);
       ctx.fill();
     }
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 12; i++) {
       const cx = (i * 137 + 42) % viewW;
-      const cy = ((i * 151 + scroll * (0.5 + (i % 3) * 0.25)) % (viewH + 80)) - 40;
-      const r = 10 + (i % 3) * 6;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(114, 239, 221, 0.32)' : 'rgba(255, 214, 255, 0.32)';
+      const cy = ((i * 151 + scroll * (0.48 + (i % 3) * 0.22)) % (viewH + 80)) - 40;
+      const r = 10 + (i % 3) * 5;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(114, 239, 221, 0.24)' : 'rgba(255, 214, 255, 0.22)';
       ctx.beginPath();
       ctx.moveTo(cx, cy - r);
       ctx.lineTo(cx + r * 0.65, cy);
@@ -614,31 +679,36 @@ function drawBackground(
       ctx.fill();
     }
     ctx.restore();
-    for (let i = 0; i < 30; i++) {
-      const sx = (i * 89 + 23) % viewW;
-      const sy = ((i * 107 + scroll * 0.7) % (viewH + 20)) - 10;
-      const twinkle = 0.5 + 0.5 * Math.sin(state.elapsed * 4 + i * 1.9);
-      ctx.fillStyle = i % 3 === 0 ? '#72EFDD' : i % 3 === 1 ? '#FFE66D' : '#FFFFFF';
-      ctx.globalAlpha = 0.35 + twinkle * 0.65;
-      ctx.beginPath();
-      ctx.arc(sx, sy, i % 4 === 0 ? 3.2 : 1.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
   } else {
-    for (let i = 0; i < 36; i++) {
-      const sx = (i * 89 + 23) % viewW;
-      const sy = ((i * 107 + scroll * (0.45 + (i % 3) * 0.35)) % (viewH + 20)) - 10;
-      const twinkle = 0.5 + 0.5 * Math.sin(state.elapsed * 3.5 + i * 1.7);
-      ctx.fillStyle = i % 4 === 0 ? '#FFE66D' : i % 4 === 1 ? '#B8F2E6' : '#FFFFFF';
-      ctx.globalAlpha = 0.35 + twinkle * 0.65;
-      const r = i % 5 === 0 ? 3.5 : 2;
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    // galaxy: faint constellation lines & ringed planet silhouette
+    ctx.save();
+    ctx.strokeStyle = 'rgba(183, 191, 224, 0.16)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(viewW * 0.82, viewH * 0.28, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(viewW * 0.82, viewH * 0.28, 56, 14, -0.28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
+
+  // Subtle cockpit reticle corner ticks framing the dark space viewport
+  ctx.save();
+  ctx.strokeStyle = 'rgba(242, 244, 255, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  const m = 16;
+  const arm = 18;
+  ctx.beginPath();
+  ctx.moveTo(m, viewH - m - arm);
+  ctx.lineTo(m, viewH - m);
+  ctx.lineTo(m + arm, viewH - m);
+  ctx.moveTo(viewW - m - arm, viewH - m);
+  ctx.lineTo(viewW - m, viewH - m);
+  ctx.lineTo(viewW - m, viewH - m - arm);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyEntity, time: number): void {
@@ -1509,11 +1579,15 @@ function drawLaserBeam(
     ctx.arc(lb.x, lb.startY + 20, badgeR + Math.sin(time * 24) * 2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    // Crisp vector exclamation mark (zero font/emoji dependency)
+    const s = lb.owner === 'enemy' ? 0.78 : 1;
     ctx.fillStyle = '#D90429';
-    ctx.font = `bold ${lb.owner === 'enemy' ? 16 : 20}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('!', lb.x, lb.startY + 21);
+    ctx.beginPath();
+    ctx.roundRect(lb.x - 2.4 * s, lb.startY + 20 - 8.5 * s, 4.8 * s, 10.5 * s, 2.4 * s);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(lb.x, lb.startY + 20 + 6.4 * s, 2.7 * s, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     const fadeMult = lb.phase === 'fade' ? Math.max(0, lb.timer / lb.duration) : 1;
     const w = lb.width * (0.94 + Math.sin(time * 40) * 0.08) * fadeMult;
@@ -1700,6 +1774,120 @@ function drawEnemyBullet(ctx: CanvasRenderingContext2D, eb: EnemyBullet): void {
   ctx.restore();
 }
 
+function drawPickupSymbol(ctx: CanvasRenderingContext2D, item: PickupEntity): void {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  if (item.kind === 'weapon') {
+    const wt = item.weaponType ?? 'starlight';
+    if (wt === 'starlight') {
+      ctx.fillStyle = '#FFF3B0';
+      ctx.strokeStyle = '#7F4F00';
+      ctx.lineWidth = 2.4;
+      drawFivePointStar(ctx, 0, 0, 12.5, 6, 0);
+      ctx.fill();
+      ctx.stroke();
+    } else if (wt === 'bubble') {
+      ctx.fillStyle = '#A8F0FF';
+      ctx.strokeStyle = '#124E66';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-3.6, -3.6, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (wt === 'rainbow') {
+      const bars = ['#E63946', '#FFD93D', '#38E58B'];
+      bars.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#1D2750';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(-11, -9 + i * 6.5, 22, 4.8, 2.4);
+        ctx.fill();
+        ctx.stroke();
+      });
+    } else {
+      ctx.fillStyle = '#FF5D8F';
+      ctx.strokeStyle = '#8C1443';
+      ctx.lineWidth = 2.4;
+      drawHeartPath(ctx, 0, 1, 11.5);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (item.kind === 'wingmen') {
+    ctx.fillStyle = '#1D2750';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 12, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#A8F0FF';
+    ctx.strokeStyle = '#1D2750';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 1, 7, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (item.kind === 'shield') {
+    const arcs: Array<[number, string]> = [
+      [11, '#E63946'],
+      [8, '#F7B32B'],
+      [5, '#3B82F6'],
+    ];
+    ctx.lineWidth = 3.2;
+    for (const [ar, col] of arcs) {
+      ctx.strokeStyle = col;
+      ctx.beginPath();
+      ctx.arc(0, 6, ar, Math.PI, 0);
+      ctx.stroke();
+    }
+  } else if (item.kind === 'nova') {
+    ctx.fillStyle = '#FF7B54';
+    ctx.strokeStyle = '#7A1D0E';
+    ctx.lineWidth = 2.2;
+    drawSpikyCirclePath(ctx, 8, 12.5, 6.2, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFF6CF';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.kind === 'magnet') {
+    ctx.strokeStyle = '#E63946';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 1, 7.5, 0, Math.PI);
+    ctx.moveTo(-7.5, 1);
+    ctx.lineTo(-7.5, -7.5);
+    ctx.moveTo(7.5, 1);
+    ctx.lineTo(7.5, -7.5);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#1D2750';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(-10, -9.5, 5, 4.5);
+    ctx.strokeRect(-10, -9.5, 5, 4.5);
+    ctx.fillRect(5, -9.5, 5, 4.5);
+    ctx.strokeRect(5, -9.5, 5, 4.5);
+  } else {
+    ctx.fillStyle = '#E63946';
+    ctx.strokeStyle = '#801420';
+    ctx.lineWidth = 2.4;
+    drawHeartPath(ctx, 0, 1, 11.5);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 function drawPickup(
   ctx: CanvasRenderingContext2D,
   item: PickupEntity,
@@ -1733,17 +1921,14 @@ function drawPickup(
   ctx.translate(item.x + swayX, item.y);
 
   if (item.kind === 'star') {
-    // Gleaming Faceted Golden Star-Coin with twinkling cross-sparkle (✦)
     const pulse = 1 + Math.sin(time * 8 + item.id) * 0.09;
     ctx.scale(pulse, pulse);
 
-    // Radiant golden-white friendly halo
     ctx.fillStyle = 'rgba(255, 243, 176, 0.45)';
     ctx.beginPath();
     ctx.arc(0, 0, item.radius + 5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Bright gold coin medallion
     ctx.fillStyle = '#FFE066';
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 3;
@@ -1752,7 +1937,6 @@ function drawPickup(
     ctx.fill();
     ctx.stroke();
 
-    // Crisp inner 5-point star emblem
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = '#D98B00';
     ctx.lineWidth = 1.8;
@@ -1760,21 +1944,18 @@ function drawPickup(
     ctx.fill();
     ctx.stroke();
 
-    // Orbiting bright white sparkle ✦
     const spX = Math.cos(time * 4 + item.id) * (item.radius + 3);
     const spY = Math.sin(time * 4 + item.id) * (item.radius + 3);
     ctx.fillStyle = '#FFFFFF';
     drawFourPointSparkle(ctx, spX, spY, 5.5);
     ctx.fill();
   } else {
-    // COLLECTIBLE CUE #2: Flapping Winged Gift Box (Rounded Square + Wings + Ribbon + UP badge!)
-    // Bright Emerald-Mint / Sunny-Gold / Sky-Cyan palette — ZERO dark/danger-red colors!
+    // Winged Gift Box Silhouette (100% distinct from spiky danger bullets)
     const bob = 1 + Math.sin(time * 6.5 + item.id) * 0.06;
     ctx.scale(bob, bob);
 
-    let boxFill = '#38E58B'; // Luminous Mint Green
+    let boxFill = '#38E58B';
     let ribbonColor = '#FFF3B0';
-    let icon = '⚡';
 
     if (item.kind === 'weapon') {
       const style = getShotStyleById(item.weaponType ?? 'starlight');
@@ -1787,39 +1968,31 @@ function drawPickup(
               ? '#56B4FF'
               : '#52E589';
       ribbonColor = '#FFFFFF';
-      icon = style.icon;
     } else if (item.kind === 'wingmen') {
       boxFill = '#56B4FF';
       ribbonColor = '#FFF3B0';
-      icon = '🛸';
     } else if (item.kind === 'shield') {
       boxFill = '#52E589';
       ribbonColor = '#FFFFFF';
-      icon = '🌈';
     } else if (item.kind === 'nova') {
       boxFill = '#FFD93D';
       ribbonColor = '#FFFFFF';
-      icon = '💥';
     } else if (item.kind === 'magnet') {
       boxFill = '#38E5C5';
       ribbonColor = '#FFFFFF';
-      icon = '🧲';
     } else if (item.kind === 'heart') {
       boxFill = '#52E589';
       ribbonColor = '#FFF3B0';
-      icon = '❤️';
     }
 
     const r = item.radius;
     const flap = Math.sin(time * 14 + item.id) * 0.28;
 
-    // Warm radiant friendly aura ring
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
     ctx.beginPath();
     ctx.arc(0, 0, r + 10, 0, Math.PI * 2);
     ctx.fill();
 
-    // Flapping cute angel wings on left & right!
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.translate(side * (r * 0.85), -2);
@@ -1835,7 +2008,6 @@ function drawPickup(
       ctx.restore();
     }
 
-    // Rounded-Square Gift Box Silhouette (100% distinct from spiky round/dart bullets!)
     ctx.fillStyle = boxFill;
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 4;
@@ -1844,25 +2016,19 @@ function drawPickup(
     ctx.fill();
     ctx.stroke();
 
-    // Soft outer mint-gold outline so box pops even on bright clouds
     ctx.strokeStyle = '#1E8A5B';
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Gift Box Ribbon Cross-Stripes behind icon
     ctx.fillStyle = ribbonColor;
     ctx.globalAlpha = 0.45;
     ctx.fillRect(-r * 0.9, -4, r * 1.8, 8);
     ctx.fillRect(-4, -r * 0.9, 8, r * 1.8);
     ctx.globalAlpha = 1;
 
-    // Bright center emoji icon
-    ctx.font = 'bold 23px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(icon, 0, 2);
+    // Crisp vector pickup icon (zero emojis!)
+    drawPickupSymbol(ctx, item);
 
-    // Floating green-gold "▲" UP chevron badge on top of weapon upgrades!
     if (item.kind === 'weapon') {
       const upBounce = Math.sin(time * 9 + item.id) * 2.5;
       ctx.fillStyle = '#22C55E';
@@ -1877,7 +2043,6 @@ function drawPickup(
       ctx.stroke();
     }
 
-    // Twinkling corner sparkle ✦
     ctx.fillStyle = '#FFF9DB';
     drawFourPointSparkle(ctx, r * 0.85, -r * 0.85, 6.5);
     ctx.fill();
@@ -1931,18 +2096,19 @@ export function renderStarPopGame(
   ctx: CanvasRenderingContext2D,
   state: StarPopGameState,
   viewWidth: number,
-  viewHeight: number
+  viewHeight: number,
+  calm = false
 ): StarPopViewport {
   const vp = computeStarPopViewport(state, viewWidth, viewHeight);
   const t = state.elapsed;
 
-  drawBackground(ctx, state, viewWidth, viewHeight);
+  drawBackground(ctx, state, viewWidth, viewHeight, calm);
 
   ctx.save();
   const shakeX =
-    state.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * state.shakeIntensity : 0;
+    !calm && state.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * state.shakeIntensity : 0;
   const shakeY =
-    state.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * state.shakeIntensity : 0;
+    !calm && state.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * state.shakeIntensity : 0;
   ctx.translate(vp.offsetX + shakeX, vp.offsetY + shakeY);
   ctx.scale(vp.scale, vp.scale);
 
