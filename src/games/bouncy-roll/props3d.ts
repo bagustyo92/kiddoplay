@@ -58,31 +58,31 @@ const post = (top: number, bottom: number, height: number, sides = 10) =>
 // ---------------------------------------------------------------------------
 
 export const RAIL_RADIUS = 0.24;
+export const RAIL_SIDES = 8;
 
 /** Turned post, base plate and outer dowel. The rail sits at the origin. */
 export function railPostProp(kit: PropKit): Prop {
   return kit.prop('rail post', () => {
     const g = new THREE.Group();
-    add(g, new THREE.CylinderGeometry(0.1, 0.13, 0.5, 8, 1, true), kit.paint(0xe6ba7a), 0, -0.24, 0);
-    add(g, new THREE.CylinderGeometry(0.17, 0.21, 0.09, 8), kit.gold, 0, -0.45, 0);
+    add(g, new THREE.CylinderGeometry(0.1, 0.13, 0.5, 6, 1, true), kit.paint(0xe6ba7a), 0, -0.24, 0);
+    add(g, new THREE.CylinderGeometry(0.17, 0.21, 0.09, 7), kit.gold, 0, -0.45, 0);
     return g;
   });
 }
 
-/** Solid clamp around the rail, axis along z. The closed ends also cap the open tube. */
-export function railClampProp(kit: PropKit): Prop {
-  return kit.prop('rail clamp', () => {
+/** Clamp around the rail, axis along z. The `closed` one also caps the open tube at its ends. */
+export function railClampProp(kit: PropKit, closed: boolean): Prop {
+  return kit.prop(`rail clamp ${closed}`, () => {
     const r = RAIL_RADIUS;
-    const profile = [
-      [0, -0.13],
-      [r - 0.02, -0.13],
+    const band = [
+      [r - 0.03, -0.13],
       [r + 0.045, -0.08],
       [r + 0.045, 0.08],
-      [r - 0.02, 0.13],
-      [0, 0.13],
-    ].map(([x, y]) => new THREE.Vector2(x, y));
+      [r - 0.03, 0.13],
+    ];
+    const profile = (closed ? [[0, -0.13], ...band, [0, 0.13]] : band).map(([x, y]) => new THREE.Vector2(x, y));
     const g = new THREE.Group();
-    add(g, new THREE.LatheGeometry(profile, 12), kit.gold).rotation.x = Math.PI / 2;
+    add(g, new THREE.LatheGeometry(profile, RAIL_SIDES), kit.gold).rotation.x = Math.PI / 2;
     return g;
   });
 }
@@ -98,7 +98,7 @@ export interface CoinSwarms {
 
 export function buildCoins({ pool, kit, scene, state }: Workshop): CoinSwarms {
   const coinProp = kit.prop('coin', () => {
-    const geo = new THREE.CylinderGeometry(0.47, 0.47, 0.15, 24);
+    const geo = new THREE.CylinderGeometry(0.47, 0.47, 0.15, 18);
     const uv = geo.getAttribute('uv');
     const normal = geo.getAttribute('normal');
     for (let i = 0; i < uv.count; i++) {
@@ -126,7 +126,7 @@ export function buildCoins({ pool, kit, scene, state }: Workshop): CoinSwarms {
     mat.emissiveIntensity = 0.45;
     const g = new THREE.Group();
     add(g, faceted(new THREE.LatheGeometry(cut, 8)), mat).castShadow = true;
-    const ring = add(g, new THREE.TorusGeometry(0.62, 0.022, 5, 24), kit.glow(0xffe4f5));
+    const ring = add(g, new THREE.TorusGeometry(0.62, 0.022, 3, 20), kit.glow(0xffe4f5));
     ring.rotation.set(Math.PI * 0.42, 0.3, 0);
     return g;
   });
@@ -146,7 +146,7 @@ export function buildCoins({ pool, kit, scene, state }: Workshop): CoinSwarms {
     const g = new THREE.Group();
     add(g, extrude(0.92, 0.46, 0.2, 0.13), kit.gold).castShadow = true;
     add(g, extrude(0.44, 0.22, 0.47, 0.03), kit.glow(0xfff3b8));
-    add(g, new THREE.TorusGeometry(1.18, 0.05, 6, 32), kit.glow(0xfff8d8));
+    add(g, new THREE.TorusGeometry(1.18, 0.05, 4, 28), kit.glow(0xfff8d8));
     return g;
   });
 

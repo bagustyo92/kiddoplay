@@ -8,14 +8,14 @@ const WINDOW_MS = 700;
 const SETTLE_FRAMES = 6;
 const STEP = 0.84;
 const MIN_SCALE = 0.5;
-/** One window is too noisy to judge by: the race itself gets heavier and lighter. */
+/** One window is too noisy to judge by: the level itself gets heavier and lighter. */
 const TRIAL_STEPS = 2;
 
-/** Kept between races, so a slow device does not have to rediscover its limit every level. */
+/** Kept between levels, so a slow device does not have to rediscover its limit every time. */
 let learnedScale = 1;
 
 /**
- * Keeps the race smooth on weak GPUs by drawing fewer pixels when frames run long. If fewer
+ * Keeps a 3D game smooth on weak GPUs by drawing fewer pixels when frames run long. If fewer
  * pixels do not help, the device is slow for another reason and the sharpness is given back.
  */
 export class ResolutionGovernor {
@@ -31,7 +31,7 @@ export class ResolutionGovernor {
   private settled = false;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
-    // Try one step sharper each race, so a brief hiccup does not blur the game for good.
+    // Try one step sharper each level, so a brief hiccup does not blur the game for good.
     learnedScale = Math.min(1, learnedScale / STEP);
   }
 

@@ -46,7 +46,7 @@ export class Scenery {
   private readonly swarms: Swarm[] = [];
   private readonly drifters: Drifter[] = [];
   private readonly scratch = new THREE.Object3D();
-  cloudMat: THREE.MeshStandardMaterial | null = null;
+  cloudMat: THREE.MeshLambertMaterial | null = null;
 
   constructor(
     readonly shop: Workshop,
@@ -115,13 +115,24 @@ function shadeByHeight(geo: THREE.BufferGeometry, low: number, lowColor: number,
   return geo;
 }
 
+/** Removes the triangles whose corners are all buried inside another shape. */
+function dropBuried(geo: THREE.BufferGeometry, buried: ReadonlySet<number>): void {
+  const all = Array.from(geo.index!.array);
+  const kept: number[] = [];
+  for (let i = 0; i < all.length; i += 3) {
+    const triangle = all.slice(i, i + 3);
+    if (!triangle.every((v) => buried.has(v))) kept.push(...triangle);
+  }
+  geo.setIndex(kept);
+}
+
 // ---------------------------------------------------------------------------
 // Clouds, shared by the sky, candy and ocean worlds
 // ---------------------------------------------------------------------------
 
 function cloudScatter(s: Scenery): (site: Site) => void {
   const { kit } = s.shop;
-  const mat = kit.skin(undefined, 0.95);
+  const mat = kit.matte();
   s.cloudMat = mat;
   const cloud = kit.prop('cloud', () => {
     const g = new THREE.Group();
@@ -133,16 +144,25 @@ function cloudScatter(s: Scenery): (site: Site) => void {
       [0.95, 0.6, -0.1, 1.25, 1.0, 1.15],
       [0.1, -0.35, 0.75, 1.5, 0.85, 0.95],
     ];
-    for (const [x, y, z, sx, sy, sz] of puffs) {
-      const geo = new THREE.SphereGeometry(1, 12, 8);
+    const insideAnother = (px: number, py: number, pz: number, self: number) =>
+      puffs.some(
+        ([x, y, z, sx, sy, sz], i) => i !== self && ((px - x) / sx) ** 2 + ((py - y) / sy) ** 2 + ((pz - z) / sz) ** 2 < 0.8
+      );
+    puffs.forEach(([x, y, z, sx, sy, sz], self) => {
+      const geo = new THREE.SphereGeometry(1, 11, 7);
       geo.scale(sx, sy, sz);
       geo.computeVertexNormals();
       geo.translate(x, y, z);
       // One shared flat base makes the puffs read as a single cloud
       const pos = geo.getAttribute('position');
-      for (let i = 0; i < pos.count; i++) pos.setY(i, Math.max(-0.85, pos.getY(i)));
+      const buried = new Set<number>();
+      for (let i = 0; i < pos.count; i++) {
+        pos.setY(i, Math.max(-0.85, pos.getY(i)));
+        if (insideAnother(pos.getX(i), pos.getY(i), pos.getZ(i), self)) buried.add(i);
+      }
+      dropBuried(geo, buried);
       add(g, shadeByHeight(geo, -0.95, 0xa9cfe8, 0.55, 0xffffff), mat);
-    }
+    });
     return g;
   });
   return ({ x, y, z, rand }) => s.stamp(cloud, x, y, z, [0, (rand - 0.5) * 0.5, 0]);
@@ -172,7 +192,7 @@ function skyWorld(s: Scenery): (site: Site) => void {
     s.swarm(
       kit.prop(`envelope ${v}`, () => {
         const g = new THREE.Group();
-        add(g, new THREE.LatheGeometry(profile, 24), kit.skin(createBalloonEnvelopeTexture(pool, v), 0.42));
+        add(g, new THREE.LatheGeometry(profile, 18), kit.skin(createBalloonEnvelopeTexture(pool, v), 0.42));
         return g;
       })
     )
@@ -181,13 +201,13 @@ function skyWorld(s: Scenery): (site: Site) => void {
     kit.prop('balloon rigging', () => {
       const g = new THREE.Group();
       const rope = kit.paint(0xead0a0);
-      add(g, new THREE.TorusGeometry(0.46, 0.09, 8, 18), kit.gold, 0, -1.62).rotation.x = Math.PI / 2;
-      add(g, new THREE.SphereGeometry(0.24, 10, 8), kit.glow(0xffb347), 0, -1.8);
-      add(g, new THREE.CylinderGeometry(0.48, 0.36, 0.64, 14), kit.skin(createWickerTexture(pool), 0.78), 0, -2.75);
-      add(g, new THREE.TorusGeometry(0.48, 0.06, 6, 16), kit.paint(0x6e4724), 0, -2.44).rotation.x = Math.PI / 2;
+      add(g, new THREE.TorusGeometry(0.46, 0.09, 5, 14), kit.gold, 0, -1.62).rotation.x = Math.PI / 2;
+      add(g, new THREE.SphereGeometry(0.24, 8, 5), kit.glow(0xffb347), 0, -1.8);
+      add(g, new THREE.CylinderGeometry(0.48, 0.36, 0.64, 12), kit.matte(createWickerTexture(pool)), 0, -2.75);
+      add(g, new THREE.TorusGeometry(0.48, 0.06, 4, 12), kit.paint(0x6e4724), 0, -2.44).rotation.x = Math.PI / 2;
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2 + Math.PI / 4;
-        const line = add(g, new THREE.CylinderGeometry(0.035, 0.035, 0.95, 5, 1, true), rope, Math.cos(a) * 0.45, -2.05, Math.sin(a) * 0.45);
+        const line = add(g, new THREE.CylinderGeometry(0.035, 0.035, 0.95, 3, 1, true), rope, Math.cos(a) * 0.45, -2.05, Math.sin(a) * 0.45);
         line.rotation.set(-Math.sin(a) * 0.05, 0, Math.cos(a) * 0.05);
       }
       return g;
@@ -243,17 +263,17 @@ function candyWorld(s: Scenery): (site: Site) => void {
     kit.prop(`lolly ${v}`, () => {
       const g = new THREE.Group();
       const swirl = kit.skin(createLollipopSwirlTexture(pool, v), 0.22);
-      add(g, new THREE.CylinderGeometry(0.15, 0.17, 5.4, 10), cream);
+      add(g, new THREE.CylinderGeometry(0.15, 0.17, 5.4, 8), cream);
       add(g, new THREE.CylinderGeometry(1.85, 1.85, 0.5, 28), [cream, swirl, swirl], 0, 3.25).rotation.x = Math.PI / 2;
-      add(g, new THREE.TorusGeometry(1.82, 0.2, 8, 30), cream, 0, 3.25);
+      add(g, new THREE.TorusGeometry(1.82, 0.2, 6, 28), cream, 0, 3.25);
       const ribbon = kit.paint([0xff6b9d, 0x35b981, 0x3ba7d6][v]);
       for (const side of [-1, 1]) {
-        const loop = add(g, new THREE.TorusGeometry(0.26, 0.09, 6, 14), ribbon, side * 0.3, 1.2, 0.14);
+        const loop = add(g, new THREE.TorusGeometry(0.26, 0.09, 4, 10), ribbon, side * 0.3, 1.2, 0.14);
         loop.scale.y = 0.72;
         loop.rotation.z = side * 0.35;
         add(g, new THREE.ConeGeometry(0.14, 0.55, 4), ribbon, side * 0.2, 0.82, 0.14).rotation.z = side * 0.35;
       }
-      add(g, new THREE.SphereGeometry(0.15, 10, 8), ribbon, 0, 1.2, 0.2);
+      add(g, new THREE.SphereGeometry(0.15, 7, 5), ribbon, 0, 1.2, 0.2);
       return g;
     })
   );
@@ -261,20 +281,23 @@ function candyWorld(s: Scenery): (site: Site) => void {
     s.swarm(
       kit.prop(`donut ${v}`, () => {
         const g = new THREE.Group();
-        add(g, new THREE.TorusGeometry(1.65, 0.68, 12, 28), kit.paint(0xe6af67));
+        add(g, new THREE.TorusGeometry(1.65, 0.68, 9, 24), kit.paint(0xe6af67));
         // Glaze sits on the front half and drips over the edge
-        const glaze = new THREE.TorusGeometry(1.65, 0.72, 14, 64);
+        const glaze = new THREE.TorusGeometry(1.65, 0.72, 11, 54);
+        const tucked = new Set<number>();
         const pos = glaze.getAttribute('position');
         for (let i = 0; i < pos.count; i++) {
           const [x, y] = [pos.getX(i), pos.getY(i)];
           const wave = 0.3 + Math.sin(Math.atan2(y, x) * 9) * 0.16;
           if (pos.getZ(i) >= wave) continue;
           // Tuck everything behind the drip line inside the dough
+          tucked.add(i);
           const r = Math.hypot(x, y);
           const k = (1.65 + (r - 1.65) * 0.72) / r;
           pos.setXYZ(i, x * k, y * k, Math.min(wave, 0.2));
         }
         glaze.computeVertexNormals();
+        dropBuried(glaze, tucked);
         add(g, glaze, kit.skin(createDonutFrostingTexture(pool, v), 0.26), 0, 0, 0.02);
         return g;
       })
@@ -331,14 +354,14 @@ function palmFrond(length: number): THREE.BufferGeometry {
 function modelPalmIsland(kit: PropKit): THREE.Group {
   const isle = new THREE.Group();
   const paint = kit.paint(0xffffff);
-  const dome = (r: number, squash: number) => {
-    const geo = new THREE.SphereGeometry(r, 26, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const dome = (r: number, squash: number, sides: number) => {
+    const geo = new THREE.SphereGeometry(r, sides, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
     geo.scale(1.15, squash, 1.05);
     geo.computeVertexNormals();
     return geo;
   };
-  add(isle, shadeByHeight(dome(2.4, 0.6), -0.3, 0xd9a55c, 0.7, 0xffe3a3), paint);
-  const grass = dome(1.35, 0.42);
+  add(isle, shadeByHeight(dome(2.4, 0.6, 20), -0.3, 0xd9a55c, 0.7, 0xffe3a3), paint);
+  const grass = dome(1.35, 0.42, 16);
   add(isle, shadeByHeight(grass, 0, 0x3a9d56, 0.5, 0x7fd46c), paint, 0.2, 0.98, 0);
 
   // Trunk: stacked rings that lean outward as they climb
@@ -346,7 +369,7 @@ function modelPalmIsland(kit: PropKit): THREE.Group {
   const rings = 7;
   for (let i = 0; i < rings; i++) {
     const u = i / rings;
-    const ring = add(isle, new THREE.CylinderGeometry(0.27 - u * 0.1, 0.21 - u * 0.08, 0.5, 9), kit.paint(i % 2 ? 0x9c6234 : 0xb97b45));
+    const ring = add(isle, new THREE.CylinderGeometry(0.27 - u * 0.1, 0.21 - u * 0.08, 0.5, 7, 1, true), kit.paint(i % 2 ? 0x9c6234 : 0xb97b45));
     ring.position.set(0.25 + u * u * 0.75, 1.65 + u * 3.0, 0);
     ring.rotation.z = -u * 0.32;
     crown.copy(ring.position);
@@ -360,7 +383,7 @@ function modelPalmIsland(kit: PropKit): THREE.Group {
   }
   for (let i = 0; i < 3; i++) {
     const a = (i * Math.PI * 2) / 3 + 0.9;
-    add(isle, new THREE.SphereGeometry(0.19, 10, 8), kit.paint(0x7a4a24), crown.x + Math.cos(a) * 0.24, crown.y - 0.12, Math.sin(a) * 0.24);
+    add(isle, new THREE.SphereGeometry(0.19, 7, 5), kit.paint(0x7a4a24), crown.x + Math.cos(a) * 0.24, crown.y - 0.12, Math.sin(a) * 0.24);
   }
   return isle;
 }
@@ -378,7 +401,7 @@ function oceanWorld(s: Scenery): (site: Site) => void {
     return twoSided(geo);
   };
   const boats = [0, 1, 2].map((v) => {
-    const cloth = kit.skin(createSailTexture(pool, v), 0.58);
+    const cloth = kit.matte(createSailTexture(pool, v));
     return s.swarm(
       kit.prop(`boat ${v}`, () => {
         const g = new THREE.Group();
@@ -494,13 +517,13 @@ function frostWorld(s: Scenery): (site: Site) => void {
     const g = new THREE.Group();
     const [green, snow] = [kit.paint(0x2f8a5c), kit.paint(0xf4fbff)];
     add(g, new THREE.CylinderGeometry(0.22, 0.3, 1.4, 8), kit.paint(0x7a4a26), 0, 0.7);
-    add(g, new THREE.SphereGeometry(0.85, 14, 8), snow, 0, 0.05).scale.y = 0.42;
+    add(g, new THREE.SphereGeometry(0.85, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2), snow, 0, 0.05).scale.y = 0.42;
     for (let tier = 0; tier < 3; tier++) {
       const [r, h, y] = [1.35 - tier * 0.32, 1.6 - tier * 0.15, 1.7 + tier * 0.95];
       add(g, faceted(new THREE.ConeGeometry(r, h, 9)), green, 0, y);
       add(g, faceted(new THREE.ConeGeometry(r * 0.62, h * 0.6, 9)), snow, 0, y + h * 0.23);
     }
-    add(g, new THREE.SphereGeometry(0.16, 10, 8), kit.gold, 0, 4.3);
+    add(g, new THREE.SphereGeometry(0.16, 7, 5), kit.gold, 0, 4.3);
     return g;
   });
   const crystals = kit.prop('crystals', () => {
@@ -533,7 +556,7 @@ function lavaWorld(s: Scenery): (site: Site) => void {
   const { pool, kit } = s.shop;
   const volcano = kit.prop('volcano', () => {
     const g = new THREE.Group();
-    const rock = kit.skin(createVolcanoTexture(pool), 0.72);
+    const rock = kit.matte(createVolcanoTexture(pool));
     rock.emissive.set(0x451208);
     rock.emissiveIntensity = 0.22;
     add(g, faceted(new THREE.CylinderGeometry(1.45, 4.4, 8.2, 9, 1, true)), rock);

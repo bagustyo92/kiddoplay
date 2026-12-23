@@ -6,7 +6,8 @@ import { type AssetPool, createMetalMatcap, createPaintedWoodTexture } from './t
 interface PropPart {
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
-  castShadow: boolean;
+  /** How much of the index, from the start, is drawn into the shadow map. */
+  shadowIndices: number;
 }
 
 export type Prop = readonly PropPart[];
@@ -47,7 +48,8 @@ export class Swarm {
  * Compiling a shader costs far more than drawing with it, and a tablet pays that on the first
  * level it opens. So every material here has a map and vertex colours, and every mesh is an
  * InstancedMesh, even single copies: the whole game then runs on one lit, one metal, one flat and
- * one see-through shader.
+ * one see-through shader. Dull surfaces use a second lit shader, `matte`, because they cover most
+ * of the screen and gloss is the dearest thing to work out per pixel.
  */
 export class PropKit {
   readonly gold: THREE.MeshMatcapMaterial;
@@ -92,6 +94,11 @@ export class PropKit {
 
   wood(hex: string): THREE.Material {
     return this.once(`wood ${hex}`, () => this.skin(createPaintedWoodTexture(this.pool, hex), 0.44));
+  }
+
+  /** Dull surface without a highlight. */
+  matte(map: THREE.Texture = this.white): THREE.MeshLambertMaterial {
+    return this.pool.trackMat(new THREE.MeshLambertMaterial({ map, vertexColors: true }));
   }
 
   skin(map: THREE.Texture = this.white, roughness = 0.4): THREE.MeshStandardMaterial {
@@ -181,9 +188,13 @@ export class PropKit {
   }
 
   private instance(prop: Prop, count: number): THREE.InstancedMesh[] {
-    return prop.map(({ geometry, material, castShadow }) => {
+    return prop.map(({ geometry, material, shadowIndices }) => {
       const mesh = new THREE.InstancedMesh(geometry, material, count);
-      mesh.castShadow = castShadow;
+      mesh.castShadow = shadowIndices > 0;
+      if (shadowIndices > 0 && shadowIndices < geometry.index!.count) {
+        mesh.onBeforeShadow = () => geometry.setDrawRange(0, shadowIndices);
+        mesh.onAfterShadow = () => geometry.setDrawRange(0, Infinity);
+      }
       return mesh;
     });
   }
@@ -211,7 +222,7 @@ export class PropKit {
 
   private bake(model: THREE.Object3D): Prop {
     model.updateMatrixWorld(true);
-    const buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; castShadow: boolean }>();
+    const buckets = new Map<THREE.Material, { casting: THREE.BufferGeometry[]; plain: THREE.BufferGeometry[] }>();
 
     const take = (mesh: THREE.Mesh, material: THREE.Material, index: number[]) => {
       const tint = this.tints.get(material);
@@ -228,9 +239,8 @@ export class PropKit {
         const count = geo.getAttribute('position').count;
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
       }
-      const bucket = buckets.get(target) ?? { geos: [], castShadow: false };
-      bucket.geos.push(geo);
-      bucket.castShadow ||= mesh.castShadow;
+      const bucket = buckets.get(target) ?? { casting: [], plain: [] };
+      (mesh.castShadow ? bucket.casting : bucket.plain).push(geo);
       buckets.set(target, bucket);
     };
 
@@ -252,10 +262,10 @@ export class PropKit {
       for (const [mat, index] of byMaterial) take(obj, mat, index);
     });
 
-    return Array.from(buckets, ([material, { geos, castShadow }]) => ({
-      geometry: this.pool.trackGeo(mergeGeometries(geos)),
+    return Array.from(buckets, ([material, { casting, plain }]) => ({
+      geometry: this.pool.trackGeo(mergeGeometries([...casting, ...plain])),
       material,
-      castShadow,
+      shadowIndices: casting.reduce((sum, geo) => sum + geo.index!.count, 0),
     }));
   }
 }

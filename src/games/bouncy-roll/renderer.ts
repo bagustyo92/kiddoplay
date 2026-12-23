@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ResolutionGovernor } from '../../core/resolution';
 import { BALL_RADIUS, evaluateSegmentAt, sampleTrackSurface } from './engine';
 import { getRollWorldTheme } from './levels';
 import { place, PropKit, type Swarm } from './propKit';
@@ -21,6 +22,7 @@ import {
   type HammerVisual,
   type PusherVisual,
   RAIL_RADIUS,
+  RAIL_SIDES,
   railClampProp,
   railPostProp,
   type SpikeVisual,
@@ -87,6 +89,7 @@ interface Particle {
 
 export class BouncyRollRenderer implements AssetPool {
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly resolution: ResolutionGovernor;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly hemiLight: THREE.HemisphereLight;
@@ -138,7 +141,7 @@ export class BouncyRollRenderer implements AssetPool {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.resolution = new ResolutionGovernor(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -279,7 +282,7 @@ export class BouncyRollRenderer implements AssetPool {
     this.camera.fov = aspect < 0.85 ? 66 : aspect < 1.15 ? 60 : 52;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(safeW, safeH, false);
+    this.resolution.resize(safeW, safeH);
   }
 
   triggerEvents(events: readonly RollEngineEvent[]): void {
@@ -583,6 +586,7 @@ export class BouncyRollRenderer implements AssetPool {
     this.sunLight.target.position.set(ball.x, ball.y, -ball.z - 8);
     this.sunLight.target.updateMatrixWorld();
 
+    this.resolution.sample(performance.now());
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -631,26 +635,30 @@ export class BouncyRollRenderer implements AssetPool {
   }
 
   private buildTrackSegments(segments: readonly TrackSegment[]): void {
-    const deckMats = new Map<string, THREE.MeshStandardMaterial>();
+    const deckMats = new Map<string, THREE.Material>();
     const deckMat = (kind: TrackSegment['kind']) => {
       let mat = deckMats.get(kind);
       if (!mat) {
-        const icy = kind === 'ice';
-        mat = this.kit.skin(createTrackDeckTexture(this, this.theme, kind), icy ? 0.14 : 0.44);
-        if (icy) {
-          mat.metalness = 0.14;
-          mat.emissive.setHex(0x164e63);
-          mat.emissiveIntensity = 0.16;
+        const planks = createTrackDeckTexture(this, this.theme, kind);
+        if (kind === 'ice') {
+          const ice = this.kit.skin(planks, 0.14);
+          ice.metalness = 0.14;
+          ice.emissive.setHex(0x164e63);
+          ice.emissiveIntensity = 0.16;
+          mat = ice;
+        } else {
+          mat = this.kit.matte(planks);
         }
         deckMats.set(kind, mat);
       }
       return mat;
     };
-    const sideMats = new Map<boolean, THREE.MeshStandardMaterial>();
+    const sideMats = new Map<boolean, THREE.Material>();
     const sideMat = (icy: boolean) => {
       let mat = sideMats.get(icy);
       if (!mat) {
-        mat = this.kit.skin(createTrackSideTexture(this, this.theme, icy), icy ? 0.22 : 0.52);
+        const planks = createTrackSideTexture(this, this.theme, icy);
+        mat = icy ? this.kit.skin(planks, 0.22) : this.kit.matte(planks);
         sideMats.set(icy, mat);
       }
       return mat;
@@ -799,8 +807,9 @@ export class BouncyRollRenderer implements AssetPool {
     moves: boolean
   ): void {
     const curve = new THREE.CatmullRomCurve3(pts);
+    // One length per deck slice, so the rail bends exactly where the deck does
     const tube = this.kit.solo(
-      new THREE.TubeGeometry(curve, Math.max(8, pts.length * 2), RAIL_RADIUS, 10, false),
+      new THREE.TubeGeometry(curve, Math.max(8, pts.length - 1), RAIL_RADIUS, RAIL_SIDES, false),
       railMat
     );
     tube.castShadow = true;
@@ -811,6 +820,7 @@ export class BouncyRollRenderer implements AssetPool {
     const spans = Math.max(1, Math.round(curve.getLength() / 4.4));
     const posts: THREE.Matrix4[] = [];
     const clamps: THREE.Matrix4[] = [];
+    const caps: THREE.Matrix4[] = [];
     const at = new THREE.Vector3();
     const forward = new THREE.Vector3();
     for (let i = 0; i <= spans; i++) {
@@ -824,13 +834,15 @@ export class BouncyRollRenderer implements AssetPool {
       this.scratch.scale.setScalar(1);
       this.scratch.quaternion.setFromUnitVectors(Z_AXIS, forward);
       this.scratch.updateMatrix();
-      clamps.push(this.scratch.matrix.clone());
+      (i === 0 || i === spans ? caps : clamps).push(this.scratch.matrix.clone());
     }
     const parts = [
       [railPostProp(this.kit), posts],
-      [railClampProp(this.kit), clamps],
+      [railClampProp(this.kit, false), clamps],
+      [railClampProp(this.kit, true), caps],
     ] as const;
     for (const [prop, places] of parts) {
+      if (places.length === 0) continue;
       if (moves) this.kit.scatter(group, prop, places);
       else for (const m of places) this.kit.stamp(prop, m);
     }

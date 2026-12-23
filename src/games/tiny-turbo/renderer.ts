@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { ResolutionGovernor } from '../../core/resolution';
 import { getTheme, subscribeTheme } from '../../ui/theme';
 import { TRACK_STEP, isOpenEdgeAt, sampleTrackAt, toWorld } from './engine';
 import { getTurboCarById, getTurboPaintById, getTurboTrailById } from './garage';
@@ -11,7 +12,6 @@ import {
 } from './kartArt3d';
 import { getTurboWorldTheme } from './levels';
 import { type ToyFinishes, UNTINTED, bakeStatic, createToyFinishes } from './meshBatch';
-import { ResolutionGovernor } from './resolution';
 import {
   type AnimatedSceneryItem,
   type PennantString,

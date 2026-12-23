@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const FULL = 1.76;
 
-/** Runs races on a pretend tablet whose frame time depends on the drawing resolution and the clock. */
+/** Runs levels on a pretend tablet whose frame time depends on the drawing resolution and the clock. */
 async function pretendDevice(frameMs: (ratio: number, time: number) => number) {
   const { ResolutionGovernor } = await import('./resolution');
   let ratio = 0;
@@ -23,7 +23,7 @@ async function pretendDevice(frameMs: (ratio: number, time: number) => number) {
   };
 }
 
-describe('Tiny Turbo resolution governor', () => {
+describe('resolution governor', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubGlobal('window', { devicePixelRatio: 2 });
