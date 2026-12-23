@@ -1,12 +1,44 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { getTheme, subscribeTheme } from '../../ui/theme';
 import { TRACK_STEP, isOpenEdgeAt, sampleTrackAt, toWorld } from './engine';
 import { getTurboCarById, getTurboPaintById, getTurboTrailById } from './garage';
+import {
+  type KartArtShared,
+  buildCraftedAnimalDriver,
+  buildCraftedKartShape,
+  createKartArtShared,
+} from './kartArt3d';
 import { getTurboWorldTheme } from './levels';
+import { type ToyFinishes, bakeStatic, createToyFinishes } from './meshBatch';
+import {
+  type AnimatedSceneryItem,
+  type PennantString,
+  buildCraftedStartAndFinish,
+  buildCraftedWorldScenery,
+  orientToTrack,
+  swayPennants,
+} from './scenery3d';
+import {
+  type ArtResourceTracker,
+  createCoinMilledRimTexture,
+  createCraftedBoostTexture,
+  createCraftedCoinFaceTexture,
+  createHammerPadTexture,
+  createPaddedStripeTexture,
+  createCraftedConeTexture,
+  createCraftedCurbTexture,
+  createCraftedGroundTexture,
+  createCraftedRampTexture,
+  createCraftedRoadTexture,
+  createCraftedRoadblockTexture,
+  createStarTexture,
+  createReflectionTexture,
+  createStripeTexture,
+  seeded,
+} from './textures3d';
 import type {
   TurboBossKind,
-  TurboCarShape,
-  TurboDriverId,
   TurboGooRuntime,
   TurboGooVariant,
   TurboHazardRuntime,
@@ -30,6 +62,7 @@ interface RacerVisual {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   driverGroup: THREE.Group;
+  scarfSegments: THREE.Object3D[];
   driverBaseY: number;
   wheels: THREE.Object3D[];
   frontPivots: THREE.Group[];
@@ -65,11 +98,6 @@ interface RampVisual {
 interface TunnelRibVisual {
   mat: THREE.MeshStandardMaterial;
   phaseOffset: number;
-}
-
-interface CoinVisual {
-  mesh: THREE.Object3D;
-  baseH: number;
 }
 
 interface PropVisual {
@@ -122,16 +150,6 @@ interface Particle {
   grow: boolean;
 }
 
-interface AnimatedScenery {
-  obj: THREE.Object3D;
-  kind: 'balloon' | 'seagull' | 'neon_ring' | 'neon_crystal';
-  baseX: number;
-  baseY: number;
-  baseZ: number;
-  phase: number;
-  speed: number;
-}
-
 interface SharedDynamicAssets {
   // Particles
   boxGeo: THREE.BoxGeometry;
@@ -180,6 +198,7 @@ interface SharedDynamicAssets {
   hammerHubGeo: THREE.CylinderGeometry;
   hammerFoamTrimMat: THREE.MeshStandardMaterial;
   hammerAccentMat: THREE.MeshStandardMaterial;
+  hammerPadMat: THREE.MeshStandardMaterial;
   whiteMat: THREE.MeshStandardMaterial;
   darkMat: THREE.MeshStandardMaterial;
   // Rainbow Cloud Rescue
@@ -204,26 +223,13 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-function seededRand(seed: number): number {
-  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-  return x - Math.floor(x);
-}
-
-function orientToTrack(obj: THREE.Object3D, sample: TurboTrackSample): void {
-  obj.rotation.order = 'YXZ';
-  obj.rotation.y = sample.yaw;
-  obj.rotation.x = -sample.pitch;
-  obj.rotation.z = sample.bank;
-}
-
-/* ---------------------------------- Renderer ---------------------------------- */
-
 export class TinyTurboRenderer implements TurboRendererLike {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
   private readonly theme: TurboWorldTheme;
   private readonly track: TurboTrack;
   private readonly motionQuery: MediaQueryList;
@@ -232,25 +238,35 @@ export class TinyTurboRenderer implements TurboRendererLike {
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
   private readonly disposableTextures: THREE.Texture[] = [];
-  private readonly particleMats = new Map<string, THREE.MeshBasicMaterial>();
-  private readonly headlightMats: THREE.MeshStandardMaterial[] = [];
-  private readonly taillightMats: THREE.MeshStandardMaterial[] = [];
+  private readonly disposableInstances: THREE.InstancedMesh[] = [];
+  private readonly particleMats = new Map<string, THREE.MeshLambertMaterial>();
+  private readonly lampMats: THREE.MeshStandardMaterial[] = [];
+  private readonly bunting: PennantString[] = [];
+  private readonly roadsideFlags: THREE.Object3D[] = [];
+  private coins: THREE.InstancedMesh | null = null;
+  private coinMats: THREE.Material[] = [];
+  private readonly coinPose = new THREE.Object3D();
+  private groundMat: THREE.MeshStandardMaterial | null = null;
+  private cloudMat: THREE.MeshStandardMaterial | null = null;
   private skyTex: THREE.CanvasTexture | null = null;
   private nightStarfield: THREE.Points | null = null;
-  private isDarkMode = false;
 
+  private readonly artTracker: ArtResourceTracker;
+  private readonly reflection: THREE.WebGLRenderTarget;
+  private readonly finishes: ToyFinishes;
+  private readonly kartShared: KartArtShared;
   private readonly shared: SharedDynamicAssets;
 
   private readonly racers = new Map<string, RacerVisual>();
   private readonly boostPadVisuals = new Map<string, BoostPadVisual>();
   private readonly rampVisuals = new Map<string, RampVisual>();
   private readonly tunnelRibs: TunnelRibVisual[] = [];
-  private readonly coinVisuals = new Map<string, CoinVisual>();
   private readonly propVisuals = new Map<string, PropVisual>();
   private readonly gooVisuals = new Map<string, GooVisual>();
   private readonly hazardVisuals = new Map<string, HazardVisual>();
-  private readonly animatedScenery: AnimatedScenery[] = [];
+  private readonly animatedScenery: AnimatedSceneryItem[] = [];
   private readonly startLightMats: THREE.MeshStandardMaterial[] = [];
+  private readonly startRingMats: THREE.MeshBasicMaterial[] = [];
   private readonly finishFlags: THREE.Object3D[] = [];
 
   private boostChevronTex: THREE.CanvasTexture | null = null;
@@ -327,6 +343,23 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
+    // The sun stands ahead of the start line, so everything the chase camera sees is backlit.
+    this.fillLight = new THREE.DirectionalLight(0xfff3e2, 0.55);
+    this.scene.add(this.fillLight, this.fillLight.target);
+
+    this.artTracker = {
+      trackGeo: <T extends THREE.BufferGeometry>(g: T): T => this.trackGeo(g),
+      trackMat: <T extends THREE.Material>(m: T): T => this.trackMat(m),
+      trackTex: <T extends THREE.Texture>(t: T): T => this.trackTex(t),
+      trackInstanced: <T extends THREE.InstancedMesh>(m: T): T => this.trackInstanced(m),
+    };
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const lightTent = createReflectionTexture(this.theme);
+    this.reflection = pmrem.fromEquirectangular(lightTent);
+    lightTent.dispose();
+    pmrem.dispose();
+    this.finishes = createToyFinishes(this.artTracker, this.reflection.texture);
+    this.kartShared = createKartArtShared(this.artTracker, this.finishes);
     this.shared = this.createSharedDynamicAssets();
 
     // Static world & course geometry
@@ -357,10 +390,12 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.syncRacers(initialState, 0);
     this.updateCamera(initialState, 0, true);
     this.updateSun(initialState.player);
+
+    // Submit every shader at once so the driver can link them in parallel before the first frame.
+    this.renderer.compile(this.scene, this.camera);
   }
 
   private applyTheme(dark: boolean): void {
-    this.isDarkMode = dark;
     const isNeon = this.theme.id === 'neon';
     let skyTop = this.theme.skyTop;
     let skyBottom = this.theme.skyBottom;
@@ -427,10 +462,34 @@ export class TinyTurboRenderer implements TurboRendererLike {
       this.nightStarfield.visible = isNeon || dark;
     }
 
-    const headGlow = dark ? 1.9 : 0.85;
-    const tailGlow = dark ? 1.65 : 0.75;
-    for (const mat of this.headlightMats) mat.emissiveIntensity = headGlow;
-    for (const mat of this.taillightMats) mat.emissiveIntensity = tailGlow;
+    const headGlow = dark ? 0.95 : 0.62;
+    const tailGlow = dark ? 0.95 : 0.7;
+    const lampGlow = dark ? 2.15 : 0.28;
+    this.kartShared.headlightMat.emissiveIntensity = headGlow;
+    this.kartShared.taillightMat.emissiveIntensity = tailGlow;
+    this.kartShared.beamMat.visible = dark;
+    this.finishes.setGloss(0.32);
+    this.fillLight.intensity = dark ? 0.75 : 0.55;
+    for (const mat of this.lampMats) mat.emissiveIntensity = lampGlow;
+
+    if (this.groundMat && !isNeon) {
+      if (dark) {
+        const tint =
+          this.theme.id === 'beach' ? '#7AA6BA' : this.theme.id === 'candy' ? '#B393AE' : '#8EA894';
+        this.groundMat.color.set(tint);
+      } else {
+        this.groundMat.color.set('#FFFFFF');
+      }
+    }
+    if (this.cloudMat && !isNeon) {
+      if (dark) {
+        this.cloudMat.color.set(this.theme.id === 'candy' ? '#A98FB4' : '#8093B8');
+        this.cloudMat.emissiveIntensity = 0.05;
+      } else {
+        this.cloudMat.color.set(this.theme.id === 'candy' ? '#FFF0F8' : '#FFFFFF');
+        this.cloudMat.emissiveIntensity = 0.6;
+      }
+    }
   }
 
   resize(width: number, height: number): void {
@@ -503,6 +562,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.unsubscribeTheme();
     this.skyTex?.dispose();
     this.skyTex = null;
+    this.reflection.dispose();
 
     for (const p of this.particles) {
       this.scene.remove(p.mesh);
@@ -518,11 +578,13 @@ export class TinyTurboRenderer implements TurboRendererLike {
     for (const tex of this.disposableTextures) {
       tex.dispose();
     }
+    for (const mesh of this.disposableInstances) {
+      mesh.dispose();
+    }
+    this.disposableInstances.length = 0;
     this.disposableGeometries.length = 0;
     this.disposableMaterials.length = 0;
     this.disposableTextures.length = 0;
-    this.headlightMats.length = 0;
-    this.taillightMats.length = 0;
     this.particleMats.clear();
 
     this.renderer.dispose();
@@ -546,12 +608,19 @@ export class TinyTurboRenderer implements TurboRendererLike {
     return t;
   }
 
-  private getParticleMat(color: string): THREE.MeshBasicMaterial {
+  private trackInstanced<T extends THREE.InstancedMesh>(m: T): T {
+    this.disposableInstances.push(m);
+    return m;
+  }
+
+  private getParticleMat(color: string): THREE.MeshLambertMaterial {
     let mat = this.particleMats.get(color);
     if (!mat) {
       mat = this.trackMat(
-        new THREE.MeshBasicMaterial({
+        new THREE.MeshLambertMaterial({
           color,
+          emissive: color,
+          emissiveIntensity: 0.4,
           side: THREE.DoubleSide,
         })
       );
@@ -563,21 +632,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
   /* ---------------------------------- Shared Dynamic Assets ---------------------------------- */
 
   private createSharedDynamicAssets(): SharedDynamicAssets {
-    // Striped foam cone texture
-    const coneCanvas = document.createElement('canvas');
-    coneCanvas.width = 64;
-    coneCanvas.height = 128;
-    const cctx = coneCanvas.getContext('2d');
-    if (cctx) {
-      cctx.fillStyle = '#FF6B2B';
-      cctx.fillRect(0, 0, 64, 128);
-      cctx.fillStyle = '#FFFFFF';
-      cctx.fillRect(0, 34, 64, 20);
-      cctx.fillRect(0, 74, 64, 18);
-    }
-    const coneTex = this.trackTex(new THREE.CanvasTexture(coneCanvas));
-    coneTex.colorSpace = THREE.SRGBColorSpace;
-
+    const coneTex = createCraftedConeTexture(this.artTracker);
     const beachTex = this.createBeachBallTexture();
 
     const gooMats: Record<TurboGooVariant, THREE.MeshStandardMaterial> = {
@@ -647,10 +702,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
     const telegraphRingGeo = this.trackGeo(new THREE.RingGeometry(0.95, 1.32, 24));
     telegraphRingGeo.rotateX(-Math.PI / 2);
 
-    const coinParticleGeo = this.trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.1, 12));
+    const coinParticleGeo = this.trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.1, 20));
     coinParticleGeo.rotateX(Math.PI / 2);
 
-    const roadblockTex = this.createRoadblockStripeTexture();
+    const roadblockTex = createCraftedRoadblockTexture(this.artTracker);
     const hammerDangerTex = this.createHammerDangerTexture();
 
     const hammerDangerGeo = this.trackGeo(new THREE.CircleGeometry(1, 28));
@@ -765,8 +820,16 @@ export class TinyTurboRenderer implements TurboRendererLike {
           roughness: 0.34,
         })
       ),
+      hammerPadMat: this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: createHammerPadTexture(this.artTracker),
+          emissive: '#FF2A3C',
+          emissiveIntensity: this.theme.glow > 0 ? 0.3 : 0.12,
+          roughness: 0.42,
+        })
+      ),
       whiteMat: this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.32 })),
-      darkMat: this.trackMat(new THREE.MeshStandardMaterial({ color: '#2B2E42', roughness: 0.48 })),
+      darkMat: this.trackMat(new THREE.MeshStandardMaterial({ color: '#4A5472', roughness: 0.45 })),
 
       rescueCloudMat: this.trackMat(
         new THREE.MeshStandardMaterial({
@@ -822,318 +885,6 @@ export class TinyTurboRenderer implements TurboRendererLike {
       ctx.fillRect(0, 0, 4, 256);
     }
     const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  private createGroundTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      const kind = this.theme.sceneryKind;
-      if (kind === 'neon') {
-        ctx.fillStyle = this.theme.groundColor;
-        ctx.fillRect(0, 0, 256, 256);
-        ctx.strokeStyle = '#5CF2FF';
-        ctx.globalAlpha = 0.45;
-        ctx.lineWidth = 4;
-        for (let i = 0; i <= 256; i += 64) {
-          ctx.beginPath();
-          ctx.moveTo(i, 0);
-          ctx.lineTo(i, 256);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(0, i);
-          ctx.lineTo(256, i);
-          ctx.stroke();
-        }
-        ctx.strokeStyle = '#FF4DD8';
-        ctx.globalAlpha = 0.25;
-        ctx.lineWidth = 2;
-        for (let i = 32; i < 256; i += 64) {
-          ctx.beginPath();
-          ctx.moveTo(i, 0);
-          ctx.lineTo(i, 256);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-      } else if (kind === 'beach') {
-        ctx.fillStyle = this.theme.groundColor;
-        ctx.fillRect(0, 0, 256, 256);
-        // Sparkling wave ripples
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
-        ctx.lineWidth = 5;
-        ctx.lineCap = 'round';
-        for (let row = 0; row < 4; row++) {
-          const y = row * 64 + 28;
-          ctx.beginPath();
-          for (let x = 0; x <= 256; x += 32) {
-            const wy = y + Math.sin((x / 256) * Math.PI * 4 + row * 1.4) * 9;
-            if (x === 0) ctx.moveTo(x, wy);
-            else ctx.lineTo(x, wy);
-          }
-          ctx.stroke();
-        }
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-        for (let i = 0; i < 16; i++) {
-          const sx = seededRand(i * 3.1) * 240 + 8;
-          const sy = seededRand(i * 7.7) * 240 + 8;
-          ctx.fillRect(sx, sy, 14, 3);
-        }
-      } else if (kind === 'candy') {
-        ctx.fillStyle = this.theme.groundColor;
-        ctx.fillRect(0, 0, 256, 256);
-        ctx.fillStyle = this.theme.groundAccent;
-        ctx.globalAlpha = 0.38;
-        ctx.fillRect(0, 0, 128, 128);
-        ctx.fillRect(128, 128, 128, 128);
-        ctx.globalAlpha = 1;
-        // Pastel sugar polka dots
-        ctx.fillStyle = 'rgba(255,255,255,0.45)';
-        for (const [dx, dy] of [
-          [64, 64],
-          [192, 64],
-          [64, 192],
-          [192, 192],
-        ]) {
-          ctx.beginPath();
-          ctx.arc(dx, dy, 12, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        // Sunny meadow checkerboard grass
-        ctx.fillStyle = this.theme.groundColor;
-        ctx.fillRect(0, 0, 256, 256);
-        ctx.fillStyle = this.theme.groundAccent;
-        ctx.globalAlpha = 0.42;
-        ctx.fillRect(0, 0, 128, 128);
-        ctx.fillRect(128, 128, 128, 128);
-        ctx.globalAlpha = 1;
-      }
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(42, 42);
-    return tex;
-  }
-
-  private createRoadTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = this.theme.roadColor;
-      ctx.fillRect(0, 0, 512, 512);
-
-      if (this.theme.id === 'beach') {
-        // Wooden boardwalk horizontal planks
-        for (let y = 0; y < 512; y += 32) {
-          ctx.fillStyle = y % 64 === 0 ? 'rgba(255,240,210,0.08)' : 'rgba(60,30,10,0.08)';
-          ctx.fillRect(0, y, 512, 30);
-          ctx.fillStyle = 'rgba(70,38,14,0.34)';
-          ctx.fillRect(0, y + 30, 512, 2);
-        }
-      } else if (this.theme.id === 'candy') {
-        // Soft wafer cross-stripes
-        ctx.fillStyle = 'rgba(255,255,255,0.07)';
-        for (let y = 0; y < 512; y += 64) {
-          ctx.fillRect(0, y, 512, 32);
-        }
-      } else if (this.theme.id === 'neon') {
-        // Subtle cyber grid on asphalt
-        ctx.strokeStyle = 'rgba(92,242,255,0.16)';
-        ctx.lineWidth = 3;
-        for (let y = 0; y < 512; y += 64) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(512, y);
-          ctx.stroke();
-        }
-        for (let x = 64; x < 512; x += 64) {
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, 512);
-          ctx.stroke();
-        }
-      } else {
-        // Sunny subtle asphalt texture strips
-        ctx.fillStyle = 'rgba(255,255,255,0.035)';
-        ctx.fillRect(0, 0, 512, 256);
-      }
-
-      // Colored road edge borders
-      ctx.fillStyle = this.theme.roadEdge;
-      ctx.fillRect(0, 0, 26, 512);
-      ctx.fillRect(486, 0, 26, 512);
-
-      // Subtle inner trim line
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.fillRect(28, 0, 6, 512);
-      ctx.fillRect(478, 0, 6, 512);
-
-      // Center & lane dashed stripes
-      ctx.fillStyle = this.theme.roadStripe;
-      ctx.globalAlpha = 0.88;
-      // Center dashes
-      ctx.fillRect(247, 36, 18, 160);
-      ctx.fillRect(247, 292, 18, 160);
-      // Flanking subtle lane dashes
-      ctx.globalAlpha = 0.45;
-      ctx.fillRect(142, 60, 10, 110);
-      ctx.fillRect(142, 316, 10, 110);
-      ctx.fillRect(360, 60, 10, 110);
-      ctx.fillRect(360, 316, 10, 110);
-      ctx.globalAlpha = 1;
-    }
-
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
-    return tex;
-  }
-
-  private createStripeTexture(colorA: string, colorB: string): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = colorA;
-      ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = colorB;
-      ctx.fillRect(0, 64, 64, 64);
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    return tex;
-  }
-
-  private createCheckeredTexture(cols = 8, rows = 2, colorA = '#FFFFFF', colorB = '#1F2437'): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = Math.max(64, Math.round((256 * rows) / cols));
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      const cw = c.width / cols;
-      const ch = c.height / rows;
-      for (let r = 0; r < rows; r++) {
-        for (let col = 0; col < cols; col++) {
-          ctx.fillStyle = (r + col) % 2 === 0 ? colorA : colorB;
-          ctx.fillRect(col * cw, r * ch, Math.ceil(cw), Math.ceil(ch));
-        }
-      }
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    return tex;
-  }
-
-  private createBoostChevronTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 256;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = this.theme.id === 'neon' ? '#191242' : '#262F4A';
-      ctx.fillRect(0, 0, 128, 256);
-
-      // Glowing outer side rails
-      ctx.fillStyle = this.theme.boostPadColor;
-      ctx.fillRect(0, 0, 10, 256);
-      ctx.fillRect(118, 0, 10, 256);
-
-      const colors = [this.theme.boostPadColor, '#FFFFFF', '#FFE14D', '#5CF2FF'];
-      for (let i = 0; i < 4; i++) {
-        const y = i * 64 + 50;
-        ctx.strokeStyle = colors[i % colors.length];
-        ctx.lineWidth = 17;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(22, y);
-        ctx.lineTo(64, y - 34);
-        ctx.lineTo(106, y);
-        ctx.stroke();
-      }
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    return tex;
-  }
-
-  private createRampTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 256;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = this.theme.rampColor;
-      ctx.fillRect(0, 0, 128, 256);
-
-      // Bold forward-pointing jump chevrons
-      ctx.strokeStyle = this.theme.rampStripe;
-      ctx.lineWidth = 22;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (let i = 0; i < 3; i++) {
-        const y = 76 + i * 74;
-        ctx.beginPath();
-        ctx.moveTo(16, y);
-        ctx.lineTo(64, y - 40);
-        ctx.lineTo(112, y);
-        ctx.stroke();
-      }
-
-      // Bright launch lip at the top edge (v = 1 -> y = 0)
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, 128, 18);
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  private createCoinFaceTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#FFD633';
-      ctx.fillRect(0, 0, 128, 128);
-      ctx.strokeStyle = '#E59A00';
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      ctx.arc(64, 64, 54, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Bright inner star emblem
-      ctx.fillStyle = '#FFF7B8';
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const r = i % 2 === 0 ? 38 : 17;
-        const a = -Math.PI / 2 + (i * Math.PI) / 5;
-        const px = 64 + Math.cos(a) * r;
-        const py = 64 + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
@@ -1238,37 +989,14 @@ export class TinyTurboRenderer implements TurboRendererLike {
   }
 
   private createHazardStripeTexture(variant: TurboHazardVariant): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      const palette: Record<TurboHazardVariant, [string, string]> = {
-        foam: ['#FF6B3D', '#FFFFFF'],
-        beach: ['#3FA9FF', '#FFD93D'],
-        candy: ['#FF5AA5', '#FFF2F8'],
-        neon: ['#FF4DD8', '#5CF2FF'],
-        star: ['#8C5BFF', '#FFE14D'],
-      };
-      const [colA, colB] = palette[variant];
-      ctx.fillStyle = colA;
-      ctx.fillRect(0, 0, 128, 128);
-      ctx.fillStyle = colB;
-      for (let i = -128; i < 256; i += 36) {
-        ctx.beginPath();
-        ctx.moveTo(i, 0);
-        ctx.lineTo(i + 18, 0);
-        ctx.lineTo(i - 32, 128);
-        ctx.lineTo(i - 50, 128);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    return tex;
+    const palette: Record<TurboHazardVariant, [string, string]> = {
+      foam: ['#FF6B3D', '#FFFFFF'],
+      beach: ['#3FA9FF', '#FFD93D'],
+      candy: ['#FF5AA5', '#FFF2F8'],
+      neon: ['#FF4DD8', '#5CF2FF'],
+      star: ['#8C5BFF', '#FFE14D'],
+    };
+    return createPaddedStripeTexture(this.artTracker, ...palette[variant]);
   }
 
   private createRollingBallTexture(variant: TurboHazardVariant): THREE.CanvasTexture {
@@ -1324,33 +1052,6 @@ export class TinyTurboRenderer implements TurboRendererLike {
     return tex;
   }
 
-  private createLollipopSwirlTexture(colorA: string, colorB: string): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = colorA;
-      ctx.fillRect(0, 0, 128, 128);
-      ctx.strokeStyle = colorB;
-      ctx.lineWidth = 11;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (let i = 0; i <= 75; i++) {
-        const a = i * 0.34;
-        const r = i * 0.78;
-        const px = 64 + Math.cos(a) * r;
-        const py = 64 + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
   private createWarningEdgeTexture(): THREE.CanvasTexture {
     const c = document.createElement('canvas');
     c.width = 128;
@@ -1379,38 +1080,6 @@ export class TinyTurboRenderer implements TurboRendererLike {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
-    return tex;
-  }
-
-  private createRoadblockStripeTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      // High-visibility construction yellow & black diagonal hazard stripes
-      ctx.fillStyle = '#FFD400';
-      ctx.fillRect(0, 0, 256, 128);
-      ctx.fillStyle = '#181B26';
-      for (let x = -128; x < 384; x += 52) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 26, 0);
-        ctx.lineTo(x - 36, 128);
-        ctx.lineTo(x - 62, 128);
-        ctx.closePath();
-        ctx.fill();
-      }
-      // Crisp bright construction yellow top/bottom framing rails
-      ctx.fillStyle = '#FFE44D';
-      ctx.fillRect(0, 0, 256, 10);
-      ctx.fillRect(0, 118, 256, 10);
-    }
-    const tex = this.trackTex(new THREE.CanvasTexture(c));
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.anisotropy = 4;
     return tex;
   }
@@ -1508,7 +1177,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     const cz = (bounds.minZ + bounds.maxZ) * 0.5;
     const groundY = bounds.minY - 5.2;
 
-    const tex = this.createGroundTexture();
+    const tex = createCraftedGroundTexture(this.artTracker, this.theme);
     const repX = Math.max(24, Math.round(width / 36));
     const repZ = Math.max(24, Math.round(depth / 36));
     tex.repeat.set(repX, repZ);
@@ -1525,6 +1194,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
         emissiveIntensity: this.theme.sceneryKind === 'neon' ? 0.65 : 0,
       })
     );
+    this.groundMat = groundMat;
     const groundGeo = this.trackGeo(new THREE.PlaneGeometry(width, depth));
     groundGeo.rotateX(-Math.PI / 2);
     const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -1536,9 +1206,9 @@ export class TinyTurboRenderer implements TurboRendererLike {
     const starCount = this.theme.sceneryKind === 'neon' ? 700 : 320;
     const pts = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
-      const r1 = seededRand(i * 11.3 + 1);
-      const r2 = seededRand(i * 23.7 + 2);
-      const r3 = seededRand(i * 37.9 + 3);
+      const r1 = seeded(i * 11.3 + 1);
+      const r2 = seeded(i * 23.7 + 2);
+      const r3 = seeded(i * 37.9 + 3);
       pts[i * 3 + 0] = cx + (r1 - 0.5) * Math.min(width, 1600);
       pts[i * 3 + 1] = bounds.maxY + 12 + r2 * 130;
       pts[i * 3 + 2] = cz + (r3 - 0.5) * Math.min(depth, 1600);
@@ -1548,7 +1218,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
     const starMat = this.trackMat(
       new THREE.PointsMaterial({
         color: '#FFF8D6',
-        size: this.theme.sceneryKind === 'neon' ? 1.8 : 1.5,
+        map: createStarTexture(this.artTracker),
+        transparent: true,
+        depthWrite: false,
+        size: this.theme.sceneryKind === 'neon' ? 2.4 : 2,
         fog: false,
       })
     );
@@ -1653,7 +1326,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
       sideIdx.push(s0 + 1, s1 + 1, s1 + 3, s0 + 1, s1 + 3, s0 + 3);
     }
 
-    const roadTex = this.createRoadTexture();
+    const roadTex = createCraftedRoadTexture(this.artTracker, this.theme);
     const roadMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         map: roadTex,
@@ -1689,7 +1362,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.scene.add(sideMesh);
 
     // Alternating colored curbs
-    const curbTex = this.createStripeTexture(this.theme.curbA, this.theme.curbB);
+    const curbTex = createCraftedCurbTexture(this.artTracker, this.theme.curbA, this.theme.curbB);
     const curbMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         map: curbTex,
@@ -1712,7 +1385,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     addCurb(rightCurbPos, rightCurbUv, rightCurbIdx);
 
     // 2. Soft rounded bouncy guardrails along both edges (omitted on Open-Edge cliff zones!)
-    const railTex = this.createStripeTexture(this.theme.guardrailA, this.theme.guardrailB);
+    const railTex = createStripeTexture(this.artTracker, this.theme.guardrailA, this.theme.guardrailB);
     const railMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         map: railTex,
@@ -1759,7 +1432,9 @@ export class TinyTurboRenderer implements TurboRendererLike {
     }
     const dummy = new THREE.Object3D();
     if (postEntries.length > 0) {
-      const posts = new THREE.InstancedMesh(postGeo, postMat, postEntries.length);
+      const posts = this.trackInstanced(
+        new THREE.InstancedMesh(postGeo, postMat, postEntries.length)
+      );
       for (let pIdx = 0; pIdx < postEntries.length; pIdx++) {
         const { smp, side } = postEntries[pIdx];
         const pos = toWorld(this.track, smp.s, side * (smp.halfWidth + 0.72), 0.44);
@@ -1785,7 +1460,9 @@ export class TinyTurboRenderer implements TurboRendererLike {
         roughness: 0.65,
       })
     );
-    const pillars = new THREE.InstancedMesh(pillarGeo, pillarMat, pillarCount);
+    const pillars = this.trackInstanced(
+      new THREE.InstancedMesh(pillarGeo, pillarMat, pillarCount)
+    );
     let pilIdx = 0;
     for (let i = 4; i < sliceCount; i += pillarStep) {
       const smp = samples[i];
@@ -2020,204 +1697,20 @@ export class TinyTurboRenderer implements TurboRendererLike {
   /* ---------------------------------- Start Grid & Finish Arch ---------------------------------- */
 
   private buildStartAndFinish(state: TurboRaceState): void {
-    // 1. Start line checkered strip at startS + 13 (just ahead of front row)
-    const startLineS = state.startS + 13.5;
-    const startTex = this.createCheckeredTexture(12, 2, '#FFFFFF', '#262B3D');
-    const startLineMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ map: startTex, roughness: 0.45 })
-    );
-    this.addTrackRoadOverlay(startLineS - 1.2, startLineS + 1.2, startLineMat, 0.045);
-
-    // 2. Starting grid boxes behind start line
-    const gridMat = this.trackMat(
-      new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.72 })
-    );
-    const allStartRacers = [state.player, ...state.rivals];
-    for (const r of allStartRacers) {
-      const smp = sampleTrackAt(this.track, r.s + 1.2);
-      const pos = toWorld(this.track, r.s + 1.2, r.u, 0.04);
-      const boxGrp = new THREE.Group();
-      boxGrp.position.set(pos.x, pos.y, pos.z);
-      orientToTrack(boxGrp, smp);
-      const barFront = new THREE.Mesh(
-        this.trackGeo(new THREE.PlaneGeometry(2.2 * r.scale, 0.25)),
-        gridMat
-      );
-      barFront.rotation.x = -Math.PI / 2;
-      barFront.position.z = 0.6;
-      const barLeft = new THREE.Mesh(
-        this.trackGeo(new THREE.PlaneGeometry(0.22, 1.4)),
-        gridMat
-      );
-      barLeft.rotation.x = -Math.PI / 2;
-      barLeft.position.set(1.0 * r.scale, 0, -0.05);
-      const barRight = barLeft.clone();
-      barRight.position.set(-1.0 * r.scale, 0, -0.05);
-      boxGrp.add(barFront, barLeft, barRight);
-      this.scene.add(boxGrp);
-    }
-
-    // 3. Start overhead gantry with 3 live countdown lights (Red -> Yellow -> Green)
-    const startSmp = sampleTrackAt(this.track, startLineS);
-    const startPos = toWorld(this.track, startLineS, 0, 0);
-    const startArch = new THREE.Group();
-    startArch.position.set(startPos.x, startPos.y, startPos.z);
-    orientToTrack(startArch, startSmp);
-
-    const startSpan = startSmp.halfWidth + 1.1;
-    const towerGeo = this.trackGeo(new THREE.CylinderGeometry(0.38, 0.48, 7.8, 12));
-    const towerMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.35 })
-    );
-    const accentMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: this.theme.curbA, roughness: 0.35 })
-    );
-
-    const lTower = new THREE.Mesh(towerGeo, towerMat);
-    lTower.position.set(startSpan, 3.8, 0);
-    lTower.castShadow = true;
-    const rTower = new THREE.Mesh(towerGeo, towerMat);
-    rTower.position.set(-startSpan, 3.8, 0);
-    rTower.castShadow = true;
-
-    const beamGeo = this.trackGeo(new THREE.BoxGeometry(startSpan * 2 + 1.2, 1.05, 0.85));
-    const beam = new THREE.Mesh(beamGeo, accentMat);
-    beam.position.set(0, 7.5, 0);
-    beam.castShadow = true;
-    startArch.add(lTower, rTower, beam);
-
-    // Traffic light housing + 3 glowing bulbs
-    const podHousing = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(4.6, 1.45, 0.95)),
-      this.shared.darkMat
-    );
-    podHousing.position.set(0, 6.25, -0.15);
-    startArch.add(podHousing);
-
-    const bulbGeo = this.trackGeo(new THREE.SphereGeometry(0.42, 14, 10));
-    const bulbOffsets = [1.35, 0, -1.35]; // left -> center -> right when looking from -Z toward +Z
-    const bulbColors = ['#FF3B30', '#FFD60A', '#34C759'];
-    for (let i = 0; i < 3; i++) {
-      const mat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#3A3F52',
-          emissive: bulbColors[i],
-          emissiveIntensity: 0.08,
-          roughness: 0.2,
-        })
-      );
-      this.startLightMats.push(mat);
-      const bulb = new THREE.Mesh(bulbGeo, mat);
-      bulb.position.set(bulbOffsets[i], 6.25, -0.58);
-      startArch.add(bulb);
-    }
-    this.scene.add(startArch);
-
-    // 4. Grand Checkered Finish Arch at state.finishS
-    const finSmp = sampleTrackAt(this.track, state.finishS);
-    const finPos = toWorld(this.track, state.finishS, 0, 0);
-
-    // Checkered road line
-    const finRoadTex = this.createCheckeredTexture(14, 3, '#FFFFFF', '#1A1F33');
-    const finRoadMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ map: finRoadTex, roughness: 0.38 })
-    );
-    this.addTrackRoadOverlay(state.finishS - 1.8, state.finishS + 1.8, finRoadMat, 0.05);
-
-    const finArch = new THREE.Group();
-    finArch.position.set(finPos.x, finPos.y, finPos.z);
-    orientToTrack(finArch, finSmp);
-
-    const finSpan = finSmp.halfWidth + 1.25;
-    const finPillarTex = this.createStripeTexture('#FFFFFF', '#1D2233');
-    finPillarTex.repeat.set(1, 5);
-    const finPillarMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ map: finPillarTex, roughness: 0.35 })
-    );
-    const finPillarGeo = this.trackGeo(new THREE.CylinderGeometry(0.55, 0.68, 9.2, 14));
-    const finLeft = new THREE.Mesh(finPillarGeo, finPillarMat);
-    finLeft.position.set(finSpan, 4.5, 0);
-    finLeft.castShadow = true;
-    const finRight = new THREE.Mesh(finPillarGeo, finPillarMat);
-    finRight.position.set(-finSpan, 4.5, 0);
-    finRight.castShadow = true;
-
-    const goldMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#FFD93D',
-        emissive: '#FF9F1C',
-        emissiveIntensity: 0.35,
-        roughness: 0.25,
-        metalness: 0.35,
-      })
-    );
-    const finBannerTex = this.createCheckeredTexture(16, 3, '#FFFFFF', '#191D2E');
-    const finBannerMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        map: finBannerTex,
-        roughness: 0.32,
-        emissive: '#FFFFFF',
-        emissiveIntensity: this.theme.glow > 0 ? 0.22 : 0.06,
-      })
-    );
-    const finBanner = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(finSpan * 2 + 1.6, 2.2, 1.05)),
-      finBannerMat
-    );
-    finBanner.position.set(0, 8.6, 0);
-    finBanner.castShadow = true;
-
-    const trimBar = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(finSpan * 2 + 2.0, 0.35, 1.25)),
-      goldMat
-    );
-    trimBar.position.set(0, 7.45, 0);
-    const topTrimBar = trimBar.clone();
-    topTrimBar.position.set(0, 9.75, 0);
-
-    // Big Golden Star Trophy Emblem atop Finish Arch
-    const starShape = new THREE.Shape();
-    for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? 1.55 : 0.7;
-      const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      const px = Math.cos(a) * r;
-      const py = Math.sin(a) * r;
-      if (i === 0) starShape.moveTo(px, py);
-      else starShape.lineTo(px, py);
-    }
-    starShape.closePath();
-    const starEmblemGeo = this.trackGeo(
-      new THREE.ExtrudeGeometry(starShape, {
-        depth: 0.4,
-        bevelEnabled: true,
-        bevelThickness: 0.1,
-        bevelSize: 0.1,
-        bevelSegments: 2,
-      })
-    );
-    starEmblemGeo.center();
-    const starEmblem = new THREE.Mesh(starEmblemGeo, goldMat);
-    starEmblem.position.set(0, 11.2, 0);
-
-    // Waving checkered flags on both sides!
-    const flagGeo = this.trackGeo(new THREE.BoxGeometry(2.6, 1.55, 0.12));
-    const poleGeo = this.trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 3.6, 8));
-    for (const side of [-1, 1] as const) {
-      const pole = new THREE.Mesh(poleGeo, goldMat);
-      pole.position.set(side * (finSpan + 0.15), 10.7, 0);
-      finArch.add(pole);
-
-      const flagPivot = new THREE.Group();
-      flagPivot.position.set(side * (finSpan + 0.15), 11.6, 0);
-      const flag = new THREE.Mesh(flagGeo, finBannerMat);
-      flag.position.set(side * 1.35, 0, 0);
-      flagPivot.add(flag);
-      finArch.add(flagPivot);
-      this.finishFlags.push(flagPivot);
-    }
-
-    finArch.add(finLeft, finRight, finBanner, trimBar, topTrimBar, starEmblem);
-    this.scene.add(finArch);
+    const handles = buildCraftedStartAndFinish({
+      tracker: this.artTracker,
+      scene: this.scene,
+      track: this.track,
+      state,
+      theme: this.theme,
+      finishes: this.finishes,
+      addTrackRoadOverlay: (from, to, mat, lift) => this.addTrackRoadOverlay(from, to, mat, lift),
+    });
+    this.startLightMats.push(...handles.startLightMats);
+    this.startRingMats.push(...handles.startRingMats);
+    this.finishFlags.push(...handles.finishFlags);
+    this.bunting.push(...handles.bunting);
+    this.lampMats.push(handles.lampMat);
   }
 
   private addTrackRoadOverlay(
@@ -2259,7 +1752,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
   /* ---------------------------------- Boost Pads, Ramps, Tunnels, Coins ---------------------------------- */
 
   private buildBoostPads(state: TurboRaceState): void {
-    this.boostChevronTex = this.createBoostChevronTexture();
+    this.boostChevronTex = createCraftedBoostTexture(this.artTracker, this.theme);
 
     for (const pad of state.boostPads) {
       const slices = 3;
@@ -2308,7 +1801,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
   }
 
   private buildRamps(state: TurboRaceState): void {
-    const rampTex = this.createRampTexture();
+    const rampTex = createCraftedRampTexture(this.artTracker, this.theme);
     const sideMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: this.theme.rampStripe,
@@ -2482,38 +1975,29 @@ export class TinyTurboRenderer implements TurboRendererLike {
   }
 
   private buildCoins(state: TurboRaceState): void {
-    const faceTex = this.createCoinFaceTexture();
-    const coinGeo = this.trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.16, 18));
+    if (state.coins.length === 0) return;
+    const coinGeo = this.trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.16, 24));
     coinGeo.rotateX(Math.PI / 2);
-
-    const rimMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#FFB800',
-        emissive: '#FF8C00',
-        emissiveIntensity: 0.42,
-        roughness: 0.22,
-        metalness: 0.35,
-      })
+    const rimTex = createCoinMilledRimTexture(this.artTracker);
+    rimTex.repeat.set(3, 1);
+    const gold = (map: THREE.Texture) =>
+      this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map,
+          emissive: '#FFAA00',
+          emissiveIntensity: 0.34,
+          roughness: 0.22,
+          metalness: 0.25,
+        })
+      );
+    const faceMat = gold(createCraftedCoinFaceTexture(this.artTracker));
+    this.coinMats = [gold(rimTex), faceMat, faceMat];
+    this.coins = this.trackInstanced(
+      new THREE.InstancedMesh(coinGeo, this.coinMats, state.coins.length)
     );
-    const faceMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        map: faceTex,
-        emissive: '#FFAA00',
-        emissiveIntensity: 0.42,
-        roughness: 0.22,
-        metalness: 0.2,
-      })
-    );
-    const mats = [rimMat, faceMat, faceMat];
-
-    for (const c of state.coins) {
-      const pos = toWorld(this.track, c.s, c.u, c.h);
-      const mesh = new THREE.Mesh(coinGeo, mats);
-      mesh.position.set(pos.x, pos.y, pos.z);
-      mesh.castShadow = true;
-      this.scene.add(mesh);
-      this.coinVisuals.set(c.id, { mesh, baseH: c.h });
-    }
+    this.coins.castShadow = true;
+    this.coins.frustumCulled = false;
+    this.scene.add(this.coins);
   }
 
   /* ---------------------------------- World-Specific Roadside Scenery ---------------------------------- */
@@ -2532,429 +2016,19 @@ export class TinyTurboRenderer implements TurboRendererLike {
   }
 
   private buildWorldScenery(minTrackY: number): void {
-    const groundY = minTrackY - 5.2;
-    const kind = this.theme.sceneryKind;
-    const palette = this.theme.sceneryColors;
-
-    // Shared basic geometries for scenery
-    const sphereGeo = this.trackGeo(new THREE.SphereGeometry(1, 14, 10));
-    const trunkGeo = this.trackGeo(new THREE.CylinderGeometry(0.32, 0.48, 3.6, 8));
-    const coneGeo = this.trackGeo(new THREE.ConeGeometry(2.1, 4.8, 9));
-    const cloudMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: kind === 'candy' ? '#FFF0F8' : '#FFFFFF',
-        emissive: kind === 'candy' ? '#FFD6EB' : '#DCEEFF',
-        emissiveIntensity: 0.24,
-        roughness: 0.9,
-      })
-    );
-    const trunkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#8D5B34', roughness: 0.8 }));
-    const stickMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.35 }));
-
-    const candySwirlMats =
-      kind === 'candy'
-        ? [
-            this.trackMat(
-              new THREE.MeshStandardMaterial({
-                map: this.createLollipopSwirlTexture('#FF5AA5', '#FFFFFF'),
-                roughness: 0.25,
-              })
-            ),
-            this.trackMat(
-              new THREE.MeshStandardMaterial({
-                map: this.createLollipopSwirlTexture('#5CF2FF', '#FFFFFF'),
-                roughness: 0.25,
-              })
-            ),
-            this.trackMat(
-              new THREE.MeshStandardMaterial({
-                map: this.createLollipopSwirlTexture('#FFD23F', '#FFFFFF'),
-                roughness: 0.25,
-              })
-            ),
-          ]
-        : [];
-
-    const donutDoughMat =
-      kind === 'candy'
-        ? this.trackMat(new THREE.MeshStandardMaterial({ color: '#E8B26A', roughness: 0.55 }))
-        : null;
-    const donutGeo = kind === 'candy' ? this.trackGeo(new THREE.TorusGeometry(2.6, 1.05, 12, 22)) : null;
-    const lolliDiskGeo =
-      kind === 'candy' ? this.trackGeo(new THREE.CylinderGeometry(2.4, 2.4, 0.55, 20)) : null;
-
-    const neonRingGeo =
-      kind === 'neon' ? this.trackGeo(new THREE.TorusGeometry(4.2, 0.28, 8, 24)) : null;
-    const neonPyramidGeo = kind === 'neon' ? this.trackGeo(new THREE.ConeGeometry(3.4, 6.4, 4)) : null;
-
-    // Pre-built scenery material palettes to keep GPU shader/material count tiny on mobile Safari
-    const hillMats =
-      kind === 'hills'
-        ? [
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#66C94F', roughness: 0.82 })),
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#53B63D', roughness: 0.82 })),
-          ]
-        : [];
-    const leafMats =
-      kind === 'hills'
-        ? [
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#4CC94F', roughness: 0.65 })),
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#73DB55', roughness: 0.65 })),
-          ]
-        : [];
-    const balloonMats =
-      kind === 'hills'
-        ? palette
-            .filter((c) => c !== '#FFFFFF')
-            .map((c) => this.trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.35 })))
-        : [];
-    const balloonBandGeo =
-      kind === 'hills' ? this.trackGeo(new THREE.TorusGeometry(2.38, 0.22, 8, 20)) : null;
-    const balloonBasketGeo =
-      kind === 'hills' ? this.trackGeo(new THREE.BoxGeometry(1.1, 0.85, 1.1)) : null;
-    const balloonRopeGeo =
-      kind === 'hills' ? this.trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6)) : null;
-
-    const sandMat =
-      kind === 'beach'
-        ? this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFE3A3', roughness: 0.85 }))
-        : null;
-    const frondMat =
-      kind === 'beach'
-        ? this.trackMat(new THREE.MeshStandardMaterial({ color: '#2EB856', roughness: 0.55 }))
-        : null;
-    const umbrellaMats =
-      kind === 'beach'
-        ? [
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#FF5A5A', roughness: 0.4 })),
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFD93D', roughness: 0.4 })),
-          ]
-        : [];
-    const palmSegGeo =
-      kind === 'beach' ? this.trackGeo(new THREE.CylinderGeometry(0.24, 0.34, 1.5, 8)) : null;
-    const frondGeo =
-      kind === 'beach' ? this.trackGeo(new THREE.BoxGeometry(0.65, 0.14, 3.2)) : null;
-    const umbPoleGeo =
-      kind === 'beach' ? this.trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 3.2, 8)) : null;
-    const umbCanopyGeo =
-      kind === 'beach' ? this.trackGeo(new THREE.ConeGeometry(2.1, 0.9, 8)) : null;
-    const gullWingGeo =
-      kind === 'beach' ? this.trackGeo(new THREE.BoxGeometry(1.5, 0.12, 0.42)) : null;
-
-    const candyFrostMats =
-      kind === 'candy'
-        ? [
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#FF5AA5', roughness: 0.25 })),
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#5CF2FF', roughness: 0.25 })),
-          ]
-        : [];
-    const candyHillMats =
-      kind === 'candy'
-        ? [
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFB3D8', roughness: 0.6 })),
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#C5F4FF', roughness: 0.6 })),
-          ]
-        : [];
-    const lolliStickGeo =
-      kind === 'candy' ? this.trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 7.5, 10)) : null;
-    const caneStemGeo =
-      kind === 'candy' ? this.trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 7.2, 10)) : null;
-    const caneHookGeo =
-      kind === 'candy' ? this.trackGeo(new THREE.TorusGeometry(1.35, 0.45, 10, 16, Math.PI)) : null;
-    let caneMat: THREE.MeshStandardMaterial | null = null;
-    if (kind === 'candy') {
-      const caneTex = this.createStripeTexture('#FF4D6D', '#FFFFFF');
-      caneTex.repeat.set(1, 5);
-      caneMat = this.trackMat(new THREE.MeshStandardMaterial({ map: caneTex, roughness: 0.3 }));
-    }
-
-    const neonMats =
-      kind === 'neon'
-        ? palette.map((col) =>
-            this.trackMat(
-              new THREE.MeshStandardMaterial({
-                color: col,
-                emissive: col,
-                emissiveIntensity: 0.85,
-                roughness: 0.22,
-              })
-            )
-          )
-        : [];
-
-    const stepS = 26;
-    for (let s = 10; s < this.track.length + 30; s += stepS) {
-      const smp = sampleTrackAt(this.track, s);
-      for (const side of [-1, 1] as const) {
-        const seed = s * 0.37 + (side > 0 ? 13.7 : 41.3);
-        const r1 = seededRand(seed);
-        const r2 = seededRand(seed + 5.1);
-        const r3 = seededRand(seed + 9.7);
-
-        const lat = side * (smp.halfWidth + 9.5 + r1 * 24);
-        const wp = toWorld(this.track, s, lat, 0);
-        if (!this.isClearOfTrack(wp.x, wp.z, 6.2)) continue;
-
-        if (kind === 'hills') {
-          if (r2 < 0.38) {
-            // Puffy green hill
-            const hillR = 6 + r3 * 8;
-            const hill = new THREE.Mesh(sphereGeo, hillMats[r1 > 0.5 ? 0 : 1]);
-            hill.scale.set(hillR * 1.25, hillR * 0.72, hillR * 1.15);
-            hill.position.set(wp.x, groundY + hillR * 0.22, wp.z);
-            this.scene.add(hill);
-          } else if (r2 < 0.78) {
-            // Cute stylized tree
-            const tree = new THREE.Group();
-            const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-            trunk.position.y = 1.8;
-            tree.add(trunk);
-            const leafMat = leafMats[r3 > 0.5 ? 0 : 1];
-            if (r1 > 0.45) {
-              const puffA = new THREE.Mesh(sphereGeo, leafMat);
-              puffA.scale.setScalar(2.1);
-              puffA.position.y = 4.6;
-              const puffB = new THREE.Mesh(sphereGeo, leafMat);
-              puffB.scale.setScalar(1.45);
-              puffB.position.set(1.1, 3.8, 0.5);
-              const puffC = new THREE.Mesh(sphereGeo, leafMat);
-              puffC.scale.setScalar(1.35);
-              puffC.position.set(-1.0, 4.0, -0.4);
-              tree.add(puffA, puffB, puffC);
-            } else {
-              const tier1 = new THREE.Mesh(coneGeo, leafMat);
-              tier1.position.y = 4.4;
-              const tier2 = new THREE.Mesh(coneGeo, leafMat);
-              tier2.scale.setScalar(0.72);
-              tier2.position.y = 6.5;
-              tree.add(tier1, tier2);
-            }
-            const sc = 0.85 + r3 * 0.55;
-            tree.scale.setScalar(sc);
-            tree.position.set(wp.x, groundY, wp.z);
-            this.scene.add(tree);
-          } else if (balloonMats.length > 0 && balloonBandGeo && balloonBasketGeo && balloonRopeGeo) {
-            // Floating colorful hot-air balloon!
-            const balloon = new THREE.Group();
-            const bMat = balloonMats[Math.floor(r3 * balloonMats.length) % balloonMats.length];
-            const env = new THREE.Mesh(sphereGeo, bMat);
-            env.scale.set(2.4, 2.9, 2.4);
-            const stripeBand = new THREE.Mesh(balloonBandGeo, this.shared.whiteMat);
-            stripeBand.rotation.x = Math.PI / 2;
-            const basket = new THREE.Mesh(balloonBasketGeo, trunkMat);
-            basket.position.y = -3.7;
-            const rope = new THREE.Mesh(balloonRopeGeo, stickMat);
-            rope.position.y = -2.9;
-            balloon.add(env, stripeBand, rope, basket);
-
-            const by = wp.y + 11 + r1 * 12;
-            balloon.position.set(wp.x, by, wp.z);
-            this.scene.add(balloon);
-            this.animatedScenery.push({
-              obj: balloon,
-              kind: 'balloon',
-              baseX: wp.x,
-              baseY: by,
-              baseZ: wp.z,
-              phase: r3 * Math.PI * 2,
-              speed: 0.9 + r1 * 0.5,
-            });
-          }
-
-          // Fluffy sky clouds overhead
-          if (r3 > 0.55) {
-            this.addFluffyCloud(wp.x, wp.y + 20 + r2 * 14, wp.z, 1.2 + r1 * 0.9, sphereGeo, cloudMat);
-          }
-        } else if (kind === 'beach') {
-          if (r2 < 0.65 && sandMat && frondMat && palmSegGeo && frondGeo) {
-            // Sandy island with palm tree (+ occasional beach umbrella)
-            const island = new THREE.Group();
-            const sandR = 4.2 + r3 * 3.8;
-            const mound = new THREE.Mesh(sphereGeo, sandMat);
-            mound.scale.set(sandR, 1.8, sandR);
-            mound.position.y = 0.2;
-            island.add(mound);
-
-            // Curved palm tree
-            const palm = new THREE.Group();
-            let py = 1.2;
-            let px = 0;
-            for (let k = 0; k < 5; k++) {
-              const seg = new THREE.Mesh(palmSegGeo, trunkMat);
-              seg.position.set(px, py, 0);
-              seg.rotation.z = -0.1 * k;
-              palm.add(seg);
-              px += 0.14 * k;
-              py += 1.3;
-            }
-            for (let f = 0; f < 6; f++) {
-              const ang = (f / 6) * Math.PI * 2;
-              const frond = new THREE.Mesh(frondGeo, frondMat);
-              frond.position.set(px + Math.sin(ang) * 1.4, py + 0.1, Math.cos(ang) * 1.4);
-              frond.rotation.y = ang;
-              frond.rotation.x = 0.35;
-              palm.add(frond);
-            }
-            palm.rotation.y = r1 * Math.PI * 2;
-            island.add(palm);
-
-            // Colorful beach umbrella on some islands
-            if (r3 > 0.42 && umbPoleGeo && umbCanopyGeo) {
-              const umb = new THREE.Group();
-              const pole = new THREE.Mesh(umbPoleGeo, stickMat);
-              pole.position.y = 2.0;
-              const canopy = new THREE.Mesh(umbCanopyGeo, umbrellaMats[r1 > 0.5 ? 0 : 1]);
-              canopy.position.y = 3.7;
-              umb.add(pole, canopy);
-              umb.position.set(-1.6, 0.4, 1.2);
-              umb.rotation.z = 0.16;
-              island.add(umb);
-            }
-
-            island.position.set(wp.x, groundY, wp.z);
-            this.scene.add(island);
-          } else if (gullWingGeo) {
-            // Gliding seagull overhead!
-            const gull = new THREE.Group();
-            const lWing = new THREE.Mesh(gullWingGeo, this.shared.whiteMat);
-            lWing.position.x = 0.7;
-            lWing.rotation.z = 0.25;
-            const rWing = new THREE.Mesh(gullWingGeo, this.shared.whiteMat);
-            rWing.position.x = -0.7;
-            rWing.rotation.z = -0.25;
-            gull.add(lWing, rWing);
-            const gy = wp.y + 12 + r1 * 8;
-            gull.position.set(wp.x, gy, wp.z);
-            this.scene.add(gull);
-            this.animatedScenery.push({
-              obj: gull,
-              kind: 'seagull',
-              baseX: wp.x,
-              baseY: gy,
-              baseZ: wp.z,
-              phase: r3 * Math.PI * 2,
-              speed: 1.5 + r2 * 0.6,
-            });
-          }
-
-          if (r3 > 0.5) {
-            this.addFluffyCloud(wp.x, wp.y + 22 + r1 * 12, wp.z, 1.3 + r2 * 0.8, sphereGeo, cloudMat);
-          }
-        } else if (kind === 'candy') {
-          if (r2 < 0.34 && lolliDiskGeo && lolliStickGeo && candySwirlMats.length > 0) {
-            // Giant swirled lollipop!
-            const lolli = new THREE.Group();
-            const stick = new THREE.Mesh(lolliStickGeo, stickMat);
-            stick.position.y = 3.75;
-            const disk = new THREE.Mesh(
-              lolliDiskGeo,
-              candySwirlMats[Math.floor(r3 * candySwirlMats.length) % candySwirlMats.length]
-            );
-            disk.rotation.x = Math.PI / 2;
-            disk.position.y = 8.4;
-            lolli.add(stick, disk);
-            lolli.rotation.y = smp.yaw + (r1 - 0.5) * 0.8;
-            lolli.position.set(wp.x, groundY, wp.z);
-            this.scene.add(lolli);
-          } else if (r2 < 0.65 && donutGeo && donutDoughMat && candyFrostMats.length > 0) {
-            // Giant frosted donut standing upright!
-            const donut = new THREE.Group();
-            const dough = new THREE.Mesh(donutGeo, donutDoughMat);
-            const frost = new THREE.Mesh(donutGeo, candyFrostMats[r3 > 0.5 ? 0 : 1]);
-            frost.scale.set(1.03, 1.03, 0.55);
-            frost.position.z = 0.45;
-            donut.add(dough, frost);
-            donut.position.set(wp.x, groundY + 3.4, wp.z);
-            donut.rotation.y = smp.yaw + 0.4;
-            this.scene.add(donut);
-          } else if (r2 < 0.85 && candyHillMats.length > 0) {
-            // Giant pastel frosted candy hill
-            const hillR = 6.5 + r3 * 6;
-            const hill = new THREE.Mesh(sphereGeo, candyHillMats[r1 > 0.5 ? 0 : 1]);
-            hill.scale.set(hillR * 1.2, hillR * 0.72, hillR * 1.2);
-            hill.position.set(wp.x, groundY + hillR * 0.2, wp.z);
-            this.scene.add(hill);
-          } else if (caneStemGeo && caneHookGeo && caneMat) {
-            // Giant red & white striped candy cane!
-            const cane = new THREE.Group();
-            const stem = new THREE.Mesh(caneStemGeo, caneMat);
-            stem.position.y = 3.6;
-            const hook = new THREE.Mesh(caneHookGeo, caneMat);
-            hook.position.set(1.35, 7.2, 0);
-            cane.add(stem, hook);
-            cane.rotation.y = r3 * Math.PI * 2;
-            cane.position.set(wp.x, groundY, wp.z);
-            this.scene.add(cane);
-          }
-
-          if (r3 > 0.58) {
-            this.addFluffyCloud(wp.x, wp.y + 18 + r1 * 12, wp.z, 1.15 + r2 * 0.7, sphereGeo, cloudMat);
-          }
-        } else if (neonMats.length > 0) {
-          // NEON GALAXY: glowing floating rings & pyramids!
-          const neonMat = neonMats[Math.floor(r3 * neonMats.length) % neonMats.length];
-          if (r2 < 0.52 && neonRingGeo) {
-            const ring = new THREE.Mesh(neonRingGeo, neonMat);
-            const ry = wp.y + 5 + r1 * 12;
-            ring.position.set(wp.x, ry, wp.z);
-            ring.rotation.x = r3 * Math.PI;
-            ring.rotation.y = smp.yaw;
-            this.scene.add(ring);
-            this.animatedScenery.push({
-              obj: ring,
-              kind: 'neon_ring',
-              baseX: wp.x,
-              baseY: ry,
-              baseZ: wp.z,
-              phase: r1 * Math.PI * 2,
-              speed: 0.7 + r3 * 0.6,
-            });
-          } else if (neonPyramidGeo) {
-            const pyr = new THREE.Mesh(neonPyramidGeo, neonMat);
-            const sc = 0.8 + r1 * 1.1;
-            pyr.scale.setScalar(sc);
-            const py = groundY + 3.2 * sc;
-            pyr.position.set(wp.x, py, wp.z);
-            this.scene.add(pyr);
-            this.animatedScenery.push({
-              obj: pyr,
-              kind: 'neon_crystal',
-              baseX: wp.x,
-              baseY: py,
-              baseZ: wp.z,
-              phase: r2 * Math.PI * 2,
-              speed: 0.5 + r3 * 0.4,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  private addFluffyCloud(
-    x: number,
-    y: number,
-    z: number,
-    scale: number,
-    sphereGeo: THREE.SphereGeometry,
-    cloudMat: THREE.Material
-  ): void {
-    const cloud = new THREE.Group();
-    const puffs: Array<[number, number, number, number]> = [
-      [0, 0, 0, 2.3],
-      [-2.0, -0.35, 0.2, 1.65],
-      [2.0, -0.3, -0.1, 1.75],
-      [0.4, 0.85, 0.2, 1.5],
-    ];
-    for (const [ox, oy, oz, r] of puffs) {
-      const m = new THREE.Mesh(sphereGeo, cloudMat);
-      m.position.set(ox, oy, oz);
-      m.scale.setScalar(r);
-      cloud.add(m);
-    }
-    cloud.scale.setScalar(scale);
-    cloud.position.set(x, y, z);
-    this.scene.add(cloud);
+    const handles = buildCraftedWorldScenery({
+      tracker: this.artTracker,
+      scene: this.scene,
+      track: this.track,
+      theme: this.theme,
+      minTrackY,
+      finishes: this.finishes,
+      isClearOfTrack: (wx, wz, clearance) => this.isClearOfTrack(wx, wz, clearance),
+    });
+    this.animatedScenery.push(...handles.animatedScenery);
+    this.roadsideFlags.push(...handles.roadsideFlags);
+    this.lampMats.push(handles.lampMat);
+    this.cloudMat = handles.cloudMat;
   }
 
   /* ---------------------------------- 6 Toy Karts + 6 Animal Drivers + Boss Crowns ---------------------------------- */
@@ -2976,69 +2050,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
 
-    const bodyMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: paint.body,
-        roughness: 0.28,
-        metalness: 0.12,
-      })
-    );
-    const accentMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: paint.accent,
-        roughness: 0.3,
-        metalness: 0.08,
-      })
-    );
-    const trimMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: paint.trim,
-        roughness: 0.38,
-        metalness: 0.14,
-      })
-    );
-    const detailMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: carDef.detailColor,
-        roughness: 0.32,
-        metalness: 0.12,
-      })
-    );
-    const glassMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#BCEBFF',
-        emissive: '#3FA9FF',
-        emissiveIntensity: 0.14,
-        roughness: 0.14,
-        metalness: 0.2,
-      })
-    );
-    const headlightMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#FFF9D6',
-        emissive: '#FFE875',
-        emissiveIntensity: this.isDarkMode ? 1.9 : 0.85,
-        roughness: 0.15,
-      })
-    );
-    const taillightMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#FF3B30',
-        emissive: '#FF2A1F',
-        emissiveIntensity: this.isDarkMode ? 1.65 : 0.75,
-        roughness: 0.2,
-      })
-    );
-    this.headlightMats.push(headlightMat);
-    this.taillightMats.push(taillightMat);
-    const chromeMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#E6EAF2',
-        roughness: 0.2,
-        metalness: 0.55,
-      })
-    );
-
+    const slot = this.racers.size + 1;
     const {
       wheels,
       frontPivots,
@@ -3049,28 +2061,31 @@ export class TinyTurboRenderer implements TurboRendererLike {
       rocketCoreMat,
       rearOffsetZ,
       trackHalfSpanX,
-    } = this.buildKartShape(
+    } = buildCraftedKartShape({
+      tracker: this.artTracker,
+      shared: this.kartShared,
+      finishes: this.finishes,
       bodyGroup,
-      carDef.shape,
-      bodyMat,
-      accentMat,
-      trimMat,
-      detailMat,
-      glassMat,
-      headlightMat,
-      taillightMat,
-      chromeMat
+      shape: carDef.shape,
+      paint,
+      detailColor: carDef.detailColor,
+      racingNumber: String(slot),
+      isBoss: racer.isBoss,
+    });
+
+    const { group: driverGroup, scarfSegments } = buildCraftedAnimalDriver(
+      this.artTracker,
+      this.kartShared,
+      driverId,
+      paint
     );
-
-    // Seated cute 3D animal driver sticking out of open cockpit / sunroof!
-    const driverGroup = this.buildAnimalDriver(driverId);
-    driverGroup.position.set(driverPos.x, driverPos.y, driverPos.z);
-    bodyGroup.add(driverGroup);
-
-    // Golden Crown + Boss accents for Boss racers
     if (racer.isBoss) {
       this.attachBossCrownAndAccents(driverGroup, bodyGroup, racer.bossKind, rearOffsetZ);
     }
+    bakeStatic(bodyGroup, this.artTracker, this.finishes, new Set([...frontPivots, ...wheels]));
+    bakeStatic(driverGroup, this.artTracker, this.finishes, new Set(scarfSegments));
+    driverGroup.position.set(driverPos.x, driverPos.y, driverPos.z);
+    bodyGroup.add(driverGroup);
 
     // Turbo / Boost exhaust flame glow at -Z rear!
     const exhaustGroup = new THREE.Group();
@@ -3127,6 +2142,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
       root,
       bodyGroup,
       driverGroup,
+      scarfSegments,
       driverBaseY: driverPos.y,
       wheels,
       frontPivots,
@@ -3144,7 +2160,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
       trailTimer: 0,
       trailColorIdx: 0,
       visualPitch: 0,
-      bouncePhase: seededRand(racer.s + 3) * Math.PI * 2,
+      bouncePhase: seeded(racer.s + 3) * Math.PI * 2,
       rearOffsetZ,
       trackHalfSpanX,
     });
@@ -3191,658 +2207,6 @@ export class TinyTurboRenderer implements TurboRendererLike {
       strap.position.set(side * 0.42, -1.48, 0);
       strap.rotation.z = -side * 0.1;
       grp.add(strap);
-    }
-
-    return grp;
-  }
-
-  private createWheelMesh(
-    radius: number,
-    width: number,
-    rimColor: string,
-    chunkyTread: boolean
-  ): THREE.Group {
-    const grp = new THREE.Group();
-    const tireGeo = this.trackGeo(new THREE.CylinderGeometry(radius, radius, width, 16));
-    tireGeo.rotateZ(Math.PI / 2);
-    const tire = new THREE.Mesh(tireGeo, this.shared.darkMat);
-    tire.castShadow = true;
-    grp.add(tire);
-
-    const hubGeo = this.trackGeo(
-      new THREE.CylinderGeometry(radius * 0.54, radius * 0.54, width + 0.04, 12)
-    );
-    hubGeo.rotateZ(Math.PI / 2);
-    const hubMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.25, metalness: 0.35 })
-    );
-    const hub = new THREE.Mesh(hubGeo, hubMat);
-    grp.add(hub);
-
-    // Small spoke bar so wheel rotation is visibly snappy!
-    const spokeGeo = this.trackGeo(
-      new THREE.BoxGeometry(width + 0.08, radius * 0.82, radius * 0.18)
-    );
-    const spoke = new THREE.Mesh(spokeGeo, this.shared.darkMat);
-    grp.add(spoke);
-
-    if (chunkyTread) {
-      const lugGeo = this.trackGeo(new THREE.BoxGeometry(width * 0.96, 0.14, 0.2));
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2;
-        const lug = new THREE.Mesh(lugGeo, this.shared.darkMat);
-        lug.position.set(0, Math.cos(ang) * radius, Math.sin(ang) * radius);
-        lug.rotation.x = ang;
-        grp.add(lug);
-      }
-    }
-    return grp;
-  }
-
-  private buildKartShape(
-    bodyGroup: THREE.Group,
-    shape: TurboCarShape,
-    bodyMat: THREE.MeshStandardMaterial,
-    accentMat: THREE.MeshStandardMaterial,
-    trimMat: THREE.MeshStandardMaterial,
-    detailMat: THREE.MeshStandardMaterial,
-    glassMat: THREE.MeshStandardMaterial,
-    headlightMat: THREE.MeshStandardMaterial,
-    taillightMat: THREE.MeshStandardMaterial,
-    chromeMat: THREE.MeshStandardMaterial
-  ): {
-    wheels: THREE.Object3D[];
-    frontPivots: THREE.Group[];
-    wheelRadius: number;
-    driverPos: { x: number; y: number; z: number };
-    beaconMatA: THREE.MeshStandardMaterial | null;
-    beaconMatB: THREE.MeshStandardMaterial | null;
-    rocketCoreMat: THREE.MeshBasicMaterial | null;
-    rearOffsetZ: number;
-    trackHalfSpanX: number;
-  } {
-    const wheels: THREE.Object3D[] = [];
-    const frontPivots: THREE.Group[] = [];
-    let beaconMatA: THREE.MeshStandardMaterial | null = null;
-    let beaconMatB: THREE.MeshStandardMaterial | null = null;
-    let rocketCoreMat: THREE.MeshBasicMaterial | null = null;
-
-    const addWheels = (
-      r: number,
-      w: number,
-      halfX: number,
-      frontZ: number,
-      rearZ: number,
-      rimColor: string,
-      chunky = false
-    ) => {
-      const specs: Array<[number, number, boolean]> = [
-        [halfX, frontZ, true],
-        [-halfX, frontZ, true],
-        [halfX, rearZ, false],
-        [-halfX, rearZ, false],
-      ];
-      for (const [wx, wz, isFront] of specs) {
-        const wheel = this.createWheelMesh(r, w, rimColor, chunky);
-        if (isFront) {
-          const pivot = new THREE.Group();
-          pivot.position.set(wx, r, wz);
-          pivot.add(wheel);
-          bodyGroup.add(pivot);
-          frontPivots.push(pivot);
-        } else {
-          wheel.position.set(wx, r, wz);
-          bodyGroup.add(wheel);
-        }
-        wheels.push(wheel);
-      }
-    };
-
-    const addLights = (halfX: number, frontZ: number, rearZ: number, y: number) => {
-      const hlGeo = this.trackGeo(new THREE.SphereGeometry(0.16, 10, 8));
-      for (const s of [-1, 1]) {
-        const hl = new THREE.Mesh(hlGeo, headlightMat);
-        hl.position.set(s * halfX, y, frontZ);
-        bodyGroup.add(hl);
-      }
-      const tlGeo = this.trackGeo(new THREE.BoxGeometry(0.36, 0.18, 0.1));
-      for (const s of [-1, 1]) {
-        const tl = new THREE.Mesh(tlGeo, taillightMat);
-        tl.position.set(s * halfX, y, rearZ);
-        bodyGroup.add(tl);
-      }
-    };
-
-    if (shape === 'fire_truck') {
-      const wheelRadius = 0.44;
-      addWheels(wheelRadius, 0.36, 0.96, 1.15, -1.1, '#E2E8F0');
-
-      // Long fire engine body
-      const rearBox = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.78, 0.92, 2.3)), bodyMat);
-      rearBox.position.set(0, 0.88, -0.58);
-      rearBox.castShadow = true;
-      bodyGroup.add(rearBox);
-
-      // Raised front cab
-      const cab = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.74, 1.28, 1.25)), bodyMat);
-      cab.position.set(0, 1.06, 1.12);
-      cab.castShadow = true;
-      bodyGroup.add(cab);
-
-      // Windshield & silver bumper
-      const wind = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.48, 0.52, 0.14)), glassMat);
-      wind.position.set(0, 1.32, 1.72);
-      const bumper = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.9, 0.24, 0.22)), chromeMat);
-      bumper.position.set(0, 0.48, 1.78);
-      const stripe = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.84, 0.18, 3.35)), accentMat);
-      stripe.position.set(0, 0.78, 0.02);
-      bodyGroup.add(wind, bumper, stripe);
-
-      // Iconic Yellow Extendable Ladder on rear deck (angled slightly so driver stays visible!)
-      const ladderGrp = new THREE.Group();
-      const railGeo = this.trackGeo(new THREE.BoxGeometry(0.1, 0.12, 2.25));
-      const lRail = new THREE.Mesh(railGeo, detailMat);
-      lRail.position.x = 0.32;
-      const rRail = new THREE.Mesh(railGeo, detailMat);
-      rRail.position.x = -0.32;
-      ladderGrp.add(lRail, rRail);
-      const rungGeo = this.trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 6));
-      rungGeo.rotateZ(Math.PI / 2);
-      for (let i = -0.9; i <= 0.95; i += 0.36) {
-        const rung = new THREE.Mesh(rungGeo, chromeMat);
-        rung.position.z = i;
-        ladderGrp.add(rung);
-      }
-      ladderGrp.position.set(0, 1.44, -0.62);
-      ladderGrp.rotation.x = -0.14;
-      bodyGroup.add(ladderGrp);
-
-      // Flashing Blue Beacon on front cab roof
-      beaconMatA = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#38BDF8',
-          emissive: '#0EA5E9',
-          emissiveIntensity: 1.0,
-          roughness: 0.18,
-        })
-      );
-      const beacon = new THREE.Mesh(
-        this.trackGeo(new THREE.CylinderGeometry(0.22, 0.26, 0.28, 12)),
-        beaconMatA
-      );
-      beacon.position.set(0, 1.82, 1.46);
-      bodyGroup.add(beacon);
-
-      addLights(0.64, 1.76, -1.74, 0.68);
-      return {
-        wheels,
-        frontPivots,
-        wheelRadius,
-        driverPos: { x: 0, y: 1.82, z: 0.85 },
-        beaconMatA,
-        beaconMatB,
-        rocketCoreMat,
-        rearOffsetZ: -1.75,
-        trackHalfSpanX: 0.96,
-      };
-    }
-
-    if (shape === 'monster') {
-      const wheelRadius = 0.68;
-      addWheels(wheelRadius, 0.56, 1.12, 1.12, -1.08, '#FFD93D', true);
-
-      // Lifted dark suspension frame + axles
-      const chassis = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.42, 0.38, 2.7)),
-        detailMat
-      );
-      chassis.position.set(0, 0.72, 0);
-      bodyGroup.add(chassis);
-
-      // Lifted pickup truck body
-      const lower = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.86, 0.66, 3.25)), bodyMat);
-      lower.position.set(0, 1.18, 0.05);
-      lower.castShadow = true;
-      bodyGroup.add(lower);
-
-      // Hood & open cab frame
-      const stripe = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.54, 0.68, 3.28)), accentMat);
-      stripe.position.set(0, 1.19, 0.05);
-      const wind = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.56, 0.54, 0.14)), glassMat);
-      wind.position.set(0, 1.72, 0.86);
-      wind.rotation.x = -0.22;
-      const bullbar = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.65, 0.38, 0.18)), chromeMat);
-      bullbar.position.set(0, 1.05, 1.72);
-      bodyGroup.add(stripe, wind, bullbar);
-
-      // Chunky roll-bar arch behind driver
-      const rollBar = new THREE.Mesh(
-        this.trackGeo(new THREE.TorusGeometry(0.72, 0.1, 8, 16, Math.PI)),
-        chromeMat
-      );
-      rollBar.position.set(0, 1.5, -0.68);
-      bodyGroup.add(rollBar);
-
-      addLights(0.68, 1.68, -1.58, 1.15);
-      return {
-        wheels,
-        frontPivots,
-        wheelRadius,
-        driverPos: { x: 0, y: 1.88, z: 0.12 },
-        beaconMatA,
-        beaconMatB,
-        rocketCoreMat,
-        rearOffsetZ: -1.62,
-        trackHalfSpanX: 1.12,
-      };
-    }
-
-    if (shape === 'police') {
-      const wheelRadius = 0.42;
-      addWheels(wheelRadius, 0.34, 0.94, 1.12, -1.06, '#E2E8F0');
-
-      // Sleek cruiser lower body
-      const lower = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.82, 0.64, 3.45)), bodyMat);
-      lower.position.set(0, 0.68, 0.05);
-      lower.castShadow = true;
-      bodyGroup.add(lower);
-
-      // Crisp white cruiser door/cabin band
-      const cabin = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.56, 0.54, 1.65)),
-        this.shared.whiteMat
-      );
-      cabin.position.set(0, 1.22, -0.05);
-      cabin.castShadow = true;
-      const sideStripe = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.86, 0.18, 3.32)),
-        accentMat
-      );
-      sideStripe.position.set(0, 0.72, 0.05);
-      const wind = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.42, 0.42, 0.12)), glassMat);
-      wind.position.set(0, 1.25, 0.78);
-      wind.rotation.x = -0.35;
-      const bumper = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.88, 0.22, 0.2)), trimMat);
-      bumper.position.set(0, 0.46, 1.78);
-      bodyGroup.add(cabin, sideStripe, wind, bumper);
-
-      // Iconic Red & Blue flashing police siren lightbar (placed just forward of driver sunroof!)
-      beaconMatA = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#FF3B30',
-          emissive: '#FF2A1F',
-          emissiveIntensity: 1.1,
-          roughness: 0.18,
-        })
-      );
-      beaconMatB = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: '#2F80ED',
-          emissive: '#2F80ED',
-          emissiveIntensity: 0.25,
-          roughness: 0.18,
-        })
-      );
-      const barBase = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.18, 0.1, 0.3)),
-        this.shared.darkMat
-      );
-      barBase.position.set(0, 1.52, 0.55);
-      const redPod = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.5, 0.24, 0.26)), beaconMatA);
-      redPod.position.set(0.32, 1.66, 0.55);
-      const bluePod = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.5, 0.24, 0.26)), beaconMatB);
-      bluePod.position.set(-0.32, 1.66, 0.55);
-      bodyGroup.add(barBase, redPod, bluePod);
-
-      addLights(0.64, 1.78, -1.68, 0.7);
-      return {
-        wheels,
-        frontPivots,
-        wheelRadius,
-        driverPos: { x: 0, y: 1.66, z: -0.18 },
-        beaconMatA,
-        beaconMatB,
-        rocketCoreMat,
-        rearOffsetZ: -1.7,
-        trackHalfSpanX: 0.94,
-      };
-    }
-
-    if (shape === 'van') {
-      const wheelRadius = 0.42;
-      addWheels(wheelRadius, 0.34, 0.94, 1.12, -1.08, '#FFF5F8');
-
-      // Cute chunky ice cream van body
-      const vanBody = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.84, 1.24, 3.4)), bodyMat);
-      vanBody.position.set(0, 1.0, 0.02);
-      vanBody.castShadow = true;
-      bodyGroup.add(vanBody);
-
-      // Pastel lower wavy band + side serving window + windshield
-      const lowerBand = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.88, 0.36, 3.44)),
-        accentMat
-      );
-      lowerBand.position.set(0, 0.58, 0.02);
-      const sideWin = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(1.88, 0.44, 1.25)),
-        this.shared.whiteMat
-      );
-      sideWin.position.set(0, 1.18, -0.45);
-      const wind = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.52, 0.48, 0.12)), glassMat);
-      wind.position.set(0, 1.22, 1.72);
-      bodyGroup.add(lowerBand, sideWin, wind);
-
-      // GIANT Roof Ice Cream Cone! (Mounted playfully on rear-left roof so driver in sunroof is unobstructed!)
-      const coneGroup = new THREE.Group();
-      const waffleMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#F2BE74', roughness: 0.55 })
-      );
-      const coneMesh = new THREE.Mesh(
-        this.trackGeo(new THREE.ConeGeometry(0.42, 0.95, 12)),
-        waffleMat
-      );
-      coneMesh.rotation.x = Math.PI; // point down into mount
-      coneMesh.position.y = 0.45;
-      const scoop = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.52, 14, 12)), detailMat);
-      scoop.position.y = 1.08;
-      const cherryMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#FF2E55', roughness: 0.2 })
-      );
-      const cherry = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.16, 10, 8)), cherryMat);
-      cherry.position.set(0, 1.62, 0);
-      coneGroup.add(coneMesh, scoop, cherry);
-      coneGroup.position.set(0.48, 1.56, -0.78);
-      coneGroup.rotation.z = -0.18;
-      bodyGroup.add(coneGroup);
-
-      addLights(0.64, 1.74, -1.68, 0.68);
-      return {
-        wheels,
-        frontPivots,
-        wheelRadius,
-        driverPos: { x: -0.1, y: 1.82, z: 0.45 },
-        beaconMatA,
-        beaconMatB,
-        rocketCoreMat,
-        rearOffsetZ: -1.7,
-        trackHalfSpanX: 0.94,
-      };
-    }
-
-    if (shape === 'rocket') {
-      const wheelRadius = 0.38;
-      addWheels(wheelRadius, 0.3, 0.88, 1.05, -1.05, '#5CF2FF');
-
-      // Sleek tapered fuselage + nose cone pointing +Z
-      const fuseGeo = this.trackGeo(new THREE.CylinderGeometry(0.68, 0.78, 2.35, 16));
-      fuseGeo.rotateX(Math.PI / 2);
-      const fuselage = new THREE.Mesh(fuseGeo, bodyMat);
-      fuselage.position.set(0, 0.84, -0.1);
-      fuselage.castShadow = true;
-      bodyGroup.add(fuselage);
-
-      const noseGeo = this.trackGeo(new THREE.ConeGeometry(0.68, 1.35, 16));
-      noseGeo.rotateX(Math.PI / 2);
-      const nose = new THREE.Mesh(noseGeo, accentMat);
-      nose.position.set(0, 0.84, 1.74);
-      nose.castShadow = true;
-      bodyGroup.add(nose);
-
-      // Swept aerodynamic side fins + rear dorsal fin
-      const finGeo = this.trackGeo(new THREE.BoxGeometry(0.95, 0.14, 1.15));
-      const lFin = new THREE.Mesh(finGeo, detailMat);
-      lFin.position.set(0.96, 0.72, -0.82);
-      lFin.rotation.y = -0.35;
-      lFin.rotation.z = -0.18;
-      const rFin = new THREE.Mesh(finGeo, detailMat);
-      rFin.position.set(-0.96, 0.72, -0.82);
-      rFin.rotation.y = 0.35;
-      rFin.rotation.z = 0.18;
-      bodyGroup.add(lFin, rFin);
-
-      // Cockpit rim + glowing rear thruster nozzle
-      const ring = new THREE.Mesh(
-        this.trackGeo(new THREE.TorusGeometry(0.56, 0.1, 8, 18)),
-        glassMat
-      );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(0, 1.38, 0.25);
-      bodyGroup.add(ring);
-
-      const nozzleGeo = this.trackGeo(new THREE.CylinderGeometry(0.46, 0.62, 0.56, 16));
-      nozzleGeo.rotateX(Math.PI / 2);
-      const nozzle = new THREE.Mesh(nozzleGeo, chromeMat);
-      nozzle.position.set(0, 0.84, -1.48);
-      bodyGroup.add(nozzle);
-
-      rocketCoreMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#5CF2FF' }));
-      const core = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.4, 12, 10)),
-        rocketCoreMat
-      );
-      core.position.set(0, 0.84, -1.66);
-      bodyGroup.add(core);
-
-      return {
-        wheels,
-        frontPivots,
-        wheelRadius,
-        driverPos: { x: 0, y: 1.56, z: 0.22 },
-        beaconMatA,
-        beaconMatB,
-        rocketCoreMat,
-        rearOffsetZ: -1.76,
-        trackHalfSpanX: 0.88,
-      };
-    }
-
-    // Default: 'kart' (Classic Kart)
-    const wheelRadius = 0.42;
-    addWheels(wheelRadius, 0.36, 0.94, 1.06, -0.96, '#E6EAF2');
-
-    // Low sleek chassis + tapered front hood
-    const base = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.66, 0.52, 2.75)), bodyMat);
-    base.position.set(0, 0.58, 0.05);
-    base.castShadow = true;
-    bodyGroup.add(base);
-
-    const hood = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.24, 0.42, 1.15)), bodyMat);
-    hood.position.set(0, 0.78, 1.08);
-    hood.rotation.x = 0.14;
-    hood.castShadow = true;
-    const stripe = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.42, 0.46, 2.82)), accentMat);
-    stripe.position.set(0, 0.66, 0.25);
-    const frontBumper = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(1.72, 0.22, 0.26)),
-      trimMat
-    );
-    frontBumper.position.set(0, 0.44, 1.62);
-    bodyGroup.add(hood, stripe, frontBumper);
-
-    // Sporty rear wing spoiler + struts (super readable from chase cam!)
-    const strutGeo = this.trackGeo(new THREE.BoxGeometry(0.12, 0.56, 0.22));
-    const lStrut = new THREE.Mesh(strutGeo, trimMat);
-    lStrut.position.set(0.56, 1.06, -1.2);
-    const rStrut = new THREE.Mesh(strutGeo, trimMat);
-    rStrut.position.set(-0.56, 1.06, -1.2);
-    const wing = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.76, 0.14, 0.44)), trimMat);
-    wing.position.set(0, 1.34, -1.24);
-    wing.rotation.x = -0.12;
-    wing.castShadow = true;
-    bodyGroup.add(lStrut, rStrut, wing);
-
-    // Twin chrome rear exhaust pipes
-    const pipeGeo = this.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.52, 10));
-    pipeGeo.rotateX(Math.PI / 2);
-    const lPipe = new THREE.Mesh(pipeGeo, chromeMat);
-    lPipe.position.set(0.36, 0.52, -1.42);
-    const rPipe = new THREE.Mesh(pipeGeo, chromeMat);
-    rPipe.position.set(-0.36, 0.52, -1.42);
-    bodyGroup.add(lPipe, rPipe);
-
-    addLights(0.58, 1.62, -1.34, 0.64);
-    return {
-      wheels,
-      frontPivots,
-      wheelRadius,
-      driverPos: { x: 0, y: 1.24, z: -0.05 },
-      beaconMatA,
-      beaconMatB,
-      rocketCoreMat,
-      rearOffsetZ: -1.45,
-      trackHalfSpanX: 0.94,
-    };
-  }
-
-  private buildAnimalDriver(driverId: TurboDriverId): THREE.Group {
-    const grp = new THREE.Group();
-
-    const eyeMat = this.shared.darkMat;
-    const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.085, 8, 6));
-    const addEyes = (z: number, y: number, spread = 0.22) => {
-      const lEye = new THREE.Mesh(eyeGeo, eyeMat);
-      lEye.position.set(spread, y, z);
-      const rEye = new THREE.Mesh(eyeGeo, eyeMat);
-      rEye.position.set(-spread, y, z);
-      grp.add(lEye, rEye);
-    };
-
-    const headGeo = this.trackGeo(new THREE.SphereGeometry(0.46, 14, 12));
-
-    if (driverId === 'dino') {
-      const greenMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#56CC5B', roughness: 0.42 }));
-      const spikeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFD23F', roughness: 0.35 }));
-      const head = new THREE.Mesh(headGeo, greenMat);
-      head.castShadow = true;
-      const snout = new THREE.Mesh(
-        this.trackGeo(new THREE.BoxGeometry(0.54, 0.34, 0.52)),
-        greenMat
-      );
-      snout.position.set(0, -0.04, 0.4);
-      grp.add(head, snout);
-
-      // Cute yellow dorsal spine spikes down back of head (unmistakable from chase cam!)
-      const spikeGeo = this.trackGeo(new THREE.ConeGeometry(0.13, 0.32, 6));
-      const spikeSpots: Array<[number, number, number]> = [
-        [0.44, 0.08, -0.2],
-        [0.36, -0.26, -0.8],
-        [0.12, -0.44, -1.35],
-      ];
-      for (const [sy, sz, rx] of spikeSpots) {
-        const sp = new THREE.Mesh(spikeGeo, spikeMat);
-        sp.position.set(0, sy, sz);
-        sp.rotation.x = rx;
-        grp.add(sp);
-      }
-      addEyes(0.38, 0.14, 0.22);
-    } else if (driverId === 'bunny') {
-      const furMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFF6F8', roughness: 0.48 }));
-      const pinkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#FF9EC4', roughness: 0.42 }));
-      const head = new THREE.Mesh(headGeo, furMat);
-      head.castShadow = true;
-      grp.add(head);
-
-      // Tall cute bunny ears!
-      const earGeo = this.trackGeo(new THREE.CapsuleGeometry(0.12, 0.54, 6, 10));
-      const innerGeo = this.trackGeo(new THREE.CapsuleGeometry(0.07, 0.4, 4, 8));
-      for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(earGeo, furMat);
-        ear.position.set(s * 0.22, 0.68, -0.04);
-        ear.rotation.z = -s * 0.18;
-        ear.rotation.x = -0.14;
-        const inner = new THREE.Mesh(innerGeo, pinkMat);
-        inner.position.set(s * 0.22, 0.68, 0.03);
-        inner.rotation.z = -s * 0.18;
-        inner.rotation.x = -0.14;
-        grp.add(ear, inner);
-      }
-      const nose = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.08, 8, 6)), pinkMat);
-      nose.position.set(0, 0.0, 0.46);
-      grp.add(nose);
-      addEyes(0.39, 0.1, 0.2);
-    } else if (driverId === 'fox') {
-      const orangeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#FF8533', roughness: 0.42 }));
-      const whiteMat = this.shared.whiteMat;
-      const head = new THREE.Mesh(headGeo, orangeMat);
-      head.castShadow = true;
-      const snout = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.24, 0.46, 10)), whiteMat);
-      snout.rotation.x = Math.PI / 2;
-      snout.position.set(0, -0.06, 0.46);
-      grp.add(head, snout);
-
-      // Pointy triangular fox ears with dark tips
-      const earGeo = this.trackGeo(new THREE.ConeGeometry(0.18, 0.44, 6));
-      const tipGeo = this.trackGeo(new THREE.ConeGeometry(0.1, 0.18, 6));
-      for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(earGeo, orangeMat);
-        ear.position.set(s * 0.28, 0.5, -0.02);
-        ear.rotation.z = -s * 0.28;
-        const tip = new THREE.Mesh(tipGeo, eyeMat);
-        tip.position.set(s * 0.34, 0.66, -0.02);
-        tip.rotation.z = -s * 0.28;
-        grp.add(ear, tip);
-      }
-      addEyes(0.38, 0.12, 0.2);
-    } else if (driverId === 'bear') {
-      const brownMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#A8683C', roughness: 0.5 }));
-      const tanMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#E8C296', roughness: 0.48 }));
-      const head = new THREE.Mesh(headGeo, brownMat);
-      head.castShadow = true;
-      const muzzle = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.2, 10, 8)), tanMat);
-      muzzle.position.set(0, -0.06, 0.38);
-      grp.add(head, muzzle);
-
-      // Chunky round bear ears
-      const earGeo = this.trackGeo(new THREE.SphereGeometry(0.19, 10, 8));
-      for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(earGeo, brownMat);
-        ear.position.set(s * 0.34, 0.38, -0.02);
-        grp.add(ear);
-      }
-      addEyes(0.39, 0.12, 0.2);
-    } else if (driverId === 'panda') {
-      const head = new THREE.Mesh(headGeo, this.shared.whiteMat);
-      head.castShadow = true;
-      grp.add(head);
-
-      const earGeo = this.trackGeo(new THREE.SphereGeometry(0.2, 10, 8));
-      const patchGeo = this.trackGeo(new THREE.SphereGeometry(0.14, 8, 6));
-      for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(earGeo, eyeMat);
-        ear.position.set(s * 0.35, 0.38, -0.02);
-        const patch = new THREE.Mesh(patchGeo, eyeMat);
-        patch.position.set(s * 0.2, 0.1, 0.37);
-        grp.add(ear, patch);
-      }
-      const nose = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.09, 8, 6)), eyeMat);
-      nose.position.set(0, -0.04, 0.45);
-      grp.add(nose);
-    } else {
-      // 'cat'
-      const peachMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFCA8A', roughness: 0.45 }));
-      const pinkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#FF9EC4', roughness: 0.4 }));
-      const stripeMat = this.trackMat(new THREE.MeshStandardMaterial({ color: '#E09248', roughness: 0.45 }));
-      const head = new THREE.Mesh(headGeo, peachMat);
-      head.castShadow = true;
-      grp.add(head);
-
-      const earGeo = this.trackGeo(new THREE.ConeGeometry(0.17, 0.38, 6));
-      const innerGeo = this.trackGeo(new THREE.ConeGeometry(0.1, 0.24, 6));
-      for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(earGeo, peachMat);
-        ear.position.set(s * 0.27, 0.48, -0.02);
-        ear.rotation.z = -s * 0.24;
-        const inner = new THREE.Mesh(innerGeo, pinkMat);
-        inner.position.set(s * 0.27, 0.47, 0.04);
-        inner.rotation.z = -s * 0.24;
-        grp.add(ear, inner);
-      }
-      // Cute tabby forehead/back stripes
-      const tuft = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.16, 0.12, 0.36)), stripeMat);
-      tuft.position.set(0, 0.42, -0.14);
-      grp.add(tuft);
-      addEyes(0.39, 0.1, 0.2);
     }
 
     return grp;
@@ -4278,8 +2642,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
       }
 
       // Vivid red cushioned bottom impact pad so striking surface pops cleanly
-      const impactPad = new THREE.Mesh(this.shared.unitBoxGeo, this.shared.hammerAccentMat);
-      impactPad.scale.set(barrelLen * 0.88, 0.24, 1.15);
+      const impactPad = new THREE.Mesh(
+        this.trackGeo(new RoundedBoxGeometry(barrelLen * 0.88, 0.24, 1.15, 3, 0.11)),
+        this.shared.hammerPadMat
+      );
       impactPad.position.set(0, 0.14, 0);
       hammerSquashGroup.add(impactPad);
 
@@ -4380,17 +2746,13 @@ export class TinyTurboRenderer implements TurboRendererLike {
   /* ---------------------------------- Per-Frame Sync ---------------------------------- */
 
   private updateStartLights(state: TurboRaceState): void {
-    if (this.startLightMats.length < 3) return;
-    if (state.phase === 'countdown') {
-      // countdownValue: 3 (red), 2 (yellow), 1 (green-ready)
-      this.startLightMats[0].emissiveIntensity = state.countdownValue <= 3 ? 1.6 : 0.08;
-      this.startLightMats[1].emissiveIntensity = state.countdownValue <= 2 ? 1.6 : 0.08;
-      this.startLightMats[2].emissiveIntensity = state.countdownValue <= 1 ? 1.6 : 0.08;
-    } else {
-      this.startLightMats[0].emissiveIntensity = 0.08;
-      this.startLightMats[1].emissiveIntensity = 0.08;
-      this.startLightMats[2].emissiveIntensity = 1.9;
-    }
+    // Red, then yellow, then green light up as the countdown runs 3, 2, 1.
+    const racing = state.phase !== 'countdown';
+    this.startLightMats.forEach((mat, i) => {
+      const lit = racing ? i === 2 : state.countdownValue <= 3 - i;
+      mat.emissiveIntensity = lit ? 0.95 : 0.14;
+      this.startRingMats[i].opacity = lit ? 0.6 : 0.08;
+    });
   }
 
   private animateWorldDetails(t: number, calm: boolean): void {
@@ -4408,6 +2770,11 @@ export class TinyTurboRenderer implements TurboRendererLike {
       flag.rotation.y = Math.sin(t * 5.5 + idx * 1.3) * 0.34;
       flag.rotation.z = Math.cos(t * 4.2 + idx) * 0.1;
     });
+
+    this.roadsideFlags.forEach((flag, idx) => {
+      flag.rotation.y = Math.sin(t * 4.4 + idx * 1.7) * 0.3;
+    });
+    for (const string of this.bunting) swayPennants(string, t);
 
     // Ambient floating scenery
     for (const item of this.animatedScenery) {
@@ -4428,21 +2795,19 @@ export class TinyTurboRenderer implements TurboRendererLike {
   }
 
   private syncCoins(state: TurboRaceState, t: number, calm: boolean): void {
-    for (const c of state.coins) {
-      const vis = this.coinVisuals.get(c.id);
-      if (!vis) continue;
-      if (c.collected && c.collectAnim >= 1) {
-        vis.mesh.visible = false;
-        continue;
-      }
-      vis.mesh.visible = true;
+    if (!this.coins) return;
+    const pose = this.coinPose;
+    state.coins.forEach((c, i) => {
       const bob = c.collected ? c.collectAnim * 2.4 : calm ? 0 : Math.sin(t * 3.8 + c.s * 0.28) * 0.18;
-      const pos = toWorld(this.track, c.s, c.u, vis.baseH + bob);
-      vis.mesh.position.set(pos.x, pos.y, pos.z);
-      vis.mesh.rotation.y = c.collected ? t * 10 + c.s * 0.18 : calm ? c.s * 0.18 : t * 3.1 + c.s * 0.18;
-      const sc = c.collected ? Math.max(0.05, 1 - c.collectAnim * 0.95) : 1;
-      vis.mesh.scale.setScalar(sc);
-    }
+      const pos = toWorld(this.track, c.s, c.u, c.h + bob);
+      pose.position.set(pos.x, pos.y, pos.z);
+      pose.rotation.y = c.collected ? t * 10 + c.s * 0.18 : calm ? c.s * 0.18 : t * 3.1 + c.s * 0.18;
+      const gone = c.collected && c.collectAnim >= 1;
+      pose.scale.setScalar(gone ? 0 : c.collected ? Math.max(0.05, 1 - c.collectAnim * 0.95) : 1);
+      pose.updateMatrix();
+      this.coins!.setMatrixAt(i, pose.matrix);
+    });
+    this.coins.instanceMatrix.needsUpdate = true;
   }
 
   private syncBoostPads(state: TurboRaceState): void {
@@ -4693,6 +3058,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
   private syncRacers(state: TurboRaceState, dt: number): void {
     const allRacers = [state.player, ...state.rivals];
     const t = this.animTime;
+    const calm = this.motionQuery.matches;
 
     for (const r of allRacers) {
       const vis = this.racers.get(r.id);
@@ -4781,6 +3147,13 @@ export class TinyTurboRenderer implements TurboRendererLike {
       vis.driverGroup.position.y = vis.driverBaseY + bobY;
       vis.driverGroup.rotation.z = clamp(r.roll * 0.65, -0.22, 0.22);
       vis.driverGroup.rotation.x = clamp(-r.vy * 0.015, -0.18, 0.18);
+
+      const flutter = calm ? 0 : 0.1 + speedNorm * 0.32;
+      vis.scarfSegments.forEach((seg, i) => {
+        const wave = Math.sin(t * (7 + speedNorm * 8) - i * 1.1 + r.s * 0.05) * flutter;
+        seg.rotation.x = (i === 0 ? 0.08 + speedNorm * 0.3 : -0.06) + wave * 0.6;
+        seg.rotation.y = (i === 0 ? -0.12 : 0) + wave;
+      });
 
       // Police / Fire Truck flashing roof beacons
       if (vis.beaconMatA && vis.beaconMatB) {
@@ -5153,11 +3526,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
   }
 
   private spawnCoinDropBurst(x: number, y: number, z: number, count: number): void {
-    const colors = ['#FFD633', '#FFB800', '#FFF199'];
+    if (this.coinMats.length === 0) return;
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= this.maxParticles) break;
-      const mat = this.getParticleMat(colors[i % colors.length]);
-      const mesh = new THREE.Mesh(this.shared.coinParticleGeo, mat);
+      const mesh = new THREE.Mesh(this.shared.coinParticleGeo, this.coinMats);
       mesh.position.set(x, y, z);
       const baseScale = 1.05 + Math.random() * 0.25;
       mesh.scale.setScalar(baseScale);
@@ -5432,5 +3804,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.sunLight.position.set(p.x + 18, p.y + 34, p.z + 14);
     this.sunLight.target.position.set(p.x, p.y, p.z);
     this.sunLight.target.updateMatrixWorld();
+
+    const { yaw } = sampleTrackAt(this.track, player.s);
+    this.fillLight.target.position.set(p.x, p.y, p.z);
+    this.fillLight.position.set(p.x - Math.sin(yaw) * 20, p.y + 11, p.z - Math.cos(yaw) * 20);
+    this.fillLight.target.updateMatrixWorld();
   }
 }
