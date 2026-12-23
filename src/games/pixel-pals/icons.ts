@@ -1,91 +1,200 @@
+import { parsePicture } from './parser';
+import { DAY, frameShapes, holeShapes, pegShapes } from './pegs';
+import { getPicture } from './pictures';
+import { potShapes } from './pots';
+import { TOOLS } from './props';
+import { circle, placeSvg, shapesToSvg } from './shapes';
+
+/**
+ * Controls are pixel glyphs in currentColor: the same stepped corners as the frames and buttons.
+ * One character is one pixel.
+ */
+function glyph(rows: string, extra = ''): string {
+  const lines = rows.trim().split(/\s+/);
+  const w = Math.max(...lines.map((l) => l.length));
+  const side = Math.max(w, lines.length) + 1;
+  const dx = (side - w) / 2;
+  const dy = (side - lines.length) / 2;
+  const d = lines
+    .flatMap((line, y) => [...line.matchAll(/#+/g)].map((run) => `M${run.index + dx} ${y + dy}h${run[0].length}v1.03h${-run[0].length}z`))
+    .join('');
+  return `<svg viewBox="0 0 ${side} ${side}" aria-hidden="true"><path d="${d}" fill="currentColor"/>${extra}</svg>`;
+}
+
+const ARROW = `
+......##.....
+.....###.....
+....####.....
+...##########
+..###########
+.############
+..###########
+...##########
+....####.....
+.....###.....
+......##.....`;
+
+const flip = (rows: string): string =>
+  rows
+    .trim()
+    .split(/\s+/)
+    .map((r) => [...r].reverse().join(''))
+    .join('\n');
+
+const NOTE = `
+....#########
+....#########
+....#########
+....##.....##
+....##.....##
+....##.....##
+....##.....##
+.#####..#####
+######.######
+######.######
+.####...####.`;
+
+export const CONTROL_ICONS = {
+  home: glyph(`
+......#......
+.....###.....
+....#####....
+...#######...
+..#########..
+.###########.
+#############
+..#########..
+..#########..
+..###...###..
+..###...###..
+..###...###..`),
+  back: glyph(ARROW),
+  next: glyph(flip(ARROW)),
+  play: glyph(`
+##.........
+####.......
+######.....
+########...
+##########.
+###########
+##########.
+########...
+######.....
+####.......
+##.........`),
+  replay: glyph(`
+...######..##
+..##########.
+.###....####.
+###....#####.
+##.....#####.
+##...........
+##.........##
+##.........##
+###.......###
+.###.....###.
+..#########..
+...#######...`),
+  soundOn: glyph(`
+......#...##..
+.....##....##.
+....###.##..##
+#######..##.##
+#######...#.##
+#######...#.##
+#######..##.##
+....###.##..##
+.....##....##.
+......#...##..`),
+  soundOff: glyph(`
+......#.......
+.....##.......
+....###.##..##
+#######.######
+#######..####.
+#######..####.
+#######.######
+....###.##..##
+.....##.......
+......#.......`),
+  gear: glyph(`
+.....###.....
+.##..###..##.
+.###########.
+..#########..
+..###...###..
+####.....####
+####.....####
+####.....####
+..###...###..
+..#########..
+.###########.
+.##..###..##.
+.....###.....`),
+  musicOn: glyph(NOTE),
+  musicOff: glyph(
+    NOTE,
+    '<path d="M1 0h2v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1z" fill="currentColor" stroke="var(--face)" stroke-width="1.1" paint-order="stroke"/>'
+  ),
+  close: glyph(`
+##.......##
+###.....###
+.###...###.
+..###.###..
+...#####...
+....###....
+...#####...
+..###.###..
+.###...###.
+###.....###
+##.......##`),
+  check: glyph(`
+.........##
+........###
+.......###.
+##....###..
+###..###...
+.######....
+..####.....
+...##......`),
+};
+
+let cardArt = '';
+
+/** Hub card: a chick half painted on its pegboard, made with the pegs, frame, pots and brush of the game. */
 export function renderPixelPalsCardArtSvg(): string {
-  return `<svg viewBox="0 0 360 220" aria-hidden="true">
-    <defs>
-      <linearGradient id="ppCardBg" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#FFE6F3"/>
-        <stop offset="55%" stop-color="#FFF4D1"/>
-        <stop offset="100%" stop-color="#C8F0FF"/>
-      </linearGradient>
-    </defs>
-    <rect width="360" height="220" rx="28" fill="url(#ppCardBg)"/>
-
-    <!-- Crisp pixel board easel card -->
-    <rect x="44" y="24" width="184" height="172" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="4"/>
-
-    <!-- Cute pixel heart / smiling pal (7x7 grid, 20px cells starting at x=66, y=40) -->
-    <g>
-      <!-- Row 0 -->
-      <rect x="86" y="40" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="106" y="40" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="146" y="40" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="166" y="40" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <!-- Row 1 -->
-      <rect x="66" y="60" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="86" y="60" width="20" height="20" fill="#FFC2D4" rx="2"/>
-      <rect x="106" y="60" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="126" y="60" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="146" y="60" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="166" y="60" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="186" y="60" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <!-- Row 2 (cute eyes!) -->
-      <rect x="66" y="80" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="86" y="80" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="106" y="80" width="20" height="20" fill="#262438" rx="2"/>
-      <rect x="126" y="80" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="146" y="80" width="20" height="20" fill="#262438" rx="2"/>
-      <rect x="166" y="80" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="186" y="80" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <!-- Row 3 (partially unpainted numbered cells showing gameplay!) -->
-      <rect x="66" y="100" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="86" y="100" width="20" height="20" fill="#FFD93D" rx="2"/>
-      <rect x="106" y="100" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="126" y="100" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="146" y="100" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="166" y="100" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <rect x="186" y="100" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <!-- Row 4 -->
-      <rect x="86" y="120" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="106" y="120" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="126" y="120" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <rect x="146" y="120" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <rect x="166" y="120" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <!-- Row 5 & 6 -->
-      <rect x="106" y="140" width="20" height="20" fill="#FF5D8F" rx="2"/>
-      <rect x="126" y="140" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <rect x="146" y="140" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <rect x="126" y="160" width="20" height="20" fill="#FFE6EF" stroke="#CBD5E1" stroke-width="1.5" rx="2"/>
-      <!-- Numbers inside unpainted cells -->
-      <g font-family="Fredoka, Nunito, sans-serif" font-weight="900" font-size="11" fill="#475569" text-anchor="middle">
-        <text x="176" y="114">1</text>
-        <text x="196" y="114">1</text>
-        <text x="136" y="134">1</text>
-        <text x="156" y="134">1</text>
-        <text x="176" y="134">1</text>
-        <text x="136" y="154">1</text>
-        <text x="156" y="154">1</text>
-        <text x="136" y="174">1</text>
-      </g>
+  if (cardArt) return cardArt;
+  const { cols, rows, palette, composite } = parsePicture(getPicture('farm-chick'));
+  const cell = 16;
+  const board = { x: 104, y: 36, w: cell * cols, h: cell * rows };
+  const symbols = palette
+    .map(
+      ({ index, hex }) =>
+        `<symbol id="ppCard-peg${index}" viewBox="0 0 48 48">${shapesToSvg(pegShapes(hex))}</symbol><symbol id="ppCard-hole${index}" viewBox="0 0 48 48">${shapesToSvg(holeShapes({ hex, tone: DAY, selected: false, tinted: true }))}</symbol>`
+    )
+    .join('');
+  let cells = '';
+  composite.forEach((c, i) => {
+    const x = i % cols;
+    const y = Math.floor(i / cols);
+    const px = board.x + x * cell;
+    const py = board.y + y * cell;
+    if (c < 0) cells += `<circle cx="${px + cell / 2}" cy="${py + cell / 2}" r="1.8" fill="${DAY.hole}"/>`;
+    else cells += `<use href="#ppCard-${x + y > 10 ? 'hole' : 'peg'}${c}" x="${px}" y="${py}" width="${cell}" height="${cell}"/>`;
+  });
+  let holes = '';
+  for (let y = 12; y < 220; y += 24) for (let x = 12; x < 360; x += 24) holes += circle(x, y, 2.6);
+  cardArt = `<svg viewBox="0 0 360 220" aria-hidden="true">
+    <defs>${symbols}<clipPath id="ppCard-clip"><rect width="360" height="220" rx="28"/></clipPath></defs>
+    <g clip-path="url(#ppCard-clip)">
+      <rect width="360" height="220" fill="#bfe8df"/><path d="${holes}" fill="#8fcabd"/>
+      ${shapesToSvg(frameShapes(board.x, board.y, board.w, board.h, 16))}
+      ${cells}
+      <path d="M0 196H360V220H0Z" fill="#dba764"/><path d="M0 196H360" stroke="#6d4323" stroke-width="3"/><path d="M12 204H150M190 204H340" stroke="#f0c88e" stroke-width="3" stroke-linecap="round"/>
+      ${placeSvg(potShapes('#ee6c4d', 0.8), 8, 116, 1.72)}
+      ${placeSvg(potShapes('#ffd93d', 0.45), 268, 116, 1.72)}
+      ${placeSvg(TOOLS.classic, board.x + 6.6 * cell, board.y + 4.2 * cell, 2)}
     </g>
-
-    <!-- Numbered colorful swatch palette on right -->
-    <g transform="translate(268, 48)">
-      <circle cx="0" cy="0" r="22" fill="#FF5D8F" stroke="#FFFFFF" stroke-width="4"/>
-      <circle cx="0" cy="0" r="26" fill="none" stroke="#FFD93D" stroke-width="3.5" stroke-dasharray="110 60"/>
-      <text x="0" y="6" text-anchor="middle" font-family="Fredoka, Nunito, sans-serif" font-weight="900" font-size="18" fill="#FFFFFF">1</text>
-
-      <circle cx="28" cy="46" r="20" fill="#FFD93D" stroke="#FFFFFF" stroke-width="3.5"/>
-      <text x="28" y="52" text-anchor="middle" font-family="Fredoka, Nunito, sans-serif" font-weight="900" font-size="16" fill="#2C3A47">2</text>
-
-      <circle cx="0" cy="92" r="20" fill="#4CC9F0" stroke="#FFFFFF" stroke-width="3.5"/>
-      <text x="0" y="98" text-anchor="middle" font-family="Fredoka, Nunito, sans-serif" font-weight="900" font-size="16" fill="#FFFFFF">3</text>
-
-      <circle cx="28" cy="136" r="20" fill="#52D674" stroke="#FFFFFF" stroke-width="3.5"/>
-      <text x="28" y="142" text-anchor="middle" font-family="Fredoka, Nunito, sans-serif" font-weight="900" font-size="16" fill="#FFFFFF">4</text>
-    </g>
-
-    <!-- Floating magic sparkles -->
-    <path d="M24 62 L27 54 L30 62 L38 65 L30 68 L27 76 L24 68 L16 65 Z" fill="#FFD93D" stroke="#D98B00" stroke-width="1.4"/>
-    <path d="M236 168 L239 160 L242 168 L250 171 L242 174 L239 182 L236 174 L228 171 Z" fill="#9B5DE5" stroke="#FFFFFF" stroke-width="1.4"/>
-    <circle cx="318" cy="36" r="7" fill="#FF8FAB" opacity="0.7"/>
   </svg>`;
+  return cardArt;
 }

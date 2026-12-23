@@ -1,355 +1,272 @@
 import { audioManager } from '../../core/audio';
-import { getProfileDef } from '../../core/profiles';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS, renderAvatarSvg } from '../../ui/icons';
+import { renderAvatarSvg } from '../../ui/icons';
+import { getTheme, subscribeTheme } from '../../ui/theme';
 import { PIXEL_EFFECTS } from './effects';
-import {
-  LEVELS_PER_WORLD,
-  TOTAL_PIXEL_LEVELS,
-  TWIST_BADGES,
-  WORLD_THEMES,
-  getWorldLevels,
-  getWorldTheme,
-} from './levels';
+import { paintFramed, type Showing } from './framed';
+import { CONTROL_ICONS } from './icons';
+import { LEVELS_PER_WORLD, TOTAL_PIXEL_LEVELS, WORLD_THEMES, getWorldLevels } from './levels';
+import type { FrameKind } from './pegs';
 import { getPicture } from './pictures';
-import { drawPictureThumbnail } from './renderer';
-import type { WorldId } from './types';
+import { CROWN, FRAME, PADLOCK, STAR, TOOLS, TWISTS, WORLD_KITS, wallVars } from './props';
+import { objectSvg } from './shapes';
+import { releaseCanvases } from './sprites';
+import type { LevelDef, WorldId } from './types';
+import { starsHtml } from './ui';
 import { pixelWorldMusic } from './worldMusic';
 
 export interface PixelWorldShelfOptions {
   container: HTMLElement;
   profileId: ProfileId;
   initialWorldId: WorldId | null;
-  onSelectLevel: (levelId: number, worldId: WorldId) => void;
+  /** The picture the child comes back from, so the keyboard carries on there. */
+  initialLevelId: number | null;
+  onSelectLevel: (levelId: number) => void;
   onOpenMuseum: (worldId: WorldId) => void;
   onOpenBrushes: () => void;
   onExitToHub: () => void;
   onOpenParentGate: () => void;
 }
 
+type Progress = ReturnType<typeof appStore.getProfile>['pixelPals'];
+
 export function mountPixelWorldShelfView({
   container,
   profileId,
   initialWorldId,
+  initialLevelId,
   onSelectLevel,
   onOpenMuseum,
   onOpenBrushes,
   onExitToHub,
   onOpenParentGate,
 }: PixelWorldShelfOptions): () => void {
-  let selectedWorld: WorldId | null = initialWorldId;
+  let world = initialWorldId;
+  const progress = () => appStore.getProfile(profileId).pixelPals;
 
-  const syncMusic = () => {
-    const state = appStore.getState();
-    pixelWorldMusic.start(selectedWorld ?? 1, state.pixelPalsWorldMusic);
+  container.innerHTML = `
+    <div class="pp-root pp-studio">
+      <header class="pp-bar">
+        <div class="pp-bar-who">
+          <button class="pp-btn" type="button" data-act="back"></button>
+          <span class="pp-avatar" aria-hidden="true">${renderAvatarSvg(profileId)}</span>
+          <span class="pp-count" role="group" aria-label="Stars"><span class="pp-ico">${objectSvg(STAR)}</span><b data-count="stars"></b></span>
+        </div>
+        <div class="pp-bar-doors">
+          <button class="pp-door pp-museum-btn" type="button" data-act="museum" aria-label="Museum"><span class="pp-ico">${objectSvg(FRAME)}</span><b data-count="museum"></b></button>
+          <button class="pp-door pp-brush-btn" type="button" data-act="brush" aria-label="Brushes"><span class="pp-ico" data-tool></span><b data-count="brushes"></b></button>
+        </div>
+        <div class="pp-bar-sound">
+          <button class="pp-btn" type="button" data-act="music" aria-label="Music"></button>
+          <button class="pp-btn" type="button" data-act="sound" aria-label="Sound"></button>
+          <button class="pp-btn" type="button" data-act="parent" aria-label="Parent settings">${CONTROL_ICONS.gear}</button>
+        </div>
+      </header>
+      <main class="pp-room"></main>
+    </div>
+  `;
+
+  const root = container.querySelector<HTMLElement>('.pp-studio')!;
+  const room = container.querySelector<HTMLElement>('.pp-room')!;
+  const act = (name: string) => container.querySelector<HTMLButtonElement>(`[data-act="${name}"]`)!;
+  const count = (name: string, text: string) => {
+    container.querySelector<HTMLElement>(`[data-count="${name}"]`)!.textContent = text;
   };
 
-  const render = () => {
+  const renderRoom = () => {
+    const prog = progress();
+    releaseCanvases(room);
+    root.classList.toggle('pp-wall', world !== null);
+    root.setAttribute('style', world === null ? '' : wallVars(world));
+    room.innerHTML = world === null ? shelfHtml(prog) : galleryHtml(world, prog);
+    room.scrollTop = 0;
+    const dark = getTheme() === 'dark';
+    room.querySelectorAll<HTMLCanvasElement>('canvas').forEach((canvas) => {
+      const { pic, showing, frame, level } = canvas.dataset;
+      paintFramed(canvas, getPicture(pic!), {
+        showing: showing as Showing,
+        frame: frame as FrameKind,
+        dark,
+        progress: level ? prog.snapshotsByLevel[Number(level)] : null,
+      });
+    });
+    const back = act('back');
+    back.innerHTML = world === null ? CONTROL_ICONS.home : CONTROL_ICONS.back;
+    back.setAttribute('aria-label', world === null ? 'Home' : 'Worlds');
+  };
+
+  const toggle = (name: string, on: boolean, icons: readonly [on: string, off: string]) => {
+    const btn = act(name);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.innerHTML = on ? icons[0] : icons[1];
+  };
+
+  const syncBar = () => {
     const state = appStore.getState();
-    const profileDef = getProfileDef(profileId);
-    const prog = state.profiles[profileId].pixelPals;
-    const earnedTotal = Object.values(prog.starsByLevel).reduce((s, n) => s + n, 0);
-    const completedCount = Object.keys(prog.starsByLevel).length;
+    const prog = progress();
+    const stars = Object.values(prog.starsByLevel);
+    count('stars', `${stars.reduce((sum, n) => sum + n, 0)}/${TOTAL_PIXEL_LEVELS * 3}`);
+    count('museum', `${stars.length}/${TOTAL_PIXEL_LEVELS}`);
+    count('brushes', `${prog.unlockedEffectIds.length}/${PIXEL_EFFECTS.length}`);
+    container.querySelector('[data-tool]')!.innerHTML = objectSvg(TOOLS[prog.selectedEffectId as keyof typeof TOOLS] ?? TOOLS.classic);
+    toggle('music', state.pixelPalsWorldMusic, [CONTROL_ICONS.musicOn, CONTROL_ICONS.musicOff]);
+    toggle('sound', !state.audio.muted, [CONTROL_ICONS.soundOn, CONTROL_ICONS.soundOff]);
+  };
 
-    container.innerHTML = `
-      <div class="screen pp-map-screen ${selectedWorld ? 'pp-gallery-mode' : ''}">
-        <div class="top-bar pp-top-bar">
-          <div class="top-left-group">
-            <button class="icon-btn pp-back-btn" type="button" aria-label="${selectedWorld ? 'Worlds' : 'Home'}">
-              ${selectedWorld ? ICONS.back : ICONS.home}
-            </button>
-            <div
-              class="avatar-pill static-pill"
-              style="--pill-border: ${profileDef.borderColor}; --pill-bg: ${profileDef.softBg};"
-            >
-              <span class="avatar-pill-icon">${renderAvatarSvg(profileId)}</span>
-            </div>
-            <div class="pp-star-counter">
-              <span class="inline-star">${ICONS.starFilled}</span>
-              <span>${earnedTotal}/${TOTAL_PIXEL_LEVELS * 3}</span>
-            </div>
-          </div>
+  const enter = (next: WorldId | null) => {
+    const from = world;
+    world = next;
+    pixelWorldMusic.setWorld(next ?? 1);
+    renderRoom();
+    const target = room.querySelector<HTMLElement>(next === null ? `[data-world="${from}"]` : '.is-next') ?? room.querySelector<HTMLElement>('[data-level]');
+    target?.focus({ preventScroll: true });
+  };
 
-          <div class="top-actions">
-            <button class="pp-pill-action pp-museum-btn" type="button" aria-label="Pixel Museum">
-              <span>🖼️</span>
-              <span class="pp-pill-num">${completedCount}/${TOTAL_PIXEL_LEVELS}</span>
-            </button>
-            <button class="pp-pill-action pp-brush-btn" type="button" aria-label="Paint Brushes">
-              <span>🖌️</span>
-              <span class="pp-pill-num">${prog.unlockedEffectIds.length}/${PIXEL_EFFECTS.length}</span>
-            </button>
-            <button class="icon-btn pp-music-btn ${state.pixelPalsWorldMusic ? 'active' : ''}" type="button" aria-label="Toggle World Music">
-              ${state.pixelPalsWorldMusic ? '🎵' : '🔇'}
-            </button>
-            <button class="icon-btn mute-btn" type="button" aria-label="Toggle Sound">
-              ${state.audio.muted ? ICONS.soundOff : ICONS.soundOn}
-            </button>
-            <button class="icon-btn gear-btn" type="button" aria-label="Parent Settings">
-              ${ICONS.gear}
-            </button>
-          </div>
-        </div>
-
-        <div class="pp-map-body">
-          ${selectedWorld === null ? renderWorldShelf(prog) : renderWorldGallery(selectedWorld, prog)}
-        </div>
-      </div>
-    `;
-
-    // Paint crisp mini pixel-art previews onto shelf & gallery canvases
-    container.querySelectorAll<HTMLCanvasElement>('.pp-shelf-preview').forEach((canvas) => {
-      const picId = canvas.dataset.pic;
-      const locked = canvas.dataset.locked === '1';
-      const ctx = canvas.getContext('2d');
-      if (!picId || !ctx) return;
-      drawPictureThumbnail(ctx, getPicture(picId), canvas.width, canvas.height, {
-        silhouette: locked,
-      });
-    });
-
-    container.querySelectorAll<HTMLCanvasElement>('.pp-frame-canvas').forEach((canvas) => {
-      const picId = canvas.dataset.pic;
-      const mode = canvas.dataset.mode; // 'done' | 'silhouette' | 'mystery'
-      const ctx = canvas.getContext('2d');
-      if (!picId || !ctx) return;
-      drawPictureThumbnail(ctx, getPicture(picId), canvas.width, canvas.height, {
-        silhouette: mode === 'silhouette',
-        mystery: mode === 'mystery',
-      });
-    });
-
-    // Wire top bar
-    container.querySelector('.pp-back-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      if (selectedWorld !== null) {
-        selectedWorld = null;
-        pixelWorldMusic.setWorld(1);
-        render();
-      } else {
-        onExitToHub();
-      }
-    });
-
-    container.querySelector('.pp-museum-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenMuseum(selectedWorld ?? 1);
-    });
-
-    container.querySelector('.pp-brush-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenBrushes();
-    });
-
-    container.querySelector('.pp-music-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
+  const actions: Record<string, () => void> = {
+    back: () => (world === null ? onExitToHub() : enter(null)),
+    museum: () => onOpenMuseum(world ?? 1),
+    brush: onOpenBrushes,
+    parent: onOpenParentGate,
+    music: () => {
       const next = !appStore.getState().pixelPalsWorldMusic;
       appStore.setPixelPalsWorldMusic(next);
       pixelWorldMusic.setEnabled(next);
-      audioManager.playTap();
-    });
+    },
+  };
 
-    container.querySelector('.mute-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
+  root.addEventListener('click', (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>('button');
+    if (!btn || btn.disabled) return;
+    audioManager.unlock();
+    const { act: name, world: worldId, level } = btn.dataset;
+    if (name === 'sound') {
       const muted = appStore.toggleMute();
       audioManager.applySettings(appStore.getState().audio);
       pixelWorldMusic.setEnabled(appStore.getState().pixelPalsWorldMusic);
       if (!muted) audioManager.playTap();
-    });
-
-    container.querySelector('.gear-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenParentGate();
-    });
-
-    // Wire world cards
-    container.querySelectorAll<HTMLButtonElement>('.pp-world-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        audioManager.unlock();
-        if (card.classList.contains('locked')) {
-          audioManager.playWrongBoop();
-          return;
-        }
-        audioManager.playTap();
-        const wId = Number(card.dataset.world) as WorldId;
-        selectedWorld = wId;
-        pixelWorldMusic.setWorld(wId);
-        render();
-      });
-    });
-
-    // Wire picture frames
-    container.querySelectorAll<HTMLButtonElement>('.pp-gallery-frame.unlocked').forEach((frame) => {
-      frame.addEventListener('click', () => {
-        audioManager.unlock();
-        audioManager.playTap();
-        const lvlId = Number(frame.dataset.level);
-        if (selectedWorld) onSelectLevel(lvlId, selectedWorld);
-      });
-    });
-
-    container.querySelector('.pp-gallery-museum-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      if (selectedWorld) onOpenMuseum(selectedWorld);
-    });
-  };
-
-  syncMusic();
-  render();
-  const unsub = appStore.subscribe(() => {
-    pixelWorldMusic.setEnabled(appStore.getState().pixelPalsWorldMusic);
-    render();
+      return;
+    }
+    if (btn.classList.contains('is-locked')) {
+      audioManager.playWrongBoop();
+      return;
+    }
+    audioManager.playTap();
+    if (name) actions[name]();
+    else if (worldId) enter(Number(worldId) as WorldId);
+    else if (level) onSelectLevel(Number(level));
   });
 
+  pixelWorldMusic.start(world ?? 1, appStore.getState().pixelPalsWorldMusic);
+  renderRoom();
+  syncBar();
+  if (initialLevelId !== null) {
+    room.querySelector<HTMLElement>(`[data-level="${initialLevelId}"]`)?.focus({ preventScroll: true });
+  }
+
+  let shown = progress();
+  const unsubStore = appStore.subscribe(() => {
+    pixelWorldMusic.setEnabled(appStore.getState().pixelPalsWorldMusic);
+    syncBar();
+    const prog = progress();
+    const stale =
+      prog.starsByLevel !== shown.starsByLevel ||
+      prog.snapshotsByLevel !== shown.snapshotsByLevel ||
+      prog.highestUnlockedLevel !== shown.highestUnlockedLevel;
+    shown = prog;
+    if (stale) renderRoom();
+  });
+  const unsubTheme = subscribeTheme(renderRoom);
+
   return () => {
-    unsub();
+    unsubStore();
+    unsubTheme();
+    releaseCanvases(room);
   };
 }
 
-function renderWorldShelf(prog: ReturnType<typeof appStore.getProfile>['pixelPals']): string {
-  return `
-    <div class="pp-world-grid">
-      ${WORLD_THEMES.map((w) => {
-        const levels = getWorldLevels(w.id);
-        const firstLevelId = levels[0].levelId;
-        const unlocked = prog.highestUnlockedLevel >= firstLevelId;
-        const worldStars = levels.reduce((s, l) => s + (prog.starsByLevel[l.levelId] ?? 0), 0);
-        const bossDone = (prog.starsByLevel[levels[LEVELS_PER_WORLD - 1].levelId] ?? 0) >= 1;
-        // Pick boss preview if cleared, otherwise first level of world
-        const previewPicId = bossDone ? levels[LEVELS_PER_WORLD - 1].pictureId : levels[0].pictureId;
-        const isDark = w.id === 6;
+const canvasHtml = (level: LevelDef, side: number, showing: Showing, frame: FrameKind, resume = false): string =>
+  `<canvas width="${side}" height="${side}" data-pic="${level.pictureId}" data-showing="${showing}" data-frame="${frame}"${
+    resume ? ` data-level="${level.levelId}"` : ''
+  } aria-hidden="true"></canvas>`;
 
-        return `
-          <button
-            class="pp-world-card ${unlocked ? 'unlocked' : 'locked'} ${isDark ? 'dark' : ''}"
-            type="button"
-            data-world="${w.id}"
-            style="--w-grad: ${w.gradient}; --w-accent: ${w.accent};"
-            aria-label="World ${w.id}: ${w.title}"
-          >
-            <div class="pp-world-num-pill">${w.emoji}</div>
-            ${
-              unlocked
-                ? bossDone
-                  ? '<div class="pp-world-crown-badge">👑</div>'
-                  : ''
-                : `<div class="pp-world-lock-badge">${ICONS.lock}</div>`
-            }
-            <div class="pp-world-preview-wrap">
-              <canvas
-                class="pp-shelf-preview"
-                data-pic="${previewPicId}"
-                data-locked="${unlocked ? '0' : '1'}"
-                width="104"
-                height="104"
-              ></canvas>
-            </div>
-            <div class="pp-world-dots">
-              ${levels
-                .map((l) => {
-                  const st = prog.starsByLevel[l.levelId] ?? 0;
-                  return `<span class="pp-w-dot ${st >= 1 ? 'done' : ''} ${st === 3 ? 'gold' : ''}"></span>`;
-                })
-                .join('')}
-            </div>
-            <div class="pp-world-stars">
-              <span class="inline-star">${ICONS.starFilled}</span>
-              <span>${worldStars}/${LEVELS_PER_WORLD * 3}</span>
-            </div>
-          </button>
-        `;
-      }).join('')}
-    </div>
-  `;
+const ico = (name: string, art: string): string => `<span class="${name}" aria-hidden="true">${art}</span>`;
+
+/** A shelf unit with one bay per world. */
+function shelfHtml(prog: Progress): string {
+  const bays = WORLD_THEMES.map((w) => {
+    const levels = getWorldLevels(w.id);
+    const boss = levels[LEVELS_PER_WORLD - 1];
+    const starsOf = (l: LevelDef) => prog.starsByLevel[l.levelId] ?? 0;
+    const unlocked = prog.highestUnlockedLevel >= levels[0].levelId;
+    const bossDone = starsOf(boss) >= 1;
+    const stars = levels.reduce((sum, l) => sum + starsOf(l), 0);
+    const kit = WORLD_KITS[w.id];
+    const front = bossDone ? boss : levels[0];
+    const showing: Showing = starsOf(front) >= 1 ? 'done' : 'sketch';
+    return `
+      <button class="pp-bay pp-wall ${unlocked ? '' : 'is-locked'}" type="button" data-world="${w.id}" style="${wallVars(w.id)}"
+        aria-label="${w.title}, ${unlocked ? `${stars} of ${LEVELS_PER_WORLD * 3} stars` : 'locked'}">
+        <span class="pp-bay-scene">
+          ${ico('pp-bay-emblem', objectSvg(kit.emblem))}
+          <span class="pp-bay-picture">
+            ${unlocked ? canvasHtml(front, 264, showing, bossDone ? 'gold' : 'wood') : ''}
+            ${bossDone ? ico('pp-crown', objectSvg(CROWN)) : ''}
+          </span>
+          ${ico('pp-bay-props', kit.props.map((p) => objectSvg(p)).join(''))}
+          ${unlocked ? '' : ico('pp-blind', objectSvg(PADLOCK))}
+        </span>
+        <span class="pp-rail">
+          <span class="pp-row-pegs">${levels.map((l) => `<i data-stars="${starsOf(l)}"></i>`).join('')}</span>
+          <span class="pp-rail-stars">${objectSvg(STAR)}<b>${stars}/${LEVELS_PER_WORLD * 3}</b></span>
+        </span>
+      </button>`;
+  });
+  return `<div class="pp-cabinet">${bays.join('')}</div>`;
 }
 
-function renderWorldGallery(
-  worldId: WorldId,
-  prog: ReturnType<typeof appStore.getProfile>['pixelPals']
-): string {
-  const theme = getWorldTheme(worldId);
+/** One world's wall with its six pictures. */
+function galleryHtml(worldId: WorldId, prog: Progress): string {
   const levels = getWorldLevels(worldId);
-  const worldStars = levels.reduce((s, l) => s + (prog.starsByLevel[l.levelId] ?? 0), 0);
-  const isDark = worldId === 6;
-
+  const stars = levels.reduce((sum, l) => sum + (prog.starsByLevel[l.levelId] ?? 0), 0);
+  const kit = WORLD_KITS[worldId];
+  const pictures = levels.map((level) => {
+    const unlocked = level.levelId <= prog.highestUnlockedLevel;
+    const earned = prog.starsByLevel[level.levelId] ?? 0;
+    const done = earned >= 1;
+    const started = unlocked && Boolean(prog.snapshotsByLevel[level.levelId]);
+    const showing: Showing = !unlocked ? 'empty' : done ? 'done' : level.twists.includes('mystery') ? 'mystery' : 'sketch';
+    const twists = level.twists.filter((t) => t !== 'classic');
+    const badge = !unlocked
+      ? ico('pp-lock', objectSvg(PADLOCK))
+      : started
+        ? ico('pp-go is-started', objectSvg(TOOLS.classic))
+        : done
+          ? ''
+          : ico('pp-go', CONTROL_ICONS.play);
+    const status = !unlocked ? 'locked' : done ? `${earned} of 3 stars` : started ? 'started' : 'new';
+    return `
+      <button class="pp-picture ${unlocked && !done ? 'is-next' : ''}" type="button" data-level="${level.levelId}" ${unlocked ? '' : 'disabled'}
+        aria-label="Picture ${level.index}, ${status}">
+        <span class="pp-picture-art">
+          ${canvasHtml(level, 320, showing, !unlocked ? 'plain' : earned === 3 ? 'gold' : 'wood', started)}
+          ${level.isBoss ? ico('pp-crown', objectSvg(CROWN)) : ''}
+          ${badge}
+        </span>
+        <span class="pp-plaque">
+          <b>${level.index}</b>
+          ${twists.length ? ico('pp-plaque-twists', twists.map((t) => objectSvg(TWISTS[t])).join('')) : ''}
+          ${starsHtml(earned)}
+        </span>
+      </button>`;
+  });
   return `
-    <div
-      class="pp-gallery-card ${isDark ? 'dark' : ''}"
-      style="--w-grad: ${theme.gradient}; --w-accent: ${theme.accent};"
-    >
-      <div class="pp-gallery-header">
-        <div class="pp-gallery-world-pill">
-          <span class="pp-gallery-emoji">${theme.emoji}</span>
-          <span class="pp-gallery-world-num">${worldId}</span>
-        </div>
-        <div class="pp-gallery-stars-pill">
-          <span class="inline-star">${ICONS.starFilled}</span>
-          <span>${worldStars}/${LEVELS_PER_WORLD * 3}</span>
-        </div>
-        <button class="pp-gallery-museum-btn" type="button" aria-label="Open Museum">
-          <span>🖼️</span>
-        </button>
+    <div class="pp-gallery">
+      <div class="pp-sign" aria-hidden="true">
+        ${ico('pp-sign-emblem', objectSvg(kit.emblem))}
+        <b>${worldId}</b>
+        <span class="pp-rail-stars">${objectSvg(STAR)}<b>${stars}/${LEVELS_PER_WORLD * 3}</b></span>
       </div>
-
-      <div class="pp-frame-grid">
-        ${levels
-          .map((lvl) => {
-            const unlocked = lvl.levelId <= prog.highestUnlockedLevel;
-            const stars = prog.starsByLevel[lvl.levelId] ?? 0;
-            const done = stars >= 1;
-            const isGold = stars === 3;
-            const isNext = unlocked && !done;
-            const hasResume = Boolean(prog.snapshotsByLevel[lvl.levelId]);
-            const isMystery = lvl.twists.includes('mystery') && !done;
-            const mode = done ? 'done' : isMystery ? 'mystery' : 'silhouette';
-            const twistIcons = lvl.twists
-              .filter((t) => t !== 'classic')
-              .map((t) => TWIST_BADGES[t])
-              .join('');
-
-            return `
-              <button
-                class="pp-gallery-frame ${unlocked ? 'unlocked' : 'locked'} ${done ? 'done' : ''} ${
-                  isGold ? 'gold' : ''
-                } ${isNext ? 'pulse' : ''} ${lvl.isBoss ? 'boss' : ''}"
-                type="button"
-                data-level="${lvl.levelId}"
-                ${unlocked ? '' : 'disabled'}
-                aria-label="Level ${lvl.levelId}"
-              >
-                <span class="pp-frame-num">${lvl.isBoss ? '👾' : lvl.index}</span>
-                ${twistIcons ? `<span class="pp-frame-twist">${twistIcons}</span>` : ''}
-                ${hasResume && unlocked ? '<span class="pp-frame-resume" title="In Progress">⏸️</span>' : ''}
-
-                <div class="pp-frame-art">
-                  ${
-                    unlocked
-                      ? `<canvas class="pp-frame-canvas" data-pic="${lvl.pictureId}" data-mode="${mode}" width="112" height="112"></canvas>`
-                      : `<span class="pp-frame-lock">${ICONS.lock}</span>`
-                  }
-                </div>
-
-                <div class="pp-frame-stars">
-                  ${[1, 2, 3]
-                    .map(
-                      (n) =>
-                        `<span class="pp-tiny-star">${
-                          n <= stars ? ICONS.starFilled : ICONS.starEmpty
-                        }</span>`
-                    )
-                    .join('')}
-                </div>
-              </button>
-            `;
-          })
-          .join('')}
-      </div>
-    </div>
-  `;
+      <div class="pp-hung">${pictures.join('')}</div>
+    </div>`;
 }

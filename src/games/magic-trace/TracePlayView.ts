@@ -1,19 +1,10 @@
 import { audioManager } from '../../core/audio';
 import { MAGIC_TRACE_CHEST_CADENCE, appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
+import { getTheme, subscribeTheme } from '../../ui/theme';
 import { openChestModal } from './ChestModal';
-import {
-  getCategoryDef,
-  getMagicTraceSheet,
-  getNextSheetId,
-  pickSurpriseSheetId,
-} from './catalog';
-import {
-  CHARACTER_GUIDES,
-  CHEST_UNLOCK_ORDER,
-  MAGIC_BRUSHES,
-} from './cosmetics';
+import { getMagicTraceSheet, getNextSheetId, pickSurpriseSheetId } from './catalog';
+import { CHARACTER_GUIDES, CHEST_UNLOCK_ORDER, MAGIC_BRUSHES } from './cosmetics';
 import {
   createMagicTraceEngine,
   handleEnginePointerDown,
@@ -22,7 +13,10 @@ import {
   tickMagicTraceEngine,
   type PointerStepEvent,
 } from './engine';
+import { MGC_ICONS, boxArt, paintBrushArt } from './icons';
 import { MagicTraceRenderer } from './renderer';
+import { stickerImage } from './stage';
+import { toolButton, trayCrayon, trayGuide } from './tools';
 import type { CharacterGuideId, MagicBrushId, Point2D } from './types';
 
 export interface TracePlayViewOptions {
@@ -33,9 +27,7 @@ export interface TracePlayViewOptions {
   onSelectSheet: (sheetId: string) => void;
 }
 
-/**
- * Interactive Guided Tracing, Connect-the-Dots & Magic Paint Reveal Gameplay View.
- */
+/** One sheet of paper on the desk: trace it, join its dots, or rub its colours free. */
 export function mountTracePlayView({
   container,
   profileId,
@@ -44,13 +36,16 @@ export function mountTracePlayView({
   onSelectSheet,
 }: TracePlayViewOptions): () => void {
   const sheet = getMagicTraceSheet(sheetId);
-  const catDef = getCategoryDef(sheet.category);
+  const written = sheet.category === 'uppercase' || sheet.category === 'lowercase' || sheet.category === 'numbers';
 
   let engine = createMagicTraceEngine({
     sheet,
     trackWidth: appStore.getState().magicTraceTrackWidth,
   });
-  const renderer = new MagicTraceRenderer();
+  const renderer = new MagicTraceRenderer(
+    getTheme() === 'dark',
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 
   let completionRecorded = false;
   let rafId: number | null = null;
@@ -59,174 +54,114 @@ export function mountTracePlayView({
   let lastFrameMs = performance.now();
   let lastNoteMs = 0;
   let lastScrubMs = 0;
-  let boardSize = 360;
   let balloonPopCount = 0;
 
   container.innerHTML = `
-    <div class="screen mt-play-screen" style="--mt-accent: ${sheet.accent}; --mt-cat-bg: ${catDef.softBg}">
-      <header class="mt-play-top-bar">
-        <div class="mt-top-left">
-          <button class="icon-btn mt-back-btn" type="button" aria-label="Back to Activities">
-            ${ICONS.back}
-          </button>
-          <div class="mt-sheet-pill">
-            <span class="mt-sheet-pill-badge">${sheet.badge}</span>
-            <span class="mt-sheet-pill-cat">${catDef.emoji}</span>
-          </div>
+    <div class="mgc-root mgc-desk mgc-play">
+      <header class="mgc-bar">
+        <button class="mgc-btn" type="button" data-do="back" aria-label="Back to sheets">${MGC_ICONS.back}</button>
+        <div class="mgc-label">${written ? sheet.badge : ''}</div>
+        <span class="mgc-gap"></span>
+        <div class="mgc-chest" role="img">
+          <span class="mgc-chest-art">${boxArt()}</span>
+          ${'<i class="mgc-pip"></i>'.repeat(MAGIC_TRACE_CHEST_CADENCE)}
         </div>
-
-        <div class="mt-top-right">
-          <div class="mt-chest-pill mt-play-chest-pill" title="Surprise Chest">
-            <span aria-hidden="true">🎁</span>
-            <span class="mt-chest-count">0/${MAGIC_TRACE_CHEST_CADENCE}</span>
-          </div>
-          <button class="icon-btn mt-replay-top-btn" type="button" aria-label="Restart Sheet">
-            🔄
-          </button>
-          <button class="pill-btn mt-surprise-top-btn" type="button" aria-label="Surprise Sheet">
-            🎲
-          </button>
-        </div>
+        <button class="mgc-btn" type="button" data-do="replay" aria-label="Start again">${MGC_ICONS.replay}</button>
+        <button class="mgc-btn" type="button" data-do="surprise" aria-label="Surprise sheet">${MGC_ICONS.dice}</button>
       </header>
-
-      <div class="mt-play-body">
-        <div class="mt-stage-column">
-          <div class="mt-canvas-frame">
-            <canvas class="mt-canvas" aria-label="${sheet.title}"></canvas>
-            <div class="mt-reveal-hint-pill" hidden>
-              <span class="mt-reveal-hand" aria-hidden="true">🖌️✨</span>
-            </div>
-          </div>
-
-          <div class="mt-celebrate-bar" hidden>
-            <button class="pill-btn mt-celeb-replay" type="button" aria-label="Play Again">
-              🔄
-            </button>
-            <button class="pill-btn mt-celeb-next" type="button" aria-label="Next Activity">
-              <span>Next</span>
-              <span aria-hidden="true">➡️</span>
-            </button>
-            <button class="pill-btn mt-celeb-surprise" type="button" aria-label="Surprise Activity">
-              🎲
-            </button>
+      <main class="mgc-work">
+        <div class="mgc-board">
+          <div class="mgc-sheet">
+            <canvas role="img" aria-label="${sheet.title}"></canvas>
+            <div class="mgc-rub" hidden>${paintBrushArt()}</div>
           </div>
         </div>
-
-        <aside class="mt-tool-dock" aria-label="Magic Brushes and Guides">
-          <div class="mt-dock-group">
-            <div class="mt-dock-label" aria-hidden="true">🖌️</div>
-            <div class="mt-dock-items mt-brush-list"></div>
-          </div>
-          <div class="mt-dock-divider" aria-hidden="true"></div>
-          <div class="mt-dock-group">
-            <div class="mt-dock-label" aria-hidden="true">⭐</div>
-            <div class="mt-dock-items mt-guide-list"></div>
-          </div>
+        <div class="mgc-after" hidden>
+          <button class="mgc-btn mgc-btn--big" type="button" data-do="replay" aria-label="Play again">${MGC_ICONS.replay}</button>
+          <button class="mgc-btn mgc-btn--big mgc-btn--main" type="button" data-do="next" aria-label="Next sheet">${MGC_ICONS.next}</button>
+          <button class="mgc-btn mgc-btn--big" type="button" data-do="surprise" aria-label="Another surprise">${MGC_ICONS.dice}</button>
+        </div>
+        <aside class="mgc-tray mgc-tray--play">
+          <div class="mgc-tools mgc-tools--brush" role="group" aria-label="Brushes"></div>
+          <div class="mgc-tools mgc-tools--guide" role="group" aria-label="Friends"></div>
         </aside>
-      </div>
+      </main>
     </div>
   `;
 
-  const canvasFrame = container.querySelector<HTMLElement>('.mt-canvas-frame')!;
-  const canvas = container.querySelector<HTMLCanvasElement>('.mt-canvas')!;
-  const ctx = canvas.getContext('2d')!;
-  const revealHintPill = container.querySelector<HTMLElement>('.mt-reveal-hint-pill')!;
-  const celebrateBar = container.querySelector<HTMLElement>('.mt-celebrate-bar')!;
-  const chestCountEl = container.querySelector<HTMLElement>('.mt-chest-count')!;
-  const brushListEl = container.querySelector<HTMLElement>('.mt-brush-list')!;
-  const guideListEl = container.querySelector<HTMLElement>('.mt-guide-list')!;
+  const root = container.querySelector<HTMLElement>('.mgc-play')!;
+  const board = root.querySelector<HTMLElement>('.mgc-board')!;
+  const canvas = root.querySelector<HTMLCanvasElement>('.mgc-sheet canvas')!;
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  const rubHint = root.querySelector<HTMLElement>('.mgc-rub')!;
+  const after = root.querySelector<HTMLElement>('.mgc-after')!;
+  const chest = root.querySelector<HTMLElement>('.mgc-chest')!;
+  if (!written) root.querySelector('.mgc-label')!.append(stickerImage(sheet.artworkId, 88));
 
-  const syncDockAndHeader = () => {
-    const state = appStore.getState();
-    const mt = state.profiles[profileId].magicTrace;
+  const progress = () => appStore.getProfile(profileId).magicTrace;
 
-    // Keep track width live if Parent Gate updated it
-    engine.trackWidth = state.magicTraceTrackWidth;
-
-    chestCountEl.textContent = `${mt.chestProgress}/${MAGIC_TRACE_CHEST_CADENCE}`;
-
-    brushListEl.innerHTML = MAGIC_BRUSHES.map((b) => {
-      const unlocked = mt.unlockedBrushIds.includes(b.id);
-      const selected = mt.selectedBrushId === b.id;
-      return `
-        <button
-          class="mt-tool-btn ${selected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'}"
-          type="button"
-          data-brush="${b.id}"
-          style="background: ${unlocked ? b.swatchGradient : '#E2E8F0'}"
-          aria-label="${b.label}${unlocked ? '' : ' (Locked)'}"
-          title="${b.label}"
-        >
-          <span>${unlocked ? b.emoji : '🎁'}</span>
-        </button>
-      `;
-    }).join('');
-
-    guideListEl.innerHTML = CHARACTER_GUIDES.map((g) => {
-      const unlocked = mt.unlockedGuideIds.includes(g.id);
-      const selected = mt.selectedGuideId === g.id;
-      return `
-        <button
-          class="mt-tool-btn ${selected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'}"
-          type="button"
-          data-guide="${g.id}"
-          style="background: ${unlocked ? g.softBg : '#E2E8F0'}; border-color: ${selected ? g.accent : 'transparent'}"
-          aria-label="${g.label}${unlocked ? '' : ' (Locked)'}"
-          title="${g.label}"
-        >
-          <span>${unlocked ? g.emoji : '🎁'}</span>
-        </button>
-      `;
-    }).join('');
-
-    brushListEl.querySelectorAll<HTMLButtonElement>('.mt-tool-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.brush!;
-        const unlocked = appStore.getProfile(profileId).magicTrace.unlockedBrushIds.includes(id);
+  const brushes = MAGIC_BRUSHES.map((b) =>
+    toolButton(root.querySelector('.mgc-tools--brush')!, {
+      id: b.id,
+      kind: 'brush',
+      label: b.label,
+      image: () => trayCrayon(b.id),
+      onPick: () => {
+        const unlocked = progress().unlockedBrushIds.includes(b.id);
         if (unlocked) {
           audioManager.playTap();
-          appStore.setMagicTraceBrush(profileId, id);
+          appStore.setMagicTraceBrush(profileId, b.id);
         } else {
           audioManager.playWrongBoop();
-          btn.classList.remove('is-wiggle');
-          void btn.offsetWidth;
-          btn.classList.add('is-wiggle');
         }
-      });
-    });
-
-    guideListEl.querySelectorAll<HTMLButtonElement>('.mt-tool-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.guide!;
-        const unlocked = appStore.getProfile(profileId).magicTrace.unlockedGuideIds.includes(id);
+        return unlocked;
+      },
+    })
+  );
+  const guides = CHARACTER_GUIDES.map((g) =>
+    toolButton(root.querySelector('.mgc-tools--guide')!, {
+      id: g.id,
+      kind: 'guide',
+      label: g.label,
+      image: () => trayGuide(g.id),
+      onPick: () => {
+        const unlocked = progress().unlockedGuideIds.includes(g.id);
         if (unlocked) {
           audioManager.playTap();
-          appStore.setMagicTraceGuide(profileId, id);
+          appStore.setMagicTraceGuide(profileId, g.id);
         } else {
           audioManager.playWrongBoop();
-          btn.classList.remove('is-wiggle');
-          void btn.offsetWidth;
-          btn.classList.add('is-wiggle');
         }
-      });
-    });
+        return unlocked;
+      },
+    })
+  );
+
+  const syncTools = () => {
+    const mt = progress();
+    // The parent settings can change the track width while a sheet is open.
+    engine.trackWidth = appStore.getState().magicTraceTrackWidth;
+    chest.setAttribute('aria-label', `Surprise box, ${mt.chestProgress} of ${MAGIC_TRACE_CHEST_CADENCE}`);
+    chest.querySelectorAll('.mgc-pip').forEach((pip, i) => pip.classList.toggle('is-on', i < mt.chestProgress));
+    for (const b of brushes) b.sync(mt.unlockedBrushIds.includes(b.id), mt.selectedBrushId === b.id);
+    for (const g of guides) g.sync(mt.unlockedGuideIds.includes(g.id), mt.selectedGuideId === g.id);
   };
 
-  const syncPhaseUi = () => {
-    revealHintPill.hidden = engine.phase !== 'magic-reveal';
-    celebrateBar.hidden = engine.phase !== 'celebrating';
+  const syncPhase = () => {
+    rubHint.hidden = engine.phase !== 'magic-reveal' || engine.isPointerDown;
+    after.hidden = engine.phase !== 'celebrating';
   };
 
   const resize = () => {
-    const rect = canvasFrame.getBoundingClientRect();
-    const raw = Math.floor(Math.min(rect.width || 340, rect.height || 340));
-    boardSize = Math.max(220, Math.min(680, raw));
+    const raw = Math.floor(Math.min(board.clientWidth || 340, board.clientHeight || 340));
+    const size = Math.max(220, Math.min(680, raw));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(boardSize * dpr);
-    canvas.height = Math.round(boardSize * dpr);
-    canvas.style.width = `${boardSize}px`;
-    canvas.style.height = `${boardSize}px`;
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderer.resize(size, dpr);
   };
 
   const toNormalized = (e: PointerEvent): Point2D => {
@@ -243,25 +178,21 @@ export function mountTracePlayView({
     if (ev.balloonPopped) {
       balloonPopCount += 1;
       audioManager.playBalloonPop(balloonPopCount);
-      renderer.spawnPopBurst(
-        { x: ev.balloonPopped.x, y: ev.balloonPopped.y },
-        boardSize,
-        ev.balloonPopped.color
-      );
+      renderer.spawnPopBurst(ev.balloonPopped, ev.balloonPopped.color);
       return;
     }
 
     if (ev.dotConnected && ev.dotPoint) {
       audioManager.playTraceStrokeDone(engine.connectedDots);
-      renderer.spawnSparkles(ev.dotPoint, boardSize, 10, sheet.accent);
+      renderer.spawnSparkles(ev.dotPoint, 10, sheet.accent);
     } else if (ev.strokeCompleted && ev.snappedPoint) {
       audioManager.playTraceStrokeDone(engine.strokeIndex);
-      renderer.spawnSparkles(ev.snappedPoint, boardSize, 14, sheet.accent);
+      renderer.spawnSparkles(ev.snappedPoint, 14, sheet.accent);
     } else if (ev.advanced && ev.snappedPoint && ev.scrubCellsAdded === 0) {
       if (now - lastNoteMs >= 72) {
         lastNoteMs = now;
         audioManager.playTraceNote(engine.noteStep);
-        renderer.spawnSparkles(ev.snappedPoint, boardSize, 3);
+        renderer.spawnSparkles(ev.snappedPoint, 3);
       }
     }
 
@@ -269,21 +200,21 @@ export function mountTracePlayView({
       if (now - lastScrubMs >= 80) {
         lastScrubMs = now;
         audioManager.playMagicScrub(engine.noteStep);
-        renderer.spawnSparkles(ev.snappedPoint, boardSize, 4);
+        renderer.spawnSparkles(ev.snappedPoint, 4);
       }
     }
 
     if (ev.enteredMagicReveal) {
       audioManager.playRevealWhoosh();
-      renderer.spawnConfetti(boardSize, 20);
-      syncPhaseUi();
+      renderer.spawnConfetti(20);
+      syncPhase();
     }
 
     if (ev.sheetCompleted && !completionRecorded) {
       completionRecorded = true;
       audioManager.playTraceCelebrate();
-      renderer.spawnConfetti(boardSize, 56);
-      syncPhaseUi();
+      renderer.spawnConfetti(56);
+      syncPhase();
 
       const result = appStore.recordMagicTraceCompletion(profileId, sheet.id, CHEST_UNLOCK_ORDER);
       if (result.chestTriggered) {
@@ -302,7 +233,6 @@ export function mountTracePlayView({
   };
 
   const resetSheet = () => {
-    audioManager.playTap();
     if (chestTimer !== null) {
       window.clearTimeout(chestTimer);
       chestTimer = null;
@@ -314,7 +244,9 @@ export function mountTracePlayView({
       trackWidth: appStore.getState().magicTraceTrackWidth,
     });
     renderer.resetEffects();
-    syncPhaseUi();
+    const hadFocus = after.contains(document.activeElement);
+    syncPhase();
+    if (hadFocus) root.querySelector<HTMLElement>('.mgc-bar [data-do="replay"]')?.focus({ preventScroll: true });
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -324,75 +256,54 @@ export function mountTracePlayView({
     } catch {
       // Ignore synthetic events without active pointer
     }
-    const ev = handleEnginePointerDown(engine, toNormalized(e));
-    processEvent(ev);
+    processEvent(handleEnginePointerDown(engine, toNormalized(e)));
+    syncPhase();
   };
 
   const onPointerMove = (e: PointerEvent) => {
     if (!engine.isPointerDown) return;
     e.preventDefault();
-    const ev = handleEnginePointerMove(engine, toNormalized(e));
-    processEvent(ev);
+    processEvent(handleEnginePointerMove(engine, toNormalized(e)));
   };
 
   const onPointerUp = (e: PointerEvent) => {
     if (!engine.isPointerDown) return;
     e.preventDefault();
     handleEnginePointerUp(engine);
+    syncPhase();
+  };
+
+  const onClick = (e: MouseEvent) => {
+    const action = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do;
+    if (!action) return;
+    audioManager.playTap();
+    if (action === 'back') onBackToShelf();
+    else if (action === 'replay') resetSheet();
+    else if (action === 'next') onSelectSheet(getNextSheetId(sheet.id));
+    else if (action === 'surprise') onSelectSheet(pickSurpriseSheetId(sheet.id, progress().completedSheetIds));
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
+  root.addEventListener('click', onClick);
 
-  container.querySelector('.mt-back-btn')?.addEventListener('click', () => {
-    audioManager.playTap();
-    onBackToShelf();
-  });
-
-  container.querySelector('.mt-replay-top-btn')?.addEventListener('click', resetSheet);
-  container.querySelector('.mt-celeb-replay')?.addEventListener('click', resetSheet);
-
-  const launchSurprise = () => {
-    audioManager.playTap();
-    const done = appStore.getProfile(profileId).magicTrace.completedSheetIds;
-    onSelectSheet(pickSurpriseSheetId(sheet.id, done));
-  };
-
-  container.querySelector('.mt-surprise-top-btn')?.addEventListener('click', launchSurprise);
-  container.querySelector('.mt-celeb-surprise')?.addEventListener('click', launchSurprise);
-
-  container.querySelector('.mt-celeb-next')?.addEventListener('click', () => {
-    audioManager.playTap();
-    onSelectSheet(getNextSheetId(sheet.id));
-  });
-
-  syncDockAndHeader();
-  syncPhaseUi();
+  syncTools();
+  syncPhase();
   resize();
 
-  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
-  ro?.observe(canvasFrame);
-
-  const unsub = appStore.subscribe(() => syncDockAndHeader());
+  const observer = new ResizeObserver(resize);
+  observer.observe(board);
+  const unsubStore = appStore.subscribe(syncTools);
+  const unsubTheme = subscribeTheme((mode) => renderer.setDark(mode === 'dark'));
 
   const frame = (now: number) => {
-    const dt = Math.min(0.06, Math.max(0.001, (now - lastFrameMs) / 1000));
+    const elapsed = Math.min(0.06, Math.max(0.001, (now - lastFrameMs) / 1000));
     lastFrameMs = now;
-
-    tickMagicTraceEngine(engine, dt);
-    renderer.stepEffects(dt);
-
-    const mt = appStore.getProfile(profileId).magicTrace;
-    renderer.render(
-      ctx,
-      boardSize,
-      engine,
-      mt.selectedBrushId as MagicBrushId,
-      mt.selectedGuideId as CharacterGuideId
-    );
-
+    tickMagicTraceEngine(engine, elapsed);
+    const mt = progress();
+    renderer.render(ctx, engine, mt.selectedBrushId as MagicBrushId, mt.selectedGuideId as CharacterGuideId, elapsed);
     rafId = window.requestAnimationFrame(frame);
   };
   rafId = window.requestAnimationFrame(frame);
@@ -401,11 +312,16 @@ export function mountTracePlayView({
     if (rafId !== null) window.cancelAnimationFrame(rafId);
     if (chestTimer !== null) window.clearTimeout(chestTimer);
     closeChest?.();
-    ro?.disconnect();
-    unsub();
+    observer.disconnect();
+    unsubStore();
+    unsubTheme();
+    renderer.release();
+    canvas.width = 0;
+    canvas.height = 0;
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
+    root.removeEventListener('click', onClick);
   };
 }

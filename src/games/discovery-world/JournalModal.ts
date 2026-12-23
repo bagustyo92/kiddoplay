@@ -1,5 +1,5 @@
 import { appStore } from '../../core/storage';
-import type { DiscoveryZoneId, ProfileId } from '../../core/types';
+import type { DiscoveryLabelLang, DiscoveryZoneId, ProfileId } from '../../core/types';
 import {
   DISCOVERY_EXPERIMENTS,
   DISCOVERY_ZONES,
@@ -7,7 +7,9 @@ import {
   getLocalizedLabel,
   getZoneStars,
 } from './catalog';
-import type { DiscoveryAudioBridge } from './types';
+import { escapeHtml, holdFocus } from './dialog';
+import { CONTROLS, drawIcon, drawStarIcon, drawing } from './icons';
+import type { DiscoveryAudioBridge, DiscoveryStarDef, DiscoveryZoneDef } from './types';
 
 export interface DiscoveryJournalModalOptions {
   profileId: ProfileId;
@@ -16,13 +18,61 @@ export interface DiscoveryJournalModalOptions {
   onClose: () => void;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+function specimenCard(exp: DiscoveryStarDef, found: boolean, lang: DiscoveryLabelLang): string {
+  if (!found) {
+    const tryText = getLocalizedLabel(lang, 'Coba!', 'Try!');
+    return `
+      <li class="dw-slot">
+        <span class="dw-slot-shape">${drawStarIcon(exp)}</span>
+        <button type="button" class="dw-go" data-jump-zone="${exp.zoneId}" aria-label="Try ${escapeHtml(exp.labelEn)}">
+          ${CONTROLS.play}${tryText ? `<span>${escapeHtml(tryText)}</span>` : ''}
+        </button>
+      </li>
+    `;
+  }
+  const title = getLocalizedLabel(lang, exp.labelId, exp.labelEn);
+  const fact = getLocalizedLabel(lang, exp.factId, exp.factEn);
+  return `
+    <li class="dw-specimen" style="--dw-pin: ${exp.stampColor};">
+      <span class="dw-specimen-art">${drawStarIcon(exp)}</span>
+      <span class="dw-specimen-star">${drawing('star')}</span>
+      ${title ? `<h4>${escapeHtml(title)}</h4><p>${escapeHtml(fact)}</p>` : ''}
+    </li>
+  `;
+}
+
+function drawer(zone: DiscoveryZoneDef, earned: ReadonlySet<string>, lang: DiscoveryLabelLang): string {
+  const stars = getZoneStars(zone.id);
+  const title = getLocalizedLabel(lang, zone.labelId, zone.labelEn);
+  const tags = stars
+    .filter((s) => !s.isExperiment)
+    .map((star) => {
+      const won = earned.has(star.id);
+      return `
+        <li class="dw-pip${won ? ' is-won' : ''}" aria-label="${escapeHtml(star.labelEn)}${won ? ', done' : ''}">
+          ${drawStarIcon(star)}${drawing(won ? 'star' : 'starEmpty')}
+        </li>
+      `;
+    })
+    .join('');
+  return `
+    <section class="dw-drawer-row" aria-label="${escapeHtml(zone.labelEn)}">
+      <header class="dw-drawer-head">
+        <span class="dw-plate">
+          ${drawIcon(zone.icon)}
+          ${title ? `<h3>${escapeHtml(title)}</h3>` : ''}
+          <span class="dw-plate-count">${stars.filter((s) => earned.has(s.id)).length}/${stars.length}</span>
+        </span>
+        <ul class="dw-pips">${tags}</ul>
+      </header>
+      <ul class="dw-specimens">
+        ${stars
+          .filter((s) => s.isExperiment)
+          .map((exp) => specimenCard(exp, earned.has(exp.id), lang))
+          .join('')}
+      </ul>
+    </section>
+  `;
 }
 
 export function openDiscoveryJournalModal({
@@ -31,184 +81,60 @@ export function openDiscoveryJournalModal({
   onJumpToZone,
   onClose,
 }: DiscoveryJournalModalOptions): () => void {
-  // Clear unseen experiment badge dots immediately on open
   appStore.markDiscoveryJournalSeen(profileId);
 
+  const state = appStore.getState();
+  const progress = state.profiles[profileId].discoveryWorld;
+  const lang = state.discoveryWorldSettings.labelLang;
+  const earned = new Set(progress.earnedStarIds);
+  const found = DISCOVERY_EXPERIMENTS.filter((exp) => earned.has(exp.id)).length;
+  const title = getLocalizedLabel(lang, 'Jurnal Penemuan', 'Discovery Journal');
+
   const overlay = document.createElement('div');
-  overlay.className = 'modal-backdrop dw-modal-backdrop';
+  overlay.className = 'modal-backdrop dw-overlay';
+  overlay.innerHTML = `
+    <div class="dw-cabinet dw-journal" role="dialog" aria-modal="true" aria-label="Discovery Journal" tabindex="-1">
+      <header class="dw-cabinet-head">
+        <span class="dw-cabinet-icon">${drawing('notebook')}</span>
+        ${title ? `<h2>${escapeHtml(title)}</h2>` : ''}
+        <span class="dw-tally">${drawing('flask')}${found}/${DISCOVERY_EXPERIMENTS.length}</span>
+        <span class="dw-tally">${drawing('star')}${progress.earnedStarIds.length}/${TOTAL_DISCOVERY_STARS}</span>
+        <button type="button" class="dw-key dw-close" aria-label="Close">${CONTROLS.close}</button>
+      </header>
+      <div class="dw-cabinet-body">
+        ${DISCOVERY_ZONES.map((zone) => drawer(zone, earned, lang)).join('')}
+      </div>
+    </div>
+  `;
 
   let closed = false;
-
+  let releaseFocus = (): void => undefined;
   const close = () => {
     if (closed) return;
     closed = true;
-    window.removeEventListener('keydown', handleKeyDown);
+    releaseFocus();
     overlay.remove();
     onClose();
   };
-
-  const handleKeyDown = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') {
-      audio.playUiTap();
-      close();
-    }
-  };
-
-  const render = () => {
-    const state = appStore.getState();
-    const progress = state.profiles[profileId].discoveryWorld;
-    const settings = state.discoveryWorldSettings;
-    const lang = settings.labelLang;
-    const earnedSet = new Set(progress.earnedStarIds);
-
-    const totalEarnedStars = progress.earnedStarIds.length;
-    const discoveredExperiments = DISCOVERY_EXPERIMENTS.filter((exp) => earnedSet.has(exp.id)).length;
-    const titleText = getLocalizedLabel(lang, 'Jurnal Penemuan', 'Discovery Journal');
-    const tryText = getLocalizedLabel(lang, 'Coba!', 'Try!');
-    const mysteryText = getLocalizedLabel(lang, 'Eksperimen Rahasia', 'Mystery Experiment');
-
-    const zoneSectionsHtml = DISCOVERY_ZONES.map((zone) => {
-      const zoneStars = getZoneStars(zone.id);
-      const mainStars = zoneStars.filter((s) => !s.isExperiment);
-      const experiments = zoneStars.filter((s) => s.isExperiment);
-      const zoneEarned = zoneStars.filter((s) => earnedSet.has(s.id)).length;
-      const zoneTitle = getLocalizedLabel(lang, zone.labelId, zone.labelEn);
-
-      const mainPipsHtml = mainStars
-        .map((star) => {
-          const isEarned = earnedSet.has(star.id);
-          const starLabel = getLocalizedLabel(lang, star.labelId, star.labelEn);
-          return `
-            <span
-              class="dw-journal-main-pip ${isEarned ? 'is-earned' : ''}"
-              title="${escapeHtml(starLabel || star.labelEn)}"
-              aria-label="${escapeHtml(starLabel || star.labelEn)}"
-            >
-              <span class="dw-journal-pip-icon">${star.icon}</span>
-              <span class="dw-journal-pip-star">${isEarned ? '★' : '☆'}</span>
-            </span>
-          `;
-        })
-        .join('');
-
-      const cardsHtml = experiments
-        .map((exp) => {
-          const isEarned = earnedSet.has(exp.id);
-          const expTitle = getLocalizedLabel(lang, exp.labelId, exp.labelEn);
-          const expFact = getLocalizedLabel(lang, exp.factId, exp.factEn);
-
-          if (isEarned) {
-            return `
-              <article
-                class="dw-exp-card is-discovered"
-                style="--dw-stamp-color: ${exp.stampColor};"
-              >
-                <span class="dw-exp-stamp" aria-hidden="true">✓</span>
-                <div class="dw-exp-icon-wrap">
-                  <span class="dw-exp-icon">${exp.icon}</span>
-                </div>
-                ${
-                  lang !== 'off'
-                    ? `
-                      <h4 class="dw-exp-title">${escapeHtml(expTitle)}</h4>
-                      <p class="dw-exp-fact">${escapeHtml(expFact)}</p>
-                    `
-                    : `<span class="dw-exp-stars-only" aria-hidden="true">⭐</span>`
-                }
-              </article>
-            `;
-          }
-
-          return `
-            <article class="dw-exp-card is-mystery" style="--dw-zone-accent: ${zone.accent};">
-              <div class="dw-exp-mystery-badge" aria-hidden="true">?</div>
-              <div class="dw-exp-icon-wrap is-locked">
-                <span class="dw-exp-icon">${exp.icon}</span>
-              </div>
-              ${
-                lang !== 'off'
-                  ? `<h4 class="dw-exp-title is-mystery-title">${escapeHtml(mysteryText)}</h4>`
-                  : ''
-              }
-              <button
-                type="button"
-                class="dw-exp-jump-btn"
-                data-jump-zone="${zone.id}"
-                style="--dw-zone-accent: ${zone.accent};"
-                aria-label="${escapeHtml(zone.labelEn)}"
-              >
-                <span aria-hidden="true">▶</span>
-                ${tryText ? `<span>${escapeHtml(tryText)}</span>` : ''}
-              </button>
-            </article>
-          `;
-        })
-        .join('');
-
-      return `
-        <section class="dw-journal-zone" style="--dw-zone-accent: ${zone.accent};">
-          <div class="dw-journal-zone-head">
-            <div class="dw-journal-zone-title">
-              <span class="dw-journal-zone-icon" style="background: ${zone.gradient};">${zone.icon}</span>
-              ${zoneTitle ? `<h3>${escapeHtml(zoneTitle)}</h3>` : ''}
-              <span class="dw-journal-zone-stars">⭐ ${zoneEarned}/6</span>
-            </div>
-            <div class="dw-journal-main-pips" aria-label="Main Activity Stars">
-              ${mainPipsHtml}
-            </div>
-          </div>
-          <div class="dw-exp-grid">
-            ${cardsHtml}
-          </div>
-        </section>
-      `;
-    }).join('');
-
-    overlay.innerHTML = `
-      <div class="modal-card dw-modal-card dw-journal-card" role="dialog" aria-modal="true" aria-label="Discovery Journal">
-        <div class="dw-modal-header">
-          <div class="dw-modal-title-group">
-            <span class="dw-modal-badge-icon" aria-hidden="true">📓</span>
-            ${titleText ? `<h2>${escapeHtml(titleText)}</h2>` : ''}
-          </div>
-          <div class="dw-modal-header-right">
-            <span class="dw-progress-chip dw-chip-exp">🔬 ${discoveredExperiments}/${DISCOVERY_EXPERIMENTS.length}</span>
-            <span class="dw-progress-chip dw-chip-star">⭐ ${totalEarnedStars}/${TOTAL_DISCOVERY_STARS}</span>
-            <button type="button" class="modal-close-btn dw-modal-close" aria-label="Close">✕</button>
-          </div>
-        </div>
-        <div class="dw-journal-body">
-          ${zoneSectionsHtml}
-        </div>
-      </div>
-    `;
-
-    overlay.querySelector('.dw-modal-close')?.addEventListener('click', () => {
-      audio.playUiTap();
-      close();
-    });
-
-    overlay.querySelectorAll<HTMLButtonElement>('[data-jump-zone]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const zoneId = btn.dataset.jumpZone as DiscoveryZoneId | undefined;
-        if (!zoneId) return;
-        audio.playUiTap();
-        close();
-        onJumpToZone(zoneId);
-      });
-    });
+  const tapClose = () => {
+    audio.playUiTap();
+    close();
   };
 
   overlay.addEventListener('click', (ev) => {
-    if (ev.target === overlay) {
-      audio.playUiTap();
-      close();
+    const target = ev.target as HTMLElement;
+    if (target === overlay || target.closest('.dw-close')) {
+      tapClose();
+      return;
     }
+    const zoneId = target.closest<HTMLElement>('[data-jump-zone]')?.dataset.jumpZone;
+    if (!zoneId) return;
+    audio.playUiTap();
+    close();
+    onJumpToZone(zoneId as DiscoveryZoneId);
   });
 
-  window.addEventListener('keydown', handleKeyDown);
   document.body.appendChild(overlay);
-  render();
-
+  releaseFocus = holdFocus(overlay.querySelector<HTMLElement>('.dw-cabinet')!, tapClose);
   return close;
 }

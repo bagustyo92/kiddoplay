@@ -1,230 +1,149 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
-import { LEVELS, WORLD_THEMES, getWorldLevels, getWorldTheme } from './levels';
+import { getTheme } from '../../ui/theme';
+import { paintFramed, playFramed } from './framed';
+import { CONTROL_ICONS } from './icons';
+import { LEVELS_PER_WORLD, TOTAL_PIXEL_LEVELS, WORLD_THEMES, getWorldLevels } from './levels';
 import { getPicture } from './pictures';
-import { drawPictureThumbnail } from './renderer';
+import { FRAME, STOPWATCH, TOOLS, TROPHY, WORLD_KITS, wallVars } from './props';
+import { objectSvg } from './shapes';
+import { releaseCanvases } from './sprites';
 import type { LevelDef, WorldId } from './types';
+import { formatTime, holdFocus, prefersCalm, starsHtml } from './ui';
 
-function formatTime(sec: number): string {
-  const s = Math.max(0, Math.round(sec));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
-}
+export function openMuseumModal(profileId: ProfileId, initialWorldId: WorldId, onClose: () => void): () => void {
+  const prog = appStore.getProfile(profileId).pixelPals;
+  const dark = getTheme() === 'dark';
+  const calm = prefersCalm();
+  const starsOf = (level: LevelDef) => prog.starsByLevel[level.levelId] ?? 0;
+  const frameOf = (level: LevelDef) => (starsOf(level) === 3 ? 'gold' : 'wood');
 
-export function openMuseumModal(
-  profileId: ProfileId,
-  initialWorldId: WorldId,
-  onClose: () => void
-): () => void {
-  const overlay = document.createElement('div');
-  overlay.className = 'modal-backdrop pp-modal-backdrop';
-
-  let activeWorld: WorldId = initialWorldId;
-  let spotlightLevel: LevelDef | null = null;
+  let world = initialWorldId;
   let closed = false;
-  let rafId = 0;
+  let stopSpotlight = () => {};
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-backdrop pp-veil';
+  overlay.innerHTML = `
+    <div class="pp-card pp-museum" role="dialog" aria-modal="true" aria-label="Museum" tabindex="-1">
+      <div class="pp-card-head">
+        <span class="pp-ico">${objectSvg(FRAME)}</span>
+        <b>${Object.keys(prog.starsByLevel).length}/${TOTAL_PIXEL_LEVELS}</b>
+        <button class="pp-btn" type="button" data-act="close" aria-label="Close">${CONTROL_ICONS.close}</button>
+      </div>
+      <div class="pp-tabs" role="group" aria-label="Worlds">
+        ${WORLD_THEMES.map((w) => {
+          const done = getWorldLevels(w.id).filter((l) => starsOf(l) >= 1).length;
+          return `<button class="pp-tab" type="button" data-world="${w.id}" aria-label="${w.title}">
+            ${objectSvg(WORLD_KITS[w.id].emblem)}<b>${done}/${LEVELS_PER_WORLD}</b>
+          </button>`;
+        }).join('')}
+      </div>
+      <div class="pp-hall pp-wall">
+        <div class="pp-spot"></div>
+        <div class="pp-hang"></div>
+      </div>
+    </div>`;
+
+  const hall = overlay.querySelector<HTMLElement>('.pp-hall')!;
+  const spot = overlay.querySelector<HTMLElement>('.pp-spot')!;
+  const hang = overlay.querySelector<HTMLElement>('.pp-hang')!;
+
+  const showSpotlight = (level: LevelDef | null) => {
+    stopSpotlight();
+    releaseCanvases(spot);
+    const time = level && prog.bestTimeByLevel[level.levelId];
+    spot.innerHTML = `
+      <span class="pp-lamp" aria-hidden="true"><i></i></span>
+      ${
+        level
+          ? `<button class="pp-spot-picture" type="button" data-act="song" aria-label="Play its song"><canvas width="440" height="440" aria-hidden="true"></canvas></button>
+             <div class="pp-spot-label">
+               ${starsHtml(starsOf(level))}
+               <span class="pp-fact" role="group" aria-label="Best score"><span class="pp-ico">${objectSvg(TROPHY)}</span><b>${prog.bestScoreByLevel[level.levelId] ?? 0}</b></span>
+               ${time !== undefined ? `<span class="pp-fact" role="group" aria-label="Best time"><span class="pp-ico">${objectSvg(STOPWATCH)}</span><b>${formatTime(time!)}</b></span>` : ''}
+             </div>`
+          : `<span class="pp-spot-picture"><canvas width="440" height="440" aria-hidden="true"></canvas><span class="pp-spot-brush" aria-hidden="true">${objectSvg(TOOLS.classic)}</span></span>`
+      }`;
+    const canvas = spot.querySelector('canvas')!;
+    if (level) {
+      stopSpotlight = playFramed(canvas, getPicture(level.pictureId), frameOf(level), dark, calm);
+    } else {
+      stopSpotlight = () => {};
+      paintFramed(canvas, getPicture(getWorldLevels(world)[0].pictureId), { showing: 'empty', frame: 'plain', dark });
+    }
+    hang.querySelectorAll('button').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.level) === level?.levelId));
+    });
+  };
+
+  const showWorld = (next: WorldId) => {
+    world = next;
+    const levels = getWorldLevels(world);
+    hall.setAttribute('style', wallVars(world));
+    overlay.querySelectorAll<HTMLElement>('.pp-tab').forEach((tab) => {
+      tab.setAttribute('aria-pressed', String(Number(tab.dataset.world) === world));
+    });
+    releaseCanvases(hang);
+    hang.innerHTML = levels
+      .map((level) => {
+        const stars = starsOf(level);
+        return `<button class="pp-hang-picture" type="button" data-level="${level.levelId}" ${stars ? '' : 'disabled'} aria-label="Picture ${level.index}">
+          <canvas width="200" height="200" aria-hidden="true"></canvas>
+          ${starsHtml(stars)}
+        </button>`;
+      })
+      .join('');
+    hang.querySelectorAll('canvas').forEach((canvas, i) => {
+      const done = starsOf(levels[i]) >= 1;
+      paintFramed(canvas, getPicture(levels[i].pictureId), {
+        showing: done ? 'done' : 'empty',
+        frame: done ? frameOf(levels[i]) : 'plain',
+        dark,
+      });
+    });
+    showSpotlight(levels.find((l) => starsOf(l) >= 1) ?? null);
+  };
 
   const close = () => {
     if (closed) return;
     closed = true;
-    cancelAnimationFrame(rafId);
+    stopSpotlight();
+    freeFocus();
+    releaseCanvases(overlay);
     overlay.remove();
     onClose();
   };
 
-  const render = () => {
-    cancelAnimationFrame(rafId);
-    const prog = appStore.getProfile(profileId).pixelPals;
-    const completedCount = Object.keys(prog.starsByLevel).length;
-    const worldLevels = getWorldLevels(activeWorld);
-    const theme = getWorldTheme(activeWorld);
-
-    // Default spotlight to first completed picture in active world (if any)
-    if (
-      spotlightLevel &&
-      (spotlightLevel.worldId !== activeWorld || !(prog.starsByLevel[spotlightLevel.levelId] >= 1))
-    ) {
-      spotlightLevel = null;
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) {
+      close();
+      return;
     }
-    if (!spotlightLevel) {
-      spotlightLevel =
-        worldLevels.find((l) => (prog.starsByLevel[l.levelId] ?? 0) >= 1) ?? null;
-    }
-
-    overlay.innerHTML = `
-      <div class="modal-card pp-museum-card" role="dialog" aria-modal="true" aria-label="Pixel Museum">
-        <div class="modal-header">
-          <div class="pp-modal-title-row">
-            <span class="pp-modal-badge">🖼️</span>
-            <span class="pp-modal-count">${completedCount} / ${LEVELS.length}</span>
-          </div>
-          <button class="modal-close-btn" type="button" aria-label="Close">✕</button>
-        </div>
-
-        <div class="pp-museum-tabs">
-          ${WORLD_THEMES.map((w) => {
-            const done = getWorldLevels(w.id).filter((l) => (prog.starsByLevel[l.levelId] ?? 0) >= 1).length;
-            return `
-              <button
-                class="pp-museum-tab ${w.id === activeWorld ? 'active' : ''}"
-                type="button"
-                data-world="${w.id}"
-                style="--w-accent: ${w.accent};"
-                aria-label="${w.title}"
-              >
-                <span>${w.emoji}</span>
-                <span class="pp-tab-count">${done}/6</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-
-        <div class="pp-museum-spotlight" style="--w-grad: ${theme.gradient}; --w-accent: ${theme.accent};">
-          ${
-            spotlightLevel
-              ? `
-                <canvas class="pp-spotlight-canvas" width="200" height="200"></canvas>
-                <div class="pp-spotlight-meta">
-                  <div class="pp-spotlight-stars">
-                    ${[1, 2, 3]
-                      .map(
-                        (n) =>
-                          `<span class="pp-tiny-star">${
-                            n <= (prog.starsByLevel[spotlightLevel!.levelId] ?? 0)
-                              ? ICONS.starFilled
-                              : ICONS.starEmpty
-                          }</span>`
-                      )
-                      .join('')}
-                  </div>
-                  <div class="pp-spotlight-pills">
-                    <span class="pp-meta-pill">🏆 ${prog.bestScoreByLevel[spotlightLevel.levelId] ?? 0}</span>
-                    ${
-                      prog.bestTimeByLevel[spotlightLevel.levelId] !== undefined
-                        ? `<span class="pp-meta-pill">⏱ ${formatTime(
-                            prog.bestTimeByLevel[spotlightLevel.levelId]
-                          )}</span>`
-                        : ''
-                    }
-                  </div>
-                </div>
-              `
-              : `<div class="pp-spotlight-empty">🎨 ✨</div>`
-          }
-        </div>
-
-        <div class="pp-museum-grid">
-          ${worldLevels
-            .map((lvl) => {
-              const stars = prog.starsByLevel[lvl.levelId] ?? 0;
-              const done = stars >= 1;
-              const isGold = stars === 3;
-              const isSpot = spotlightLevel?.levelId === lvl.levelId;
-              return `
-                <button
-                  class="pp-museum-frame ${done ? 'done' : 'undone'} ${isGold ? 'gold' : ''} ${
-                    isSpot ? 'selected' : ''
-                  }"
-                  type="button"
-                  data-level="${lvl.levelId}"
-                  ${done ? '' : 'disabled'}
-                  aria-label="Picture ${lvl.levelId}"
-                >
-                  <canvas class="pp-museum-thumb" data-level="${lvl.levelId}" width="96" height="96"></canvas>
-                  ${
-                    done
-                      ? `<div class="pp-frame-stars">
-                          ${[1, 2, 3]
-                            .map(
-                              (n) =>
-                                `<span class="pp-mini-star">${
-                                  n <= stars ? ICONS.starFilled : ICONS.starEmpty
-                                }</span>`
-                            )
-                            .join('')}
-                        </div>`
-                      : ''
-                  }
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    `;
-
-    // Draw thumbnails
-    overlay.querySelectorAll<HTMLCanvasElement>('.pp-museum-thumb').forEach((c) => {
-      const lvlId = Number(c.dataset.level);
-      const lvl = worldLevels.find((l) => l.levelId === lvlId);
-      const ctx = c.getContext('2d');
-      if (!lvl || !ctx) return;
-      const done = (prog.starsByLevel[lvlId] ?? 0) >= 1;
-      const pic = getPicture(lvl.pictureId);
-      drawPictureThumbnail(ctx, pic, c.width, c.height, {
-        silhouette: !done && !lvl.twists.includes('mystery'),
-        mystery: !done && lvl.twists.includes('mystery'),
-      });
-    });
-
-    // Animate spotlight canvas!
-    const spotCanvas = overlay.querySelector<HTMLCanvasElement>('.pp-spotlight-canvas');
-    const spotCtx = spotCanvas?.getContext('2d');
-    if (spotCanvas && spotCtx && spotlightLevel) {
-      const pic = getPicture(spotlightLevel.pictureId);
-      const startMs = performance.now();
-      const tick = (now: number) => {
-        if (closed) return;
-        const t = (now - startMs) * 0.001;
-        drawPictureThumbnail(spotCtx, pic, spotCanvas.width, spotCanvas.height, {
-          aliveTime: t,
-        });
-        rafId = requestAnimationFrame(tick);
-      };
-      rafId = requestAnimationFrame(tick);
-
-      spotCanvas.addEventListener('click', () => {
-        audioManager.unlock();
-        audioManager.playPictureJingle(activeWorld);
-      });
-    }
-
-    overlay.querySelector('.modal-close-btn')?.addEventListener('click', () => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>('button');
+    if (!btn || btn.disabled) return;
+    audioManager.unlock();
+    const { act, world: worldId, level } = btn.dataset;
+    if (act === 'close') {
       audioManager.playTap();
       close();
-    });
-
-    overlay.querySelectorAll<HTMLButtonElement>('.pp-museum-tab').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.unlock();
-        audioManager.playTap();
-        activeWorld = Number(btn.dataset.world) as WorldId;
-        spotlightLevel = null;
-        render();
-      });
-    });
-
-    overlay.querySelectorAll<HTMLButtonElement>('.pp-museum-frame.done').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.unlock();
-        const lvlId = Number(btn.dataset.level);
-        const found = worldLevels.find((l) => l.levelId === lvlId);
-        if (!found) return;
-        spotlightLevel = found;
-        audioManager.playPictureJingle(activeWorld);
-        render();
-      });
-    });
-  };
-
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
+    } else if (act === 'song') {
+      audioManager.playPictureJingle(world);
+    } else if (worldId) {
+      audioManager.playTap();
+      showWorld(Number(worldId) as WorldId);
+    } else if (level) {
+      audioManager.playPictureJingle(world);
+      showSpotlight(getWorldLevels(world).find((l) => l.levelId === Number(level)) ?? null);
+    }
   });
 
   document.body.appendChild(overlay);
-  render();
+  showWorld(world);
+  const freeFocus = holdFocus(overlay.querySelector<HTMLElement>('.pp-card')!, () => {
+    audioManager.playTap();
+    close();
+  });
   return close;
 }
