@@ -11,8 +11,8 @@ import type { ChapterId } from './types';
 export const mazeTalesGame: MiniGameDefinition = {
   id: 'maze-tales',
   title: 'Maze Tales',
-  accentColor: '#3AA64B',
-  cardGradient: 'linear-gradient(180deg, #D5F8BA 0%, #58C870 100%)',
+  accentColor: '#C4604A',
+  cardGradient: 'linear-gradient(180deg, #FBF0D0 0%, #E3C48D 100%)',
   getStarsSummary(profile) {
     const earned = Object.values(profile.mazeTales.starsByLevel).reduce((sum, n) => sum + n, 0);
     return { earned, total: TOTAL_MAZE_LEVELS * 3 };
@@ -69,7 +69,6 @@ export const mazeTalesGame: MiniGameDefinition = {
         onBackToMap: (chapterId) => showMap(chapterId),
         onNextLevel: (nextId) => showPlay(nextId),
         onReplay: () => showPlay(levelId),
-        onOpenCloset: openCloset,
       });
     };
 
