@@ -1,16 +1,40 @@
-import { renderProceduralArtwork } from './artwork';
 import {
-  RAINBOW_STOPS,
-  renderCharacterGuide,
-  renderMagicBrushStroke,
-} from './cosmetics';
+  GUIDE_LOOKS,
+  actorArt,
+  balloonShapes,
+  guideParts,
+  paperStarShapes,
+  pictureOf,
+  plumpStar,
+} from './artwork';
+import { BrushBox, InkStroke } from './brushes';
+import { RAINBOW_STOPS } from './cosmetics';
 import {
   MAGIC_REVEAL_BRUSH_RADIUS,
+  MAGIC_REVEAL_THRESHOLD,
   getGuidePose,
   getIdleDemoPoint,
   type MagicTraceEngineState,
 } from './engine';
+import { PAPER, paintGrain, paintScene, paintSheet, type PaperInk } from './paper';
+import {
+  canvasOf,
+  mix,
+  oval,
+  paintCut,
+  paintPencil,
+  paintShapes,
+  pathOf,
+  readable,
+  seeded,
+  slab,
+  solid,
+  type Shape,
+} from './shapes';
+import { LivePicture, livePicture } from './stage';
 import type { CharacterGuideId, MagicBrushId, Point2D } from './types';
+
+type Ctx = CanvasRenderingContext2D;
 
 interface Particle {
   x: number;
@@ -21,807 +45,1067 @@ interface Particle {
   maxLife: number;
   color: string;
   size: number;
-  kind: 'sparkle' | 'confetti' | 'ring';
+  kind: 'star' | 'scrap' | 'ring';
   rot: number;
   vrot: number;
 }
 
-export class MagicTraceRenderer {
-  private particles: Particle[] = [];
-  private animTime = 0;
-  private revealArtCanvas: HTMLCanvasElement | null = null;
-  private revealMaskCanvas: HTMLCanvasElement | null = null;
-  private lastRevealSheetId: string | null = null;
-  private lastRevealSize = 0;
+interface Arrow {
+  x: number;
+  y: number;
+  angle: number;
+  /** Position on the stroke, in checkpoints. */
+  at: number;
+}
 
-  resetEffects(): void {
-    this.particles = [];
-    this.lastRevealSheetId = null;
+const FONT = "Fredoka, ui-rounded, 'SF Pro Rounded', system-ui, sans-serif";
+
+/** A gloved hand; its fingertip is the point (50, 8). */
+const HAND: Shape[] = [
+  solid('M34 78H74V96H34Z', '#4d6df0', 0, 4),
+  { d: 'M36 84H72', stroke: '#c9d5ff', width: 3.4 },
+  solid(
+    'M43 14C43 5 57 5 57 14V40C60 36 68 37 69 42C73 40 78 42 78 47C82 46 85 49 85 53V64C85 74 78 81 68 81H46C38 81 33 77 29 70L20 55C17 49 25 44 30 49L43 61Z',
+    '#ffffff',
+    2.4,
+    4
+  ),
+  { d: 'M57 41V54M69 44V55M78 49V57', stroke: '#8d8aa8', width: 2.6 },
+];
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+
+export class MagicTraceRenderer {
+  private size = 0;
+  private dpr = 1;
+  private time = 0;
+  private paper: PaperInk;
+  private box = new BrushBox(1);
+
+  private state: MagicTraceEngineState | null = null;
+  private paths: Point2D[][] = [];
+  private brush: MagicBrushId | null = null;
+  private guide: CharacterGuideId | null = null;
+
+  /** Sheet of paper, then the same sheet with the lanes of the current stroke on it. */
+  private sheet: HTMLCanvasElement | null = null;
+  private board: HTMLCanvasElement | null = null;
+  private boardStroke = -1;
+  private arrows: Arrow[] = [];
+
+  private ink: HTMLCanvasElement | null = null;
+  private inkCtx: Ctx | null = null;
+  private stroke: InkStroke | null = null;
+  private strokeNo = 0;
+  /** How far the ink has run along the current stroke, in checkpoints. */
+  private inkAt = 0;
+
+  /** The finished page, and the part of it the child has rubbed free. */
+  private painted: HTMLCanvasElement | null = null;
+  /** The finished page without its picture, which dances on top. */
+  private stage: HTMLCanvasElement | null = null;
+  private partying = false;
+  private revealed: HTMLCanvasElement | null = null;
+  private revealedPoints = 0;
+  private dab: HTMLCanvasElement | null = null;
+  private scrap: HTMLCanvasElement | null = null;
+
+  private guideArt: LivePicture | null = null;
+  private hero: LivePicture | null = null;
+  private readonly sprites = new Map<string, HTMLCanvasElement>();
+  private readonly particles: Particle[] = [];
+  private fontReady = false;
+
+  private guideX = 0;
+  private guideY = 0;
+  private guideKnown = false;
+  private facing = 1;
+  private hopX = 0;
+  private hopY = 0;
+  private hop = 1;
+
+  constructor(
+    dark: boolean,
+    /** Reduced motion: nothing moves unless the child moves it. */
+    private readonly still: boolean
+  ) {
+    this.paper = PAPER[dark ? 'dark' : 'light'];
+    // Until Fredoka is there the numbers use the next font; then they are painted once more.
+    void document.fonts.load(`700 20px ${FONT}`).then(() => {
+      this.fontReady = true;
+    });
   }
 
-  spawnSparkles(pt: Point2D, boardSize: number, count = 7, color?: string): void {
-    const cx = pt.x * boardSize;
-    const cy = pt.y * boardSize;
+  setDark(dark: boolean): void {
+    this.paper = PAPER[dark ? 'dark' : 'light'];
+    this.forget();
+  }
+
+  resize(size: number, dpr: number): void {
+    if (size === this.size && dpr === this.dpr) return;
+    const k = this.size ? size / this.size : 1;
+    this.size = size;
+    this.dpr = dpr;
+    this.guideX *= k;
+    this.guideY *= k;
+    this.box.release();
+    this.box = new BrushBox(dpr);
+    this.sprites.clear();
+    this.guide = null;
+    this.forget();
+  }
+
+  resetEffects(): void {
+    this.particles.length = 0;
+  }
+
+  release(): void {
+    this.box.release();
+    this.sprites.clear();
+    this.particles.length = 0;
+    this.forget();
+    this.state = null;
+    this.guideArt = null;
+    this.guide = null;
+  }
+
+  /** Throws away everything painted; the next frame paints again what it needs. */
+  private forget(): void {
+    this.sheet = null;
+    this.board = null;
+    this.boardStroke = -1;
+    this.ink = null;
+    this.inkCtx = null;
+    this.stroke = null;
+    this.painted = null;
+    this.stage = null;
+    this.partying = false;
+    this.revealed = null;
+    this.revealedPoints = 0;
+    this.dab = null;
+    this.scrap = null;
+    this.hero = null;
+    this.sprites.clear();
+  }
+
+  /* ---- effects ---- */
+
+  spawnSparkles(pt: Point2D, count = 7, color?: string): void {
+    if (this.still) return;
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 40 + Math.random() * 120;
       const life = 0.4 + Math.random() * 0.35;
       this.particles.push({
-        x: cx,
-        y: cy,
+        x: pt.x * this.size,
+        y: pt.y * this.size,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 35,
         life,
         maxLife: life,
-        color: color || RAINBOW_STOPS[Math.floor(Math.random() * RAINBOW_STOPS.length)],
-        size: 4 + Math.random() * 5,
-        kind: 'sparkle',
+        color: color ?? RAINBOW_STOPS[Math.floor(Math.random() * RAINBOW_STOPS.length)],
+        size: 13 + Math.random() * 11,
+        kind: 'star',
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 8,
       });
     }
   }
 
-  spawnConfetti(boardSize: number, count = 48): void {
+  spawnConfetti(count = 48): void {
+    if (this.still) return;
+    const size = this.size;
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * 0.15 - Math.random() * Math.PI * 0.7;
       const spd = 140 + Math.random() * 240;
       const life = 1.2 + Math.random() * 0.9;
       this.particles.push({
-        x: boardSize * (0.25 + Math.random() * 0.5),
-        y: boardSize * (0.55 + Math.random() * 0.2),
+        x: size * (0.25 + Math.random() * 0.5),
+        y: size * (0.55 + Math.random() * 0.2),
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 60,
         life,
         maxLife: life,
         color: RAINBOW_STOPS[i % RAINBOW_STOPS.length],
-        size: 6 + Math.random() * 6,
-        kind: 'confetti',
+        size: 8 + Math.random() * 7,
+        kind: 'scrap',
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 12,
       });
     }
   }
 
-  spawnPopBurst(pt: Point2D, boardSize: number, color: string): void {
-    this.spawnSparkles(pt, boardSize, 14, color);
+  spawnPopBurst(pt: Point2D, color: string): void {
+    this.spawnSparkles(pt, 14, color);
     this.particles.push({
-      x: pt.x * boardSize,
-      y: pt.y * boardSize,
+      x: pt.x * this.size,
+      y: pt.y * this.size,
       vx: 0,
       vy: 0,
       life: 0.38,
       maxLife: 0.38,
       color,
-      size: boardSize * 0.06,
+      size: this.size * 0.06,
       kind: 'ring',
       rot: 0,
       vrot: 0,
     });
   }
 
-  stepEffects(dt: number): void {
-    const safeDt = Math.max(0, Math.min(0.1, dt));
-    this.animTime += safeDt;
+  private stepEffects(dt: number): void {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.life -= safeDt;
+      p.life -= dt;
       if (p.life <= 0) {
-        this.particles.splice(i, 1);
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
         continue;
       }
-      if (p.kind === 'confetti') {
-        p.vy += 280 * safeDt;
+      if (p.kind === 'scrap') {
+        p.vy += 280 * dt;
         p.vx *= 0.985;
-      } else if (p.kind === 'sparkle') {
-        p.vy += 120 * safeDt;
+      } else if (p.kind === 'star') {
+        p.vy += 120 * dt;
       }
-      p.x += p.vx * safeDt;
-      p.y += p.vy * safeDt;
-      p.rot += p.vrot * safeDt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
     }
   }
 
-  private ensureRevealCanvases(size: number, sheetId: string): void {
-    if (typeof document === 'undefined') return;
-    if (!this.revealArtCanvas) {
-      this.revealArtCanvas = document.createElement('canvas');
-      this.revealMaskCanvas = document.createElement('canvas');
-    }
-    if (this.lastRevealSize !== size || this.lastRevealSheetId !== sheetId) {
-      this.revealArtCanvas.width = size;
-      this.revealArtCanvas.height = size;
-      this.revealMaskCanvas!.width = size;
-      this.revealMaskCanvas!.height = size;
-      this.lastRevealSize = size;
-      this.lastRevealSheetId = sheetId;
-    }
-  }
+  /* ---- frame ---- */
 
-  render(
-    ctx: CanvasRenderingContext2D,
-    size: number,
-    state: MagicTraceEngineState,
-    brushId: MagicBrushId,
-    guideId: CharacterGuideId
-  ): void {
-    const toPx = (p: Point2D): Point2D => ({ x: p.x * size, y: p.y * size });
-    const trackWidthPx =
-      state.trackWidth === 'toddler' ? Math.max(22, size * 0.088) : Math.max(16, size * 0.064);
-
-    ctx.clearRect(0, 0, size, size);
-
-    // 1. Warm storybook paper backdrop
-    this.drawBackdrop(ctx, size, state);
+  render(ctx: Ctx, state: MagicTraceEngineState, brush: MagicBrushId, guide: CharacterGuideId, elapsed: number): void {
+    const dt = Math.max(0, Math.min(0.1, elapsed));
+    this.time += dt;
+    this.stepEffects(dt);
+    this.follow(state, brush, guide);
+    this.runInk(state, dt);
 
     if (state.phase === 'tracing') {
-      if (state.sheet.mode === 'dots') {
-        this.drawDotsMode(ctx, size, state, brushId, guideId, trackWidthPx, toPx);
-      } else {
-        this.drawTraceMode(ctx, size, state, brushId, guideId, trackWidthPx, toPx);
-      }
+      this.drawTracing(ctx, state, dt);
+      this.prepare(state, dt);
     } else if (state.phase === 'magic-reveal') {
-      this.drawMagicRevealPhase(ctx, size, state, brushId, trackWidthPx, toPx);
+      this.drawReveal(ctx, state);
+      this.prepare(state, dt);
     } else {
-      this.drawCelebrationPhase(ctx, size, state, brushId, trackWidthPx, toPx);
+      this.drawCelebration(ctx, state);
     }
 
-    // Idle demo hand/sparkle cue (after 3s idle during tracing or magic reveal)
-    const demoPt = getIdleDemoPoint(state);
-    if (demoPt) {
-      this.drawIdleDemoCue(ctx, demoPt.x * size, demoPt.y * size, size);
-    }
-
-    // Particles & confetti on top
+    const demo = getIdleDemoPoint(state);
+    if (demo) this.drawHand(ctx, demo, state);
     this.drawParticles(ctx);
   }
 
-  private drawBackdrop(
-    ctx: CanvasRenderingContext2D,
-    size: number,
-    state: MagicTraceEngineState
-  ): void {
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, size);
-    bgGrad.addColorStop(0, '#FFFDF7');
-    bgGrad.addColorStop(1, '#FFF7EA');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, size, size);
+  private quiet = 0;
 
-    // Soft preschool handwriting guide lines for letters & numbers
-    if (
-      state.phase === 'tracing' &&
-      (state.sheet.category === 'uppercase' ||
-        state.sheet.category === 'lowercase' ||
-        state.sheet.category === 'numbers')
-    ) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-      ctx.lineWidth = 2;
-      for (const yFrac of [0.16, 0.84]) {
-        ctx.beginPath();
-        ctx.moveTo(size * 0.08, size * yFrac);
-        ctx.lineTo(size * 0.92, size * yFrac);
-        ctx.stroke();
-      }
-      ctx.setLineDash([8, 8]);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-      ctx.beginPath();
-      ctx.moveTo(size * 0.08, size * 0.5);
-      ctx.lineTo(size * 0.92, size * 0.5);
-      ctx.stroke();
-      ctx.restore();
+  /** Paints the pages to come while the child is not drawing, one per frame, so that finishing never stutters. */
+  private prepare(state: MagicTraceEngineState, dt: number): void {
+    this.quiet = state.isPointerDown ? 0 : this.quiet + dt;
+    if (this.quiet < 0.3) return;
+    if (state.sheet.revealMode === 'magic-paint' && !this.painted) this.painted = this.page(state, true);
+    else if (!this.hero) this.hero = livePicture(state.sheet.artworkId, (this.size * this.dpr) / 100);
+    else this.stage ??= this.page(state, false);
+  }
+
+  private follow(state: MagicTraceEngineState, brush: MagicBrushId, guide: CharacterGuideId): void {
+    if (state !== this.state) {
+      this.state = state;
+      this.paths =
+        state.sheet.mode === 'dots'
+          ? [[...(state.sheet.dots ?? []), ...(state.sheet.closeDotsLoop && state.sheet.dots ? [state.sheet.dots[0]] : [])]]
+          : state.strokesCheckpoints;
+      this.boardStroke = -1;
+      this.strokeNo = 0;
+      this.inkAt = 0;
+      this.stroke = null;
+      this.revealedPoints = 0;
+      this.revealed = null;
+      this.stage = null;
+      this.partying = false;
+      this.guideKnown = false;
+      this.hop = 1;
+      this.inkCtx?.clearRect(0, 0, this.size, this.size);
+    }
+    if (brush !== this.brush || !this.ink) {
+      this.brush = brush;
+      this.sprites.delete('card');
+      this.repaintInk();
+      if (this.pinned && this.stage) this.drawKeepsake(this.stage.getContext('2d')!, 1);
+    }
+    if (guide !== this.guide || !this.guideArt) {
+      this.guide = guide;
+      const reach = GUIDE_LOOKS[guide].reach;
+      this.guideArt = new LivePicture(guideParts(guide), (this.guideSize() * this.dpr) / (reach * 2), 3.4);
+    }
+  }
+
+  private layer(paint?: (ctx: Ctx) => void): HTMLCanvasElement {
+    return canvasOf(this.size * this.dpr, this.size * this.dpr, (ctx) => {
+      ctx.scale(this.dpr, this.dpr);
+      paint?.(ctx);
+    });
+  }
+
+  private sprite(key: string, w: number, h: number, paint: (ctx: Ctx) => void): HTMLCanvasElement {
+    let image = this.sprites.get(key);
+    if (!image) {
+      image = canvasOf(w * this.dpr, h * this.dpr, (ctx) => {
+        ctx.scale(this.dpr, this.dpr);
+        paint(ctx);
+      });
+      this.sprites.set(key, image);
+    }
+    return image;
+  }
+
+  /** A 100 unit drawing as a sprite `px` wide, with its white cut edge when `cut` is set. */
+  private drawing(key: string, px: number, shapes: () => readonly Shape[], cut = 0): HTMLCanvasElement {
+    return this.sprite(key, px, px, (ctx) => {
+      const pad = cut + 4;
+      ctx.scale(px / (100 + pad * 2), px / (100 + pad * 2));
+      ctx.translate(pad, pad);
+      if (cut) paintCut(ctx, shapes(), '#ffffff', cut);
+      paintShapes(ctx, shapes());
+    });
+  }
+
+  private get track(): number {
+    const size = this.size;
+    return this.state?.trackWidth === 'standard' ? Math.max(16, size * 0.064) : Math.max(22, size * 0.088);
+  }
+
+  private guideSize(): number {
+    return this.state?.sheet.mode === 'dots' ? Math.max(46, this.size * 0.115) : Math.max(48, this.track * 1.6);
+  }
+
+  /* ---- ink ---- */
+
+  private get inkWidth(): number {
+    return this.track * (this.state?.sheet.mode === 'dots' ? 0.66 : 0.9);
+  }
+
+  private openStroke(): void {
+    const p = this.paths[this.strokeNo]?.[0];
+    if (!p || !this.inkCtx || !this.brush) return;
+    this.stroke = new InkStroke(
+      this.inkCtx,
+      this.box,
+      this.brush,
+      this.inkWidth,
+      p.x * this.size,
+      p.y * this.size,
+      undefined,
+      this.strokeNo + 3
+    );
+  }
+
+  /** Moves the pen from `from` to `to` (checkpoint positions) through every checkpoint between. */
+  private inkTo(from: number, to: number): void {
+    const pts = this.paths[this.strokeNo];
+    if (!pts || to <= from) return;
+    if (!this.stroke) this.openStroke();
+    const size = this.size;
+    for (let i = Math.floor(from) + 1; i <= Math.min(pts.length - 1, Math.floor(to)); i++) {
+      this.stroke?.to(pts[i].x * size, pts[i].y * size);
+    }
+    const rest = to - Math.floor(to);
+    const a = pts[Math.floor(to)];
+    const b = pts[Math.floor(to) + 1];
+    if (rest > 0 && a && b) this.stroke?.to(lerp(a.x, b.x, rest) * size, lerp(a.y, b.y, rest) * size);
+  }
+
+  private closeStroke(): void {
+    const pts = this.paths[this.strokeNo];
+    if (!pts) return;
+    this.inkTo(this.inkAt, pts.length - 1);
+    this.stroke?.end();
+    this.stroke = null;
+    this.strokeNo += 1;
+    this.inkAt = 0;
+  }
+
+  /** After a new brush or a new size: the whole line once more, in one go. */
+  private repaintInk(): void {
+    if (!this.ink) {
+      this.ink = this.layer();
+      this.inkCtx = this.ink.getContext('2d');
+      this.inkCtx?.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     } else {
-      // Subtle paper dot grid for prewriting, shapes, drawings, dots
-      ctx.save();
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
-      const step = size / 12;
-      for (let y = step; y < size; y += step) {
-        for (let x = step; x < size; x += step) {
-          ctx.beginPath();
-          ctx.arc(x, y, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
+      this.inkCtx?.clearRect(0, 0, this.size, this.size);
+    }
+    const stroke = this.strokeNo;
+    const at = this.inkAt;
+    this.stroke = null;
+    for (this.strokeNo = 0; this.strokeNo < stroke; ) {
+      this.inkAt = 0;
+      this.closeStroke();
+    }
+    this.inkAt = at;
+    this.inkTo(0, at);
+  }
+
+  private runInk(state: MagicTraceEngineState, dt: number): void {
+    const dots = state.sheet.mode === 'dots';
+    const done = state.phase !== 'tracing';
+    const stroke = done ? this.paths.length : dots ? 0 : state.strokeIndex;
+    while (this.strokeNo < stroke) {
+      const end = this.paths[this.strokeNo].at(-1)!;
+      this.closeStroke();
+      this.hopX = end.x * this.size;
+      this.hopY = end.y * this.size;
+      this.hop = this.still ? 1 : 0;
+    }
+    if (done) return;
+    const cursor = dots ? Math.max(0, state.connectedDots - 1) : state.cursor;
+    if (cursor <= this.inkAt) return;
+    const gap = cursor - this.inkAt;
+    const step = this.still ? gap : gap * Math.min(1, dt * (dots ? 13 : 20)) + dt * (dots ? 3 : 14);
+    const next = Math.min(cursor, this.inkAt + step);
+    this.inkTo(this.inkAt, next);
+    this.inkAt = next;
+  }
+
+  /* ---- tracing ---- */
+
+  private paperSheet(state: MagicTraceEngineState): HTMLCanvasElement {
+    this.sheet ??= this.layer((ctx) => {
+      const size = this.size;
+      const category = state.sheet.category;
+      const letters = category === 'uppercase' || category === 'lowercase' || category === 'numbers';
+      paintSheet(ctx, size, size, letters ? 'ruled' : 'plain', this.paper);
+      if (category === 'drawings' || category === 'dots') {
+        // A light sketch of what the lines will become.
+        ctx.save();
+        ctx.globalAlpha = 0.22;
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.drawImage(this.sketch(state), 0, 0, size, size);
+        ctx.restore();
       }
-      ctx.restore();
+    });
+    return this.sheet;
+  }
+
+  /** Pencil lines on white, to be multiplied onto paper and ink. */
+  private sketch(state: MagicTraceEngineState): HTMLCanvasElement {
+    return this.sprite('sketch', this.size, this.size, (ctx) => {
+      ctx.scale(this.size / 100, this.size / 100);
+      const parts = pictureOf(state.sheet.artworkId).parts;
+      for (const part of parts) paintPencil(ctx, part.shapes, this.paper.pencil, '#ffffff');
+    });
+  }
+
+  private trace(ctx: Ctx, pts: readonly Point2D[]): void {
+    const size = this.size;
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x * size, p.y * size) : ctx.moveTo(p.x * size, p.y * size)));
+    ctx.stroke();
+  }
+
+  private bakeBoard(state: MagicTraceEngineState): void {
+    const size = this.size;
+    const paper = this.paper;
+    const w = this.track;
+    const active = state.sheet.mode === 'dots' ? -1 : state.strokeIndex;
+    this.boardStroke = active;
+    this.board ??= this.layer();
+    const ctx = this.board.getContext('2d')!;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.drawImage(this.paperSheet(state), 0, 0, size, size);
+    this.arrows = [];
+    if (active < 0) return;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = active + 1; i < this.paths.length; i++) {
+      ctx.strokeStyle = mix(paper.pencil, paper.base, 0.85);
+      ctx.lineWidth = w;
+      this.trace(ctx, this.paths[i]);
+    }
+    for (let i = active + 1; i < this.paths.length; i++) {
+      ctx.strokeStyle = paper.pencil;
+      ctx.lineWidth = Math.max(2, w * 0.07);
+      ctx.setLineDash([w * 0.16, w * 0.24]);
+      this.trace(ctx, this.paths[i]);
+      ctx.setLineDash([]);
     }
 
-    // Soft faint artwork hint behind Shapes/Drawings/Dots so kids see what they are making!
-    if (
-      state.phase === 'tracing' &&
-      (state.sheet.category === 'drawings' || state.sheet.category === 'dots')
-    ) {
+    const pts = this.paths[active];
+    if (!pts?.length) return;
+    const accent = readable(state.sheet.accent, paper.lane, 3.2);
+    ctx.strokeStyle = mix(state.sheet.accent, paper.base, 0.66);
+    ctx.lineWidth = w * 1.5;
+    this.trace(ctx, pts);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = w * 1.16;
+    this.trace(ctx, pts);
+    ctx.strokeStyle = paper.lane;
+    ctx.lineWidth = w * 1.02;
+    this.trace(ctx, pts);
+    ctx.strokeStyle = mix(accent, paper.lane, 0.45);
+    ctx.lineWidth = Math.max(3, w * 0.1);
+    ctx.setLineDash([w * 0.02, w * 0.26]);
+    this.trace(ctx, pts);
+    ctx.setLineDash([]);
+
+    this.placeArrows(pts, w);
+    this.placeActors(ctx, state, active);
+  }
+
+  private placeArrows(pts: readonly Point2D[], w: number): void {
+    const size = this.size;
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) * size;
+    const lead = this.guideSize() * 0.72 + w * 0.42;
+    const tail = w * 0.95;
+    const room = total - lead - tail;
+    const count = Math.max(1, Math.min(6, Math.round(room / (w * 1.75)) + 1));
+    let run = 0;
+    let k = 0;
+    for (let i = 1; i < pts.length && k < count; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const len = Math.hypot(b.x - a.x, b.y - a.y) * size;
+      while (k < count) {
+        const want = count === 1 ? total * 0.55 : lead + (room * k) / (count - 1);
+        if (run + len < want) break;
+        const t = len ? (want - run) / len : 0;
+        const n = pts[Math.min(pts.length - 1, i + 1)];
+        this.arrows.push({
+          x: lerp(a.x, b.x, t) * size,
+          y: lerp(a.y, b.y, t) * size,
+          angle: Math.atan2(n.y - a.y, n.x - a.x),
+          at: i - 1 + t,
+        });
+        k++;
+      }
+      run += len;
+    }
+  }
+
+  /** Who the line starts from and where it is going. Beside the path, never on the engine's points. */
+  private placeActors(ctx: Ctx, state: MagicTraceEngineState, active: number): void {
+    const size = this.size;
+    const { sheet } = state;
+    const pts = this.paths[active];
+    const end = pts[pts.length - 1];
+    const last = active === this.paths.length - 1;
+    const story = sheet.category === 'prewriting' && sheet.startActor && sheet.endActor;
+    if (story) {
+      const s = this.paths[0][0];
+      const n = this.paths[0][1];
+      const len = Math.hypot(n.x - s.x, n.y - s.y) || 1;
+      const px = size * 0.135;
+      const inside = (v: number) => Math.max(0.076, Math.min(0.924, v)) * size - px / 2;
+      const image = this.drawing('from', px, () => pictureOf(actorArt(sheet.startActor!)).parts.flatMap((p) => p.shapes), 4);
+      ctx.drawImage(image, inside(s.x - ((n.x - s.x) / len) * 0.1), inside(s.y - ((n.y - s.y) / len) * 0.1), px, px);
+    }
+    if (story && last) {
+      const px = size * 0.19;
+      const image = this.drawing('goal', px, () => pictureOf(actorArt(sheet.endActor!)).parts.flatMap((p) => p.shapes), 4);
+      ctx.drawImage(image, end.x * size - px / 2, end.y * size - px / 2, px, px);
+    } else {
+      const px = this.track * 1.12;
+      const image = this.drawing('star', px, () => plumpStar('#ffc933', 38), 0);
+      ctx.drawImage(image, end.x * size - px / 2, end.y * size - px / 2, px, px);
+    }
+  }
+
+  private drawTracing(ctx: Ctx, state: MagicTraceEngineState, dt: number): void {
+    const size = this.size;
+    const dots = state.sheet.mode === 'dots';
+    if (!this.board || this.boardStroke !== (dots ? -1 : state.strokeIndex)) this.bakeBoard(state);
+    ctx.drawImage(this.board!, 0, 0, size, size);
+
+    if (dots) this.drawDots(ctx, state);
+    else {
+      ctx.drawImage(this.ink!, 0, 0, size, size);
+      this.stroke?.tip(ctx);
+      this.drawArrows(ctx, state);
+    }
+    this.drawGuide(ctx, state, dt);
+  }
+
+  private arrowSprite(state: MagicTraceEngineState): HTMLCanvasElement {
+    const px = this.track * 0.72;
+    return this.sprite('arrow', px, px, (ctx) => {
+      const k = px / 100;
+      ctx.scale(k, k);
+      ctx.lineJoin = 'round';
+      const d = pathOf('M30 18L78 50L30 82L42 50Z');
+      ctx.strokeStyle = this.paper.lane;
+      ctx.lineWidth = 26;
+      ctx.stroke(d);
+      const c = readable(state.sheet.accent, this.paper.lane, 4);
+      ctx.fillStyle = c;
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 10;
+      ctx.stroke(d);
+      ctx.fill(d);
+    });
+  }
+
+  /** A ripple runs from the guide to the goal, so the way to go is visible without words. */
+  private drawArrows(ctx: Ctx, state: MagicTraceEngineState): void {
+    const image = this.arrowSprite(state);
+    const px = this.track * 0.72;
+    for (let i = 0; i < this.arrows.length; i++) {
+      const a = this.arrows[i];
+      if (a.at < this.inkAt + 1.6) continue;
+      const wave = this.still ? 0 : Math.max(0, Math.sin(this.time * 3.4 - i * 0.85));
+      const k = (1 + wave * wave * 0.42) * px;
       ctx.save();
-      ctx.globalAlpha = 0.11;
-      renderProceduralArtwork(ctx, state.sheet.artworkId, size, 0, {
-        silhouette: true,
-        animate: false,
-      });
+      ctx.translate(a.x, a.y);
+      ctx.rotate(a.angle);
+      ctx.drawImage(image, -k / 2, -k / 2, k, k);
       ctx.restore();
     }
   }
 
-  private drawTraceMode(
-    ctx: CanvasRenderingContext2D,
-    size: number,
-    state: MagicTraceEngineState,
-    brushId: MagicBrushId,
-    guideId: CharacterGuideId,
-    trackWidthPx: number,
-    toPx: (p: Point2D) => Point2D
-  ): void {
-    const strokes = state.strokesCheckpoints;
+  private drawGuide(ctx: Ctx, state: MagicTraceEngineState, dt: number): void {
+    const pose = getGuidePose(state);
+    if (!pose || !this.guideArt || !this.guide) return;
+    const size = this.size;
+    const box = this.guideSize();
+    const dots = state.sheet.mode === 'dots';
+    let x = pose.x * size;
+    let y = pose.y * size;
 
-    // 1. Dimmed upcoming strokes (Sequential Spotlight)
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (let i = state.strokeIndex + 1; i < strokes.length; i++) {
-      const pts = strokes[i].map(toPx);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-      ctx.lineWidth = trackWidthPx * 0.92;
-      this.strokePoly(ctx, pts);
-
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 10]);
-      this.strokePoly(ctx, pts);
-      ctx.setLineDash([]);
+    if (dots) {
+      const off = this.dotRadius * 1.5;
+      const inside = (v: number) => Math.max(box * 0.56, Math.min(size - box * 0.56, v));
+      const tx = inside(x + (x > size * 0.72 ? -off : off));
+      const ty = inside(y - off);
+      const k = this.guideKnown && !this.still ? Math.min(1, dt * 9) : 1;
+      x = lerp(this.guideX, tx, k);
+      y = lerp(this.guideY, ty, k);
+    } else {
+      const pts = this.paths[this.strokeNo];
+      const a = pts[Math.floor(this.inkAt)];
+      const b = pts[Math.min(pts.length - 1, Math.floor(this.inkAt) + 1)];
+      const t = this.inkAt % 1;
+      x = lerp(a.x, b.x, t) * size;
+      y = lerp(a.y, b.y, t) * size;
     }
-    ctx.restore();
+    this.guideX = x;
+    this.guideY = y;
+    this.guideKnown = true;
 
-    // 2. Active spotlight stroke track
-    const activePts = strokes[state.strokeIndex]?.map(toPx) ?? [];
-    if (activePts.length > 0) {
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    if (this.hop < 1 && !dots) {
+      this.hop = Math.min(1, this.hop + dt * 3.4);
+      const k = 1 - (1 - this.hop) ** 3;
+      x = lerp(this.hopX, x, k);
+      y = lerp(this.hopY, y, k) - Math.sin(this.hop * Math.PI) * size * 0.07;
+    }
 
-      // Wide glowing outer corridor
-      ctx.strokeStyle = `${state.sheet.accent}24`;
-      ctx.lineWidth = trackWidthPx * 1.42;
-      this.strokePoly(ctx, activePts);
-
-      // Clean white/cream inner rail
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = trackWidthPx * 1.02;
-      ctx.shadowColor = `${state.sheet.accent}38`;
-      ctx.shadowBlur = 10;
-      this.strokePoly(ctx, activePts);
-      ctx.shadowBlur = 0;
-
-      // Dashed guide centerline marching subtly forward
-      ctx.strokeStyle = `${state.sheet.accent}99`;
-      ctx.lineWidth = Math.max(3, trackWidthPx * 0.14);
-      ctx.setLineDash([10, 11]);
-      ctx.lineDashOffset = -this.animTime * 22;
-      this.strokePoly(ctx, activePts);
-      ctx.setLineDash([]);
-
-      // Directional chevrons along remaining part of active stroke
-      this.drawDirectionalChevrons(ctx, activePts, state.cursor, state.sheet.accent, size);
-
-      // Goal target star at end of active stroke
-      const endPt = activePts[activePts.length - 1];
-      ctx.fillStyle = '#FEF08A';
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 2.5;
+    const waiting = !state.isPointerDown && !this.still;
+    if (!dots && !state.isPointerDown) {
+      ctx.strokeStyle = this.ringColor(state);
+      ctx.lineWidth = Math.max(3, size * 0.007);
+      ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.arc(endPt.x, endPt.y, trackWidthPx * 0.34, 0, Math.PI * 2);
+      ctx.arc(x, y, box * (waiting ? 0.66 + Math.sin(this.time * 5) * 0.06 : 0.66), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    const look = GUIDE_LOOKS[this.guide];
+    const c = Math.cos(pose.angle);
+    if (Math.abs(c) > 0.25) this.facing = c < 0 ? -1 : 1;
+    const k = box / (look.reach * 2);
+    ctx.save();
+    ctx.translate(x, y - (waiting ? Math.abs(Math.sin(this.time * 4)) * box * 0.09 : 0));
+    if (look.turns) ctx.rotate(pose.angle + Math.PI / 2);
+    else if (state.isPointerDown && !this.still) ctx.rotate(Math.sin(this.time * 13) * 0.07);
+    ctx.scale(look.turns ? k : k * this.facing, k);
+    ctx.translate(-look.x, -look.y);
+    this.guideArt.draw(ctx, this.time, this.still);
+    ctx.restore();
+  }
+
+  private ring = '';
+  private ringFor = '';
+  private ringColor(state: MagicTraceEngineState): string {
+    const key = state.sheet.accent + this.paper.base;
+    if (this.ringFor !== key) {
+      this.ringFor = key;
+      this.ring = readable(state.sheet.accent, this.paper.base, 3);
+    }
+    return this.ring;
+  }
+
+  /* ---- connect the dots ---- */
+
+  private get dotRadius(): number {
+    return Math.max(17, this.size * 0.045);
+  }
+
+  private dot(kind: 'todo' | 'next', n: number, state: MagicTraceEngineState): HTMLCanvasElement {
+    const px = this.dotRadius * 2.6;
+    return this.sprite(`dot ${kind} ${n} ${this.fontReady}`, px, px, (ctx) => {
+      const r = this.dotRadius;
+      const strong = readable(state.sheet.accent, '#ffffff', 4.6);
+      ctx.translate(px / 2, px / 2);
+      ctx.fillStyle = kind === 'next' ? strong : '#ffffff';
+      ctx.strokeStyle = kind === 'next' ? '#ffffff' : this.paper.pencil;
+      ctx.lineWidth = kind === 'next' ? 4 : 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, kind === 'next' ? r * 1.08 : r * 0.9, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      ctx.restore();
-    }
-
-    // 3. Pre-writing story start/end actors (e.g. Bee -> Honey)
-    if (state.sheet.category === 'prewriting' && state.sheet.startActor && state.sheet.endActor) {
-      const firstStroke = strokes[0];
-      const lastStroke = strokes[strokes.length - 1];
-      if (firstStroke && lastStroke) {
-        const sPx = toPx(firstStroke[0]);
-        const ePx = toPx(lastStroke[lastStroke.length - 1]);
-        this.drawActorBubble(ctx, sPx.x, sPx.y, state.sheet.startActor, size * 0.08, false);
-        this.drawActorBubble(ctx, ePx.x, ePx.y, state.sheet.endActor, size * 0.088, true);
-      }
-    }
-
-    // 4. Completed strokes rendered in active Magic Brush
-    for (let i = 0; i < state.strokeIndex; i++) {
-      renderMagicBrushStroke(
-        ctx,
-        strokes[i].map(toPx),
-        brushId,
-        trackWidthPx * 0.86,
-        this.animTime
-      );
-    }
-
-    // 5. Partially traced active stroke in active Magic Brush
-    if (activePts.length > 0 && state.cursor > 0) {
-      const tracedPts = activePts.slice(0, state.cursor + 1);
-      renderMagicBrushStroke(ctx, tracedPts, brushId, trackWidthPx * 0.88, this.animTime);
-    }
-
-    // 6. Pulsing resume/start ring + Character Guide riding right on cursor!
-    const pose = getGuidePose(state);
-    if (pose) {
-      const gx = pose.x * size;
-      const gy = pose.y * size;
-      if (!state.isPointerDown) {
-        const ringR = trackWidthPx * (0.72 + Math.sin(this.animTime * 5) * 0.14);
-        ctx.save();
-        ctx.strokeStyle = state.sheet.accent;
-        ctx.lineWidth = 3.5;
-        ctx.globalAlpha = 0.65;
+      if (kind === 'next') {
+        ctx.strokeStyle = strong;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(gx, gy, ringR, 0, Math.PI * 2);
+        ctx.arc(0, 0, r * 1.08 + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = kind === 'next' ? '#ffffff' : '#474d78';
+      ctx.font = `700 ${Math.round(r * 1.12)}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(n), 0, r * 0.06);
+    });
+  }
+
+  private drawDots(ctx: Ctx, state: MagicTraceEngineState): void {
+    const size = this.size;
+    const dots = state.sheet.dots ?? [];
+    const next = state.connectedDots;
+    const from = dots[next - 1];
+    const to = dots[next];
+    if (from && to) {
+      const angle = Math.atan2(to.y - from.y, to.x - from.x);
+      const len = Math.hypot(to.x - from.x, to.y - from.y) * size;
+      ctx.save();
+      ctx.translate(from.x * size, from.y * size);
+      ctx.rotate(angle);
+      const image = this.arrowSprite(state);
+      const px = this.track * 0.62;
+      const count = Math.max(1, Math.floor(len / (px * 1.15)) - 1);
+      for (let i = 0; i < count; i++) {
+        const wave = this.still ? 0 : Math.max(0, Math.sin(this.time * 3.4 - i * 0.85));
+        const k = px * (0.86 + wave * wave * 0.36);
+        ctx.drawImage(image, ((i + 1) / (count + 1)) * len - k / 2, -k / 2, k, k);
+      }
+      ctx.restore();
+      if (state.isPointerDown && state.activePointer) {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.strokeStyle = this.ringColor(state);
+        ctx.lineCap = 'round';
+        ctx.lineWidth = this.track * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(from.x * size, from.y * size);
+        ctx.lineTo(state.activePointer.x * size, state.activePointer.y * size);
         ctx.stroke();
         ctx.restore();
       }
-      renderCharacterGuide(
-        ctx,
-        guideId,
-        gx,
-        gy,
-        pose.angle,
-        Math.max(40, trackWidthPx * 1.45),
-        this.animTime,
-        !state.isPointerDown
-      );
     }
-  }
+    ctx.drawImage(this.ink!, 0, 0, size, size);
+    this.stroke?.tip(ctx);
 
-  private drawDotsMode(
-    ctx: CanvasRenderingContext2D,
-    size: number,
-    state: MagicTraceEngineState,
-    brushId: MagicBrushId,
-    guideId: CharacterGuideId,
-    trackWidthPx: number,
-    toPx: (p: Point2D) => Point2D
-  ): void {
-    const dots = state.sheet.dots ?? [];
-    if (dots.length === 0) return;
-    const pts = dots.map(toPx);
-
-    // 1. Faint dashed preview of the next segment
-    if (state.connectedDots > 0 && state.connectedDots < pts.length) {
-      const from = pts[state.connectedDots - 1];
-      const to = pts[state.connectedDots];
-      ctx.save();
-      ctx.strokeStyle = `${state.sheet.accent}88`;
-      ctx.lineWidth = Math.max(4, size * 0.012);
-      ctx.setLineDash([10, 10]);
-      ctx.lineDashOffset = -this.animTime * 24;
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(to.x, to.y);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 2. Live rubber-band line while dragging from last connected dot
-    if (state.isPointerDown && state.activePointer && state.connectedDots > 0 && state.connectedDots < pts.length) {
-      const from = pts[state.connectedDots - 1];
-      const ptr = toPx(state.activePointer);
-      ctx.save();
-      ctx.strokeStyle = `${state.sheet.accent}66`;
-      ctx.lineWidth = trackWidthPx * 0.45;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(ptr.x, ptr.y);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 3. Connected segments rendered with active Magic Brush
-    if (state.connectedDots >= 2) {
-      const connectedPts = pts.slice(0, state.connectedDots);
-      renderMagicBrushStroke(ctx, connectedPts, brushId, trackWidthPx * 0.62, this.animTime);
-    }
-
-    // 4. All dots (connected = bright star-check, next = pulsing beacon, upcoming = soft numbered)
-    const dotR = Math.max(15, size * 0.042);
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      const isDone = i < state.connectedDots;
-      const isNext = i === state.connectedDots;
-
-      ctx.save();
-      if (isNext) {
-        const pulseR = dotR * (1.42 + Math.sin(this.animTime * 6.5) * 0.22);
-        ctx.fillStyle = `${state.sheet.accent}35`;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, pulseR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.fillStyle = isDone ? '#22C55E' : isNext ? state.sheet.accent : '#FFFFFF';
-      ctx.strokeStyle = isDone ? '#FFFFFF' : isNext ? '#FFFFFF' : '#94A3B8';
-      ctx.lineWidth = isNext ? 4 : 3;
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.16)';
-      ctx.shadowBlur = 6;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, isNext ? dotR * 1.12 : dotR * 0.9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      // Crisp number or check label
-      ctx.fillStyle = isDone || isNext ? '#FFFFFF' : '#475569';
-      ctx.font = `900 ${Math.round(dotR * 1.02)}px system-ui, -apple-system, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(isDone ? '✓' : String(i + 1), p.x, p.y + 1);
-      ctx.restore();
-    }
-
-    // 5. Character Guide gently beckoning beside the next pulsing dot
-    const pose = getGuidePose(state);
-    if (pose) {
-      renderCharacterGuide(
-        ctx,
-        guideId,
-        pose.x * size + dotR * 0.9,
-        pose.y * size - dotR * 0.9,
-        pose.angle,
-        Math.max(36, dotR * 2.0),
-        this.animTime,
-        true
-      );
-    }
-  }
-
-  private drawMagicRevealPhase(
-    ctx: CanvasRenderingContext2D,
-    size: number,
-    state: MagicTraceEngineState,
-    brushId: MagicBrushId,
-    trackWidthPx: number,
-    toPx: (p: Point2D) => Point2D
-  ): void {
-    // 1. Soft pastel silhouette of the drawing waiting to be painted!
-    ctx.save();
-    ctx.globalAlpha = 0.22;
-    renderProceduralArtwork(ctx, state.sheet.artworkId, size, this.animTime, {
-      silhouette: true,
-      animate: false,
-    });
-    ctx.restore();
-
-    // 2. Keep the child's traced outline softly shining underneath
-    this.drawFinishedTraceOutline(ctx, state, brushId, trackWidthPx * 0.55, toPx, 0.55);
-
-    // 3. Offscreen masked full-color artwork revealed wherever the child rubs their finger!
-    this.ensureRevealCanvases(size, state.sheet.id);
-    if (this.revealArtCanvas && this.revealMaskCanvas && state.revealBrushPoints.length > 0) {
-      const artCtx = this.revealArtCanvas.getContext('2d');
-      const maskCtx = this.revealMaskCanvas.getContext('2d');
-      if (artCtx && maskCtx) {
-        artCtx.clearRect(0, 0, size, size);
-        renderProceduralArtwork(artCtx, state.sheet.artworkId, size, this.animTime, {
-          animate: false,
-        });
-
-        maskCtx.clearRect(0, 0, size, size);
-        maskCtx.fillStyle = '#000000';
-        const brushR = MAGIC_REVEAL_BRUSH_RADIUS * size * 1.1;
-        maskCtx.lineCap = 'round';
-        maskCtx.lineJoin = 'round';
-        maskCtx.strokeStyle = '#000000';
-        maskCtx.lineWidth = brushR * 2;
-        for (let i = 0; i < state.revealBrushPoints.length; i++) {
-          const p = state.revealBrushPoints[i];
-          maskCtx.beginPath();
-          maskCtx.arc(p.x * size, p.y * size, brushR, 0, Math.PI * 2);
-          maskCtx.fill();
-        }
-
-        artCtx.save();
-        artCtx.globalCompositeOperation = 'destination-in';
-        artCtx.drawImage(this.revealMaskCanvas, 0, 0);
-        artCtx.restore();
-
-        ctx.drawImage(this.revealArtCanvas, 0, 0);
-      }
-    }
-
-    // 4. Shimmering rainbow magic-paint prompt pill at top of board (pure icon progress bar, no reading required!)
-    const barW = size * 0.54;
-    const barH = Math.max(14, size * 0.038);
-    const barX = (size - barW) * 0.5;
-    const barY = size * 0.055;
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.strokeStyle = '#EC4899';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
-    ctx.fill();
-    ctx.stroke();
-
-    const fillW = Math.max(barH, barW * Math.min(1, state.revealProgress / 0.72));
-    const grad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-    grad.addColorStop(0, '#FF595E');
-    grad.addColorStop(0.35, '#FFCA3A');
-    grad.addColorStop(0.7, '#38BDF8');
-    grad.addColorStop(1, '#A855F7');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.roundRect(barX + 2, barY + 2, Math.max(0, fillW - 4), barH - 4, barH * 0.5);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  private drawCelebrationPhase(
-    ctx: CanvasRenderingContext2D,
-    size: number,
-    state: MagicTraceEngineState,
-    brushId: MagicBrushId,
-    trackWidthPx: number,
-    toPx: (p: Point2D) => Point2D
-  ): void {
-    // 1. Rotating warm sunlit celebration rays
-    ctx.save();
-    ctx.translate(size * 0.5, size * 0.5);
-    ctx.rotate(this.animTime * 0.35);
-    const rayCount = 12;
-    for (let i = 0; i < rayCount; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(254, 240, 138, 0.26)' : 'rgba(251, 207, 232, 0.16)';
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      const a1 = (i * Math.PI * 2) / rayCount;
-      const a2 = a1 + Math.PI / rayCount;
-      ctx.arc(0, 0, size * 0.78, a1, a2);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // 2. Pop-in spring curve
-    const t = state.celebrateTime;
-    const pop = t < 0.35 ? 0.5 + 0.62 * Math.sin((t / 0.35) * (Math.PI * 0.7)) : 1;
-
-    if (state.sheet.revealMode === 'instant') {
-      // Show finished traced letter/number/line glowing subtly on the left/top + lively companion illustration center!
-      ctx.save();
-      ctx.translate(size * 0.04, size * 0.04);
-      ctx.scale(0.34, 0.34);
-      this.drawFinishedTraceOutline(ctx, state, brushId, trackWidthPx * 1.1, toPx, 1);
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(size * 0.5, size * 0.52);
-      ctx.scale(pop * 0.88, pop * 0.88);
-      ctx.translate(-size * 0.5, -size * 0.5);
-      renderProceduralArtwork(ctx, state.sheet.artworkId, size, this.animTime, { animate: true });
-      ctx.restore();
-    } else {
-      // Shapes / Drawings / Connect-the-Dots: Full-size dancing artwork comes alive!
-      ctx.save();
-      ctx.translate(size * 0.5, size * 0.5);
-      ctx.scale(pop * 0.96, pop * 0.96);
-      ctx.translate(-size * 0.5, -size * 0.5);
-      renderProceduralArtwork(ctx, state.sheet.artworkId, size, this.animTime, { animate: true });
-      ctx.restore();
-    }
-
-    // 3. Tappable floating balloons & stars!
-    for (const b of state.balloons) {
-      const bx = (b.x + Math.sin(state.celebrateTime * 2.2 + b.wobblePhase) * 0.03) * size;
-      const by = b.y * size;
-      const br = size * 0.068;
-
-      if (b.popped) {
-        if (b.popAnim < 1) {
-          ctx.save();
-          ctx.globalAlpha = 1 - b.popAnim;
-          ctx.strokeStyle = b.color;
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.arc(bx, by, br * (1 + b.popAnim * 1.1), 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
+    const px = this.dotRadius * 2.6;
+    for (let i = dots.length - 1; i >= 0; i--) {
+      const x = dots[i].x * size;
+      const y = dots[i].y * size;
+      if (i < next) {
+        const s = this.dotRadius * 2.2;
+        ctx.drawImage(this.drawing('done', s, () => plumpStar('#ffc933', 40)), x - s / 2, y - s / 2, s, s);
         continue;
       }
-
-      ctx.save();
-      ctx.translate(bx, by);
-      if (b.shape === 'balloon') {
-        // String
-        ctx.strokeStyle = 'rgba(100, 116, 139, 0.55)';
-        ctx.lineWidth = 2;
+      if (i === next && !this.still) {
+        const beat = (this.time * 0.9) % 1;
+        ctx.globalAlpha = (1 - beat) * 0.7;
+        ctx.strokeStyle = this.ringColor(state);
+        ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(0, br * 1.15);
-        ctx.quadraticCurveTo(6, br * 1.6, -4, br * 2.05);
+        ctx.arc(x, y, this.dotRadius * (1.1 + beat * 0.9), 0, Math.PI * 2);
         ctx.stroke();
-        // Balloon body
-        ctx.fillStyle = b.color;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, br * 0.92, br * 1.12, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        // Shine
-        ctx.fillStyle = 'rgba(255,255,255,0.48)';
-        ctx.beginPath();
-        ctx.ellipse(-br * 0.3, -br * 0.36, br * 0.22, br * 0.34, -0.35, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Floating star!
-        ctx.rotate(Math.sin(state.celebrateTime * 3 + b.wobblePhase) * 0.25);
-        ctx.fillStyle = b.color;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        for (let i = 0; i < 10; i++) {
-          const r = i % 2 === 0 ? br * 1.08 : br * 0.52;
-          const ang = -Math.PI / 2 + (i * Math.PI) / 5;
-          if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
-          else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
+      const k = i === next && !this.still ? px * (1 + Math.sin(this.time * 6) * 0.05) : px;
+      ctx.drawImage(this.dot(i === next ? 'next' : 'todo', i + 1, state), x - k / 2, y - k / 2, k, k);
+    }
+  }
+
+  /* ---- rubbing the colours free ---- */
+
+  private page(state: MagicTraceEngineState, withPicture: boolean): HTMLCanvasElement {
+    return this.layer((ctx) => {
+      const size = this.size;
+      const picture = pictureOf(state.sheet.artworkId);
+      paintSheet(ctx, size, size, 'plain', this.paper);
+      ctx.save();
+      ctx.scale(size / 100, size / 100);
+      paintScene(ctx, picture.scene, this.paper);
+      if (withPicture) for (const part of picture.parts) paintShapes(ctx, part.shapes);
       ctx.restore();
-    }
+      paintGrain(ctx, size * this.dpr, size * this.dpr);
+    });
   }
 
-  private drawFinishedTraceOutline(
-    ctx: CanvasRenderingContext2D,
-    state: MagicTraceEngineState,
-    brushId: MagicBrushId,
-    width: number,
-    toPx: (p: Point2D) => Point2D,
-    alpha: number
-  ): void {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    if (state.sheet.mode === 'dots' && state.sheet.dots && state.sheet.dots.length > 1) {
-      const pts = state.sheet.dots.map(toPx);
-      if (state.sheet.closeDotsLoop) pts.push(pts[0]);
-      renderMagicBrushStroke(ctx, pts, brushId, width, this.animTime);
-    } else {
-      for (const stroke of state.strokesCheckpoints) {
-        renderMagicBrushStroke(ctx, stroke.map(toPx), brushId, width, this.animTime);
-      }
+  private drawReveal(ctx: Ctx, state: MagicTraceEngineState): void {
+    const size = this.size;
+    if (!this.painted) this.painted = this.page(state, true);
+    if (!this.revealed) {
+      this.revealed = this.layer((c) => {
+        paintSheet(c, size, size, 'plain', this.paper);
+        c.globalAlpha = 0.5;
+        c.drawImage(this.ink!, 0, 0, size, size);
+        c.globalAlpha = 1;
+        c.globalCompositeOperation = 'multiply';
+        c.drawImage(this.sketch(state), 0, 0, size, size);
+        c.globalCompositeOperation = 'source-over';
+      });
+      this.revealedPoints = 0;
     }
-    ctx.restore();
+    for (; this.revealedPoints < state.revealBrushPoints.length; this.revealedPoints++) {
+      this.rub(state.revealBrushPoints[this.revealedPoints]);
+    }
+    ctx.drawImage(this.revealed, 0, 0, size, size);
+    this.drawProgress(ctx, state.revealProgress / MAGIC_REVEAL_THRESHOLD);
   }
 
-  private drawDirectionalChevrons(
-    ctx: CanvasRenderingContext2D,
-    pts: Point2D[],
-    cursor: number,
-    color: string,
-    size: number
-  ): void {
-    const startIdx = Math.max(2, cursor + 3);
-    const step = Math.max(5, Math.floor(pts.length / 4));
-    const chevronR = Math.max(6, size * 0.018);
-
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(2.5, size * 0.008);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.globalAlpha = 0.72;
-
-    for (let i = startIdx; i < pts.length - 2; i += step) {
-      const p = pts[i];
-      const next = pts[Math.min(pts.length - 1, i + 1)];
-      const ang = Math.atan2(next.y - p.y, next.x - p.x);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(ang);
+  /** Copies one brush dab of the finished page onto the pencil page. */
+  private rub(p: Point2D): void {
+    const r = MAGIC_REVEAL_BRUSH_RADIUS * this.size * 1.12;
+    const px = Math.ceil(r * 2 * this.dpr);
+    this.dab ??= canvasOf(px, px, (ctx) => {
+      ctx.translate(px / 2, px / 2);
+      ctx.scale(px / 200, px / 200);
+      const rnd = seeded(17);
+      ctx.fillStyle = '#000';
       ctx.beginPath();
-      ctx.moveTo(-chevronR * 0.6, -chevronR * 0.7);
-      ctx.lineTo(chevronR * 0.55, 0);
-      ctx.lineTo(-chevronR * 0.6, chevronR * 0.7);
-      ctx.stroke();
+      ctx.arc(0, 0, 86, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 46; i++) {
+        const a = (i / 46) * Math.PI * 2;
+        const far = 82 + rnd() * 12;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * far, Math.sin(a) * far, 4 + rnd() * 8, 2 + rnd() * 4, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+    this.scrap ??= canvasOf(px, px, () => undefined);
+    const ctx = this.scrap.getContext('2d')!;
+    const x = Math.round(p.x * this.size * this.dpr - px / 2);
+    const y = Math.round(p.y * this.size * this.dpr - px / 2);
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(this.dab, 0, 0);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.drawImage(this.painted!, -x, -y);
+    const out = this.revealed!.getContext('2d')!;
+    out.setTransform(1, 0, 0, 1, 0, 0);
+    out.globalAlpha = 1;
+    out.drawImage(this.scrap, x, y);
+  }
+
+  private drawProgress(ctx: Ctx, share: number): void {
+    const size = this.size;
+    const w = size * 0.56;
+    const h = Math.max(20, size * 0.05);
+    const x = (size - w) / 2;
+    const y = size * 0.035;
+    const pad = h * 0.2;
+    const empty = this.sprite('bar', w + 8, h + 10, (c) => {
+      c.translate(4, 3);
+      c.fillStyle = '#474d78';
+      c.fill(pathOf(slab(0, 3, w, h, h * 0.36)));
+      c.fillStyle = '#ffffff';
+      c.fill(pathOf(slab(0, 0, w, h, h * 0.36)));
+      c.strokeStyle = '#474d78';
+      c.lineWidth = 2.4;
+      c.stroke(pathOf(slab(0, 0, w, h, h * 0.36)));
+    });
+    ctx.drawImage(empty, x - 4, y - 3, w + 8, h + 10);
+    const inner = w - pad * 2;
+    const full = this.sprite('bar full', inner, h - pad * 2, (c) => {
+      const tall = h - pad * 2;
+      const pen = new InkStroke(c, this.box, 'rainbow', tall, tall / 2, tall / 2);
+      pen.to(inner - tall / 2, tall / 2);
+      pen.end();
+    });
+    const k = Math.max(0.09, Math.min(1, share));
+    ctx.drawImage(full, 0, 0, full.width * k, full.height, x + pad, y + pad, inner * k, h - pad * 2);
+  }
+
+  /* ---- the picture comes alive ---- */
+
+  private drawCelebration(ctx: Ctx, state: MagicTraceEngineState): void {
+    const size = this.size;
+    const hero = (this.hero ??= livePicture(state.sheet.artworkId, (size * this.dpr) / 100));
+    const stage = (this.stage ??= this.page(state, false));
+    if (!this.partying) {
+      this.partying = true;
+      this.pinned = false;
+      this.painted = null;
+      this.revealed = null;
+      this.board = null;
+      this.boardStroke = -1;
+      this.scrap = null;
+      this.sprites.delete('card');
+    }
+    ctx.drawImage(stage, 0, 0, size, size);
+
+    const t = state.celebrateTime;
+    const instant = state.sheet.revealMode === 'instant';
+    const pop = this.still || t >= 0.42 ? 1 : 0.62 + 0.46 * Math.sin((t / 0.42) * Math.PI * 0.63);
+    const k = (size / 100) * pop * (instant ? 0.86 : 0.94);
+    const bounce = this.still ? 0 : Math.sin(this.time * 3.8) * 1.4;
+    ctx.save();
+    ctx.translate(size * (instant ? 0.53 : 0.5), size * (instant ? 0.55 : 0.51));
+    if (!this.still) ctx.rotate(Math.sin(this.time * 2.6) * 0.035);
+    ctx.scale(k, k);
+    ctx.translate(-50, -50 + bounce);
+    hero.draw(ctx, this.time, this.still);
+    ctx.restore();
+
+    if (instant && !this.pinned) {
+      this.drawKeepsake(ctx, pop);
+      if (pop === 1) {
+        // From now on it is part of the page.
+        this.drawKeepsake(stage.getContext('2d')!, 1);
+        this.pinned = true;
+      }
+    }
+    this.drawBalloons(ctx, state);
+  }
+
+  private pinned = false;
+
+  /** The line the child just made, on a small card in the corner. */
+  private drawKeepsake(ctx: Ctx, pop: number): void {
+    const size = this.size;
+    const w = size * 0.27;
+    const card = this.sprite('card', w + 12, w + 20, (c) => {
+      c.fillStyle = 'rgba(60, 45, 70, 0.28)';
+      c.fillRect(8, 13, w, w);
+      c.fillStyle = '#ffffff';
+      c.fillRect(6, 10, w, w);
+      c.save();
+      c.translate(6, 10);
+      c.scale(0.92, 0.92);
+      c.translate(w * 0.043, w * 0.043);
+      c.beginPath();
+      c.rect(0, 0, w, w);
+      c.clip();
+      paintSheet(c, w, w, 'ruled', PAPER.light);
+      c.restore();
+      c.drawImage(this.ink!, 6 + w * 0.04, 10 + w * 0.04, w * 0.92, w * 0.92);
+      c.fillStyle = 'rgba(242, 140, 56, 0.82)';
+      c.fillRect(w * 0.34, 1, w * 0.36, 17);
+    });
+    ctx.save();
+    ctx.translate(size * 0.19, size * 0.2);
+    ctx.rotate(-0.09);
+    ctx.scale(pop, pop);
+    ctx.drawImage(card, -w / 2 - 6, -w / 2 - 10, w + 12, w + 20);
+    ctx.restore();
+  }
+
+  private drawBalloons(ctx: Ctx, state: MagicTraceEngineState): void {
+    const size = this.size;
+    for (const b of state.balloons) {
+      const x = (b.x + Math.sin(state.celebrateTime * 2.2 + b.wobblePhase) * 0.03) * size;
+      const y = b.y * size;
+      const r = size * 0.074;
+      if (b.popped) {
+        if (b.popAnim >= 1) continue;
+        ctx.globalAlpha = 1 - b.popAnim;
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(x, y, r * (1 + b.popAnim * 1.1), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      if (y > size * 1.25) continue;
+      const balloon = b.shape === 'balloon';
+      const w = r * (balloon ? 2.3 : 2.9);
+      const h = balloon ? r * 3.7 : w;
+      const image = this.sprite(`${b.shape}${b.color}`, w, h, (c) => {
+        const shapes = balloon ? balloonShapes(b.color) : paperStarShapes(b.color);
+        c.scale(h / 100, h / 100);
+        c.translate((w / h) * 50 - 50, 0);
+        if (balloon) {
+          c.translate(3, 3);
+          c.scale(0.94, 0.94);
+        }
+        paintCut(c, shapes, '#ffffff', 2.6);
+        paintShapes(c, shapes);
+      });
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(state.celebrateTime * (balloon ? 1.8 : 3) + b.wobblePhase) * (balloon ? 0.08 : 0.25));
+      ctx.drawImage(image, -w / 2, balloon ? -h * 0.42 : -h * 0.52, w, h);
       ctx.restore();
     }
-    ctx.restore();
   }
 
-  private drawActorBubble(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    emoji: string,
-    r: number,
-    bounce: boolean
-  ): void {
-    const dy = bounce ? Math.sin(this.animTime * 4.5) * 4 : 0;
-    ctx.save();
-    ctx.translate(x, y + dy);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 2.5;
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
-    ctx.shadowBlur = 8;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+  /* ---- on top of everything ---- */
 
-    ctx.font = `${Math.round(r * 0.88)}px "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(emoji, 0, 2);
-    ctx.restore();
-  }
-
-  private drawIdleDemoCue(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
-    const r = Math.max(18, size * 0.052);
-    ctx.save();
-    // Glowing halo trail
-    const grad = ctx.createRadialGradient(x, y, 2, x, y, r * 1.45);
-    grad.addColorStop(0, 'rgba(250, 204, 21, 0.85)');
-    grad.addColorStop(0.55, 'rgba(250, 204, 21, 0.3)');
-    grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(x, y, r * 1.45, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Friendly pointing hand emoji gliding gently along path
-    ctx.font = `${Math.round(r * 1.55)}px "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('👆', x + r * 0.25, y + r * 0.45);
-    ctx.restore();
-  }
-
-  private strokePoly(ctx: CanvasRenderingContext2D, pts: Point2D[]): void {
-    if (pts.length === 0) return;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i].x, pts[i].y);
+  private drawHand(ctx: Ctx, demo: Point2D, state: MagicTraceEngineState): void {
+    const size = this.size;
+    let { x, y } = demo;
+    if (this.still) {
+      const pose = getGuidePose(state);
+      if (pose) ({ x, y } = pose);
     }
-    ctx.stroke();
+    x *= size;
+    y *= size;
+    const px = Math.max(54, size * 0.15);
+    const image = this.sprite('hand', px, px, (c) => {
+      c.scale(px / 108, px / 108);
+      c.translate(4, 4);
+      paintShapes(c, HAND);
+    });
+    ctx.fillStyle = 'rgba(255, 201, 51, 0.5)';
+    ctx.beginPath();
+    ctx.arc(x, y, size * (this.still ? 0.045 : 0.04 + Math.abs(Math.sin(this.time * 4)) * 0.014), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.drawImage(image, x - px * 0.5, y - px * 0.1, px, px);
   }
 
-  private drawParticles(ctx: CanvasRenderingContext2D): void {
+  private spark(color: string): HTMLCanvasElement {
+    return this.sprite(`spark${color}`, 24, 24, (c) => {
+      c.scale(0.24, 0.24);
+      c.lineJoin = 'round';
+      const d = pathOf('M50 4L61 39L96 50L61 61L50 96L39 61L4 50L39 39Z');
+      c.fillStyle = color;
+      c.fill(d);
+      c.fillStyle = 'rgba(255,255,255,0.75)';
+      c.fill(pathOf(oval(50, 50, 10)));
+    });
+  }
+
+  private drawParticles(ctx: Ctx): void {
+    if (!this.particles.length) return;
+    ctx.save();
     for (const p of this.particles) {
       const alpha = Math.max(0, p.life / p.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-
+      ctx.globalAlpha = p.kind === 'scrap' ? Math.min(1, alpha * 2.5) : alpha;
       if (p.kind === 'ring') {
-        const expand = 1 + (1 - alpha) * 1.7;
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 4 * alpha;
+        ctx.lineWidth = 5 * alpha;
         ctx.beginPath();
-        ctx.arc(0, 0, p.size * expand, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (1 + (1 - alpha) * 1.7), 0, Math.PI * 2);
         ctx.stroke();
-      } else if (p.kind === 'confetti') {
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size * 0.5, -p.size * 0.3, p.size, p.size * 0.6);
-      } else {
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.moveTo(0, -p.size);
-        ctx.lineTo(p.size * 0.32, -p.size * 0.32);
-        ctx.lineTo(p.size, 0);
-        ctx.lineTo(p.size * 0.32, p.size * 0.32);
-        ctx.lineTo(0, p.size);
-        ctx.lineTo(-p.size * 0.32, p.size * 0.32);
-        ctx.lineTo(-p.size, 0);
-        ctx.lineTo(-p.size * 0.32, -p.size * 0.32);
-        ctx.closePath();
-        ctx.fill();
+        continue;
       }
-
-      ctx.restore();
+      const c = Math.cos(p.rot) * this.dpr;
+      const s = Math.sin(p.rot) * this.dpr;
+      ctx.setTransform(c, s, -s, c, p.x * this.dpr, p.y * this.dpr);
+      if (p.kind === 'scrap') {
+        // Paper scraps flutter: the sine squeezes them as if they turned over.
+        const h = p.size * (0.2 + 0.5 * Math.abs(Math.sin(p.rot * 1.7 + p.size)));
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size / 2, -h / 2, p.size, h);
+      } else {
+        ctx.drawImage(this.spark(p.color), -p.size / 2, -p.size / 2, p.size, p.size);
+      }
     }
+    ctx.restore();
   }
 }
