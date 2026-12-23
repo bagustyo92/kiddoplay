@@ -795,8 +795,12 @@
     height: 17px;
   }
 
+  /* Three per row, so five or six hearts never run into the score. */
   .sp-hearts {
+    flex-wrap: wrap;
     gap: 1px;
+    width: 53px;
+    min-width: 53px;
   }
 
   .sp-score {
@@ -834,6 +838,18 @@
 
   .sp-toast-host {
     top: calc(122px + var(--safe-top));
+  }
+}
+
+/* Smallest phones: a five-digit score still has to fit beside the sound button. */
+@media (max-width: 350px) and (orientation: portrait) {
+  .sp-score {
+    font-size: 1.15rem;
+  }
+
+  .sp-best {
+    gap: 2px;
+    font-size: 0.8rem;
   }
 }
 
