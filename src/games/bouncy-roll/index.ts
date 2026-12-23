@@ -1,6 +1,6 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderBouncyRollCardArtSvg } from '../../ui/icons';
 import { openCapsuleModal } from './CapsuleModal';
+import { renderBouncyRollCardArtSvg } from './icons';
 import { TOTAL_ROLL_LEVELS } from './levels';
 import { mountRollMap } from './RollMapView';
 import { mountRollPlayView } from './RollPlayView';
@@ -8,8 +8,8 @@ import { mountRollPlayView } from './RollPlayView';
 export const bouncyRollGame: MiniGameDefinition = {
   id: 'bouncy-roll',
   title: 'Bouncy Roll',
-  accentColor: '#4FC3F7',
-  cardGradient: 'linear-gradient(180deg, #C9F2FF 0%, #7CD6FF 100%)',
+  accentColor: '#3BA7C9',
+  cardGradient: 'linear-gradient(180deg, #E4F2F7 0%, #B8E2F0 100%)',
   getStarsSummary(profile) {
     const earned = Object.values(profile.roll.starsByLevel).reduce((sum, n) => sum + n, 0);
     return { earned, total: TOTAL_ROLL_LEVELS * 3 };
@@ -27,9 +27,15 @@ export const bouncyRollGame: MiniGameDefinition = {
     };
 
     const openCapsule = () => {
+      const returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       closeCapsule?.();
       closeCapsule = openCapsuleModal(ctx.profileId, () => {
         closeCapsule = null;
+        if (returnFocusTo?.isConnected) {
+          returnFocusTo.focus({ preventScroll: true });
+        } else {
+          ctx.container.querySelector<HTMLElement>('[data-act="capsule"]')?.focus({ preventScroll: true });
+        }
       });
     };
 

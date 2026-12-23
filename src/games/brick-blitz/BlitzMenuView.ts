@@ -40,7 +40,7 @@ const CHAMFER_GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true">
 </svg>`;
 
 const TITLE_MARK_SVG = `<svg viewBox="0 0 28 28" aria-hidden="true">
-  <polygon points="7,2 21,2 26,7 26,21 21,26 7,26 2,21 2,7" fill="#1F5E4B" stroke="#247347" stroke-width="2.2"/>
+  <polygon points="7,2 21,2 26,7 26,21 21,26 7,26 2,21 2,7" fill="#1F5E4B" stroke="var(--bb-emblem-stroke, #247347)" stroke-width="2.2"/>
   <rect x="6" y="7" width="7" height="4" fill="#5CE070"/>
   <rect x="15" y="7" width="7" height="4" fill="#FFD43B"/>
   <rect x="6" y="13" width="16" height="3.5" fill="#DCE7F0"/>
@@ -152,6 +152,7 @@ export function mountBlitzMenuView(opts: BlitzMenuOptions): BlitzMenuHandle {
             </button>
             <div
               class="bb-profile-chip"
+              role="img"
               style="--bb-avatar-border:${profileDef.borderColor}; --bb-avatar-bg:${profileDef.softBg};"
               aria-label="${profileDef.label}"
             >
@@ -313,7 +314,7 @@ export function mountBlitzMenuView(opts: BlitzMenuOptions): BlitzMenuHandle {
                   return `
                     <article
                       class="bb-seg-card ${unlocked ? 'is-unlocked' : 'is-locked'}"
-                      style="--seg-primary:${theme.primary}; --seg-accent:${theme.accent};"
+                      style="--seg-primary:${theme.primary}; --seg-border:${theme.border}; --seg-accent:${theme.accent};"
                     >
                       <div class="bb-seg-state-bar" aria-hidden="true"></div>
                       <div class="bb-seg-top">

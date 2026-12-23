@@ -1,17 +1,18 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderMagicTraceCardArtSvg } from '../../ui/icons';
+import { renderMagicTraceCardArtSvg } from './icons';
 import { mountFreeDrawView } from './FreeDrawView';
 import { openStickerAlbumModal } from './StickerAlbumModal';
 import { mountTracePlayView } from './TracePlayView';
 import { mountTraceShelfView } from './TraceShelfView';
 import { TOTAL_MAGIC_TRACE_SHEETS, getMagicTraceSheet } from './catalog';
+import { releaseTools } from './tools';
 import type { MagicTraceCategoryId } from './types';
 
 export const magicTraceGame: MiniGameDefinition = {
   id: 'magic-trace',
   title: 'Magic Trace',
-  accentColor: '#FF6B9D',
-  cardGradient: 'linear-gradient(180deg, #FFF3B0 0%, #FFD6E8 52%, #C4F1FF 100%)',
+  accentColor: '#3D4FB8',
+  cardGradient: 'linear-gradient(180deg, #FFFAEB 0%, #E7C08C 100%)',
   getStarsSummary(profile) {
     return {
       earned: profile.magicTrace.completedSheetIds.length,
@@ -92,6 +93,7 @@ export const magicTraceGame: MiniGameDefinition = {
     return {
       unmount() {
         clearCurrent();
+        releaseTools();
       },
     };
   },

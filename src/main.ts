@@ -41,6 +41,9 @@ const unlockOnce = () => {
 window.addEventListener('pointerdown', unlockOnce, { passive: true });
 window.addEventListener('touchstart', unlockOnce, { passive: true });
 
+// Canvas text does not trigger a font download by itself, so request the game font up front.
+void document.fonts.load("700 16px 'Fredoka'");
+
 const root = document.getElementById('app');
 if (!root) {
   throw new Error('Missing #app root element');
@@ -57,6 +60,7 @@ function clearCurrentView(): void {
   activeGameId = null;
   cleanupView?.();
   cleanupView = null;
+  root!.dataset.surface = 'shell';
 }
 
 function openParentSettings(): void {
@@ -117,6 +121,7 @@ function showHub(profileId: ProfileId): void {
 function launchGame(profileId: ProfileId, game: MiniGameDefinition): void {
   clearCurrentView();
   activeGameId = game.id;
+  root!.dataset.surface = 'game';
   appStore.markGameSeen(profileId, game.id);
   activeGameHandle = game.mount({
     container: root!,

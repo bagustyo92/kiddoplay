@@ -1,13 +1,9 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS, renderAvatarSvg } from '../../ui/icons';
-import {
-  PixelEffectSystem,
-  getBossUnlockEffect,
-  getPaintEffectDef,
-  type PaintEffectId,
-} from './effects';
+import { renderAvatarSvg } from '../../ui/icons';
+import { getTheme, subscribeTheme } from '../../ui/theme';
+import { PixelEffectSystem, getBossUnlockEffect, getPaintEffectDef, type PaintEffectId } from './effects';
 import {
   createPixelGame,
   exportSnapshot,
@@ -21,12 +17,18 @@ import {
   tapPowerUpSlot,
   triggerMagnifier,
 } from './engine';
-import { TOTAL_PIXEL_LEVELS, TWIST_BADGES, getLevel, getWorldTheme } from './levels';
-import { luminance, parsePicture } from './parser';
+import { paintFramed, playFramed } from './framed';
+import { CONTROL_ICONS } from './icons';
+import { TOTAL_PIXEL_LEVELS, getLevel } from './levels';
+import { parsePicture } from './parser';
 import { getPicture } from './pictures';
-import { PixelBoardRenderer, drawPictureThumbnail } from './renderer';
+import { POT_DEPTH, potDefsSvg, potSvg } from './pots';
+import { CROWN, MAGNIFIER, POWERS, SPLAT_D, STAR, STOPWATCH, TOOLS, TROPHY, TWISTS, wallVars } from './props';
+import { PixelBoardRenderer } from './renderer';
 import { COMBO_METER_TARGET, comboMultiplier, liveScore } from './scoring';
-import type { PixelEvent, PixelGameState, PowerUpKind, WorldId } from './types';
+import { objectSvg } from './shapes';
+import type { PixelEvent, PixelGameState, PowerUpKind, TwistId, WorldId } from './types';
+import { formatTime, holdFocus, prefersCalm, starsHtml } from './ui';
 import { pixelWorldMusic } from './worldMusic';
 
 export interface PixelPlayViewOptions {
@@ -40,19 +42,21 @@ export interface PixelPlayViewOptions {
   onOpenBrushes: () => void;
 }
 
-const POWERUP_ICONS: Record<PowerUpKind, string> = {
-  bucket: '🪣',
-  row: '➖',
-  bomb: '💥',
-  rainbow: '🌈',
+const POWER_LABELS: Record<PowerUpKind, string> = {
+  bucket: 'Paint bucket',
+  row: 'Paint a row',
+  bomb: 'Paint bomb',
+  rainbow: 'Rainbow',
 };
 
-function formatTime(sec: number): string {
-  const s = Math.max(0, Math.round(sec));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
-}
+const TWIST_LABELS: Record<TwistId, string> = {
+  classic: 'Painted',
+  sparkle: 'Hidden stars',
+  mystery: 'Mystery picture',
+  mirror: 'Mirror',
+  layer: 'Layers',
+  gradient: 'Shades',
+};
 
 export function mountPixelPlayView({
   container,
@@ -66,7 +70,6 @@ export function mountPixelPlayView({
 }: PixelPlayViewOptions): () => void {
   const level = getLevel(levelId);
   const picture = getPicture(level.pictureId);
-  const theme = getWorldTheme(level.worldId);
   const parsedPic = parsePicture(picture);
 
   const initialProg = appStore.getProfile(profileId).pixelPals;
@@ -84,7 +87,8 @@ export function mountPixelPlayView({
   };
   let stageTotals = computeStageTotals();
 
-  const effects = new PixelEffectSystem();
+  const calm = prefersCalm();
+  const effects = new PixelEffectSystem(Math.min(2, window.devicePixelRatio || 1));
   let unmounted = false;
   let paused = false;
   let rafId = 0;
@@ -95,117 +99,93 @@ export function mountPixelPlayView({
   let victoryOverlayShown = false;
   let resultsDelayTimer: number | null = null;
   let snapshotTimer: number | null = null;
+  let finishedRun: ReturnType<typeof appStore.recordPixelPalsRun> | null = null;
+  /** Undoes the open pause or result card: its focus trap and its moving picture. */
+  let closeCard: (() => void) | null = null;
 
   // Displayed score smoothly eases toward liveScore(state)
   let displayedScore = liveScore(state);
   let lastNoteMs = 0;
   let noteStep = 0;
-  let wigglingSwatch: number | null = null;
+  /** The pot that wiggles when a colour runs out. */
+  let nextPot: number | null = null;
 
   // Pointer drag state
   let activePointerId: number | null = null;
   let lastDragCell: { x: number; y: number } | null = null;
+  let tool: { id: PaintEffectId; x: number; y: number } | null = null;
 
-  const isGradient = level.twists.includes('gradient');
+  const activeTool = () => appStore.getProfile(profileId).pixelPals.selectedEffectId as PaintEffectId;
+  const twists = level.twists.filter((t) => t !== 'classic');
+
+  const badge = (id: TwistId): string =>
+    `<span class="pp-twist" data-twist="${id}" role="group" aria-label="${TWIST_LABELS[id]}"><span class="pp-ico">${objectSvg(TWISTS[id])}</span><b></b></span>`;
 
   container.innerHTML = `
-    <div
-      class="screen pp-play-screen ${level.worldId === 6 ? 'dark' : ''}"
-      style="--w-accent: ${theme.accent}; --w-grad: ${theme.gradient};"
-    >
-      <div class="pp-hud-bar">
-        <div class="pp-hud-left">
-          <button class="icon-btn pp-hud-back" type="button" aria-label="Pause or Back">
-            ${ICONS.back}
-          </button>
-
-          <div class="pp-score-pill">
-            <span class="pp-score-star">⭐</span>
-            <span class="pp-score-val">${displayedScore}</span>
-          </div>
-
-          <div class="pp-combo-pill">
-            <span class="pp-combo-mult">x1</span>
-            <div class="pp-combo-track">
-              <div class="pp-combo-fill" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div class="pp-twist-pill"></div>
+    <div class="pp-root pp-play pp-wall" style="${wallVars(level.worldId)}">
+      ${potDefsSvg}
+      <header class="pp-hud">
+        <button class="pp-btn" type="button" data-act="pause" aria-label="Pause">${CONTROL_ICONS.back}</button>
+        <div class="pp-plate">
+          <span class="pp-score" role="group" aria-label="Score"><span class="pp-ico">${objectSvg(STAR)}</span><b>${displayedScore}</b></span>
+          <span class="pp-combo" role="group" aria-label="Combo">
+            <span class="pp-splat"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="${SPLAT_D}"/></svg><b></b></span>
+            <span class="pp-meter"><span class="pp-meter-fill"></span></span>
+          </span>
+          <span class="pp-twists">${(twists.length ? twists : (['classic'] as const)).map(badge).join('')}</span>
         </div>
-
-        <div class="pp-hud-right">
-          <div class="pp-power-slots">
-            <button class="pp-power-slot empty" data-slot="0" type="button" aria-label="Power-Up 1"></button>
-            <button class="pp-power-slot empty" data-slot="1" type="button" aria-label="Power-Up 2"></button>
-          </div>
-          <button class="icon-btn pp-btn-hint" type="button" aria-label="Hint">🔍</button>
-          <button class="icon-btn pp-btn-brush" type="button" aria-label="Paint Brush">🖌️</button>
-          <button class="icon-btn pp-btn-music ${appStore.getState().pixelPalsWorldMusic ? 'active' : ''}" type="button" aria-label="Toggle Music">
-            ${appStore.getState().pixelPalsWorldMusic ? '🎵' : '🔇'}
-          </button>
+        <div class="pp-tools">
+          <button class="pp-power" data-slot="0" type="button"></button>
+          <button class="pp-power" data-slot="1" type="button"></button>
+          <button class="pp-btn pp-hint" type="button" data-act="hint" aria-label="Hint">${objectSvg(MAGNIFIER)}</button>
+          <button class="pp-btn pp-brush-btn" type="button" data-act="brush" aria-label="Brushes"></button>
+          <button class="pp-btn" type="button" data-act="music" aria-label="Music"></button>
         </div>
+      </header>
+      <div class="pp-table">
+        <div class="pp-stage">
+          <canvas class="pp-play-canvas" role="img" aria-label="Picture ${level.index}"></canvas>
+          <div class="pp-dancer" aria-hidden="true" hidden>${renderAvatarSvg(profileId)}</div>
+        </div>
+        <div class="pp-rack" role="group" aria-label="Paints"></div>
       </div>
-
-      <div class="pp-play-main">
-        <div class="pp-canvas-wrap">
-          <canvas class="pp-play-canvas"></canvas>
-          <div class="pp-hero-dancer hidden" aria-hidden="true">
-            ${renderAvatarSvg(profileId)}
-          </div>
-        </div>
-
-        <div class="pp-palette-panel ${state.palette.length > 6 ? 'many-colors' : ''}">
-          ${isGradient ? '<div class="pp-gradient-tag">🌈</div>' : ''}
-          <div class="pp-swatch-list"></div>
-        </div>
-      </div>
-
-      <div class="pp-pause-layer hidden">
-        <div class="pp-pause-card">
-          <div class="pp-pause-icon">🎨</div>
-          <div class="pp-pause-actions">
-            <button class="pp-pause-btn primary pp-resume-btn" type="button" aria-label="Resume">
-              ${ICONS.play}
-            </button>
-            <button class="pp-pause-btn pp-restart-btn" type="button" aria-label="Restart">
-              ${ICONS.replay}
-            </button>
-            <button class="pp-pause-btn map pp-leave-btn" type="button" aria-label="Back to Gallery">
-              ${ICONS.home}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="pp-victory-layer hidden"></div>
+      <div class="pp-layer"></div>
     </div>
   `;
 
-  const canvasWrap = container.querySelector<HTMLDivElement>('.pp-canvas-wrap')!;
-  const canvas = container.querySelector<HTMLCanvasElement>('.pp-play-canvas')!;
-  const scoreValEl = container.querySelector<HTMLSpanElement>('.pp-score-val')!;
-  const scorePillEl = container.querySelector<HTMLDivElement>('.pp-score-pill')!;
-  const comboMultEl = container.querySelector<HTMLSpanElement>('.pp-combo-mult')!;
-  const comboFillEl = container.querySelector<HTMLDivElement>('.pp-combo-fill')!;
-  const comboPillEl = container.querySelector<HTMLDivElement>('.pp-combo-pill')!;
-  const twistPillEl = container.querySelector<HTMLDivElement>('.pp-twist-pill')!;
-  const swatchListEl = container.querySelector<HTMLDivElement>('.pp-swatch-list')!;
-  const palettePanelEl = container.querySelector<HTMLDivElement>('.pp-palette-panel')!;
-  const hintBtn = container.querySelector<HTMLButtonElement>('.pp-btn-hint')!;
-  const musicBtn = container.querySelector<HTMLButtonElement>('.pp-btn-music')!;
-  const pauseLayer = container.querySelector<HTMLDivElement>('.pp-pause-layer')!;
-  const victoryLayer = container.querySelector<HTMLDivElement>('.pp-victory-layer')!;
-  const heroDancerEl = container.querySelector<HTMLDivElement>('.pp-hero-dancer')!;
-  const powerSlotBtns = Array.from(container.querySelectorAll<HTMLButtonElement>('.pp-power-slot'));
+  const find = <T extends Element>(selector: string): T => container.querySelector<T>(selector)!;
+  const stageEl = find<HTMLElement>('.pp-stage');
+  const canvas = find<HTMLCanvasElement>('.pp-play-canvas');
+  const scoreEl = find<HTMLElement>('.pp-score');
+  const scoreValEl = find<HTMLElement>('.pp-score b');
+  const comboEl = find<HTMLElement>('.pp-combo');
+  const comboMultEl = find<HTMLElement>('.pp-combo b');
+  const comboFillEl = find<HTMLElement>('.pp-meter-fill');
+  const rackEl = find<HTMLElement>('.pp-rack');
+  const pauseBtn = find<HTMLButtonElement>('[data-act="pause"]');
+  const hintBtn = find<HTMLButtonElement>('[data-act="hint"]');
+  const brushBtn = find<HTMLButtonElement>('[data-act="brush"]');
+  const musicBtn = find<HTMLButtonElement>('[data-act="music"]');
+  const layerEl = find<HTMLElement>('.pp-layer');
+  const dancerEl = find<HTMLElement>('.pp-dancer');
+  const powerBtns = Array.from(container.querySelectorAll<HTMLButtonElement>('.pp-power'));
+  const twistEls = new Map(
+    Array.from(container.querySelectorAll<HTMLElement>('.pp-twist'), (el) => [el.dataset.twist, el.querySelector('b')!] as const)
+  );
+  const scorePop = scoreEl.animate(
+    [{ transform: 'scale(1)' }, { transform: 'scale(1.13)', offset: 0.45 }, { transform: 'scale(1)' }],
+    { duration: calm ? 0 : 220 }
+  );
+  scorePop.cancel();
 
-  const renderer = new PixelBoardRenderer(canvas);
+  const renderer = new PixelBoardRenderer(canvas, getTheme() === 'dark', calm);
   const handleResize = () => {
-    const rect = canvasWrap.getBoundingClientRect();
+    const rect = stageEl.getBoundingClientRect();
     renderer.resize(rect.width || window.innerWidth, rect.height || window.innerHeight * 0.7);
   };
   handleResize();
   window.addEventListener('resize', handleResize);
+  const unsubTheme = subscribeTheme((mode) => renderer.setDark(mode === 'dark'));
 
   // Start world music
   pixelWorldMusic.start(level.worldId, appStore.getState().pixelPalsWorldMusic);
@@ -236,119 +216,95 @@ export function mountPixelPlayView({
   };
   document.addEventListener('visibilitychange', onVisibilityChange);
 
-  // ---- HUD & Swatch Rendering ----
-  const buildSwatches = () => {
-    palettePanelEl.classList.toggle('many-colors', state.stageColors.length > 6);
-    swatchListEl.innerHTML = state.stageColors
-      .map((colorIdx) => {
-        const entry = state.palette[colorIdx];
-        const darkText = luminance(entry.hex) > 0.56;
-        return `
-          <button
-            class="pp-swatch"
-            type="button"
-            data-color="${colorIdx}"
-            style="--sw-hex: ${entry.hex}; --sw-ink: ${darkText ? '#1E293B' : '#FFFFFF'};"
-            aria-label="Color ${entry.number}"
-          >
-            <svg class="pp-swatch-ring" viewBox="0 0 56 56" aria-hidden="true">
-              <circle class="pp-ring-bg" cx="28" cy="28" r="24" />
-              <circle class="pp-ring-fg" cx="28" cy="28" r="24" />
-            </svg>
-            <span class="pp-swatch-disk">${entry.number}</span>
-            <span class="pp-swatch-check">✓</span>
-          </button>
-        `;
+  // ---- HUD and paint pots ----
+  let pots: Array<{ btn: HTMLButtonElement; paint: SVGElement; color: number }> = [];
+
+  const buildPots = () => {
+    const { stageColors } = state;
+    rackEl.classList.toggle('is-wide', stageColors.length > 6);
+    rackEl.style.setProperty('--pots', String(stageColors.length));
+    rackEl.innerHTML = stageColors
+      .map((c) => {
+        const { hex, number } = state.palette[c];
+        return `<button class="pp-pot" type="button" data-color="${c}" aria-label="Paint ${number}">${potSvg(hex, number)}</button>`;
       })
       .join('');
-
-    swatchListEl.querySelectorAll<HTMLButtonElement>('.pp-swatch').forEach((btn) => {
+    pots = Array.from(rackEl.querySelectorAll<HTMLButtonElement>('.pp-pot'), (btn) => ({
+      btn,
+      paint: btn.querySelector<SVGElement>('.pp-paint')!,
+      color: Number(btn.dataset.color),
+    }));
+    pots.forEach(({ btn, color }) =>
       btn.addEventListener('click', () => {
         audioManager.unlock();
-        const cIdx = Number(btn.dataset.color);
-        if (selectColor(state, cIdx)) {
-          wigglingSwatch = null;
+        if (selectColor(state, color)) {
+          nextPot = null;
           audioManager.playTap();
           updateHud();
         }
-      });
-    });
+      })
+    );
 
-    // Resize canvas after palette layout updates (e.g. stage 1 -> stage 2)
+    // The rack can change height with the number of pots (stage 1 to stage 2).
     requestAnimationFrame(handleResize);
   };
 
-  const RING_CIRC = 2 * Math.PI * 24;
-
   const updateHud = () => {
-    // Combo badge & fill bar
     const mult = comboMultiplier(state.streak);
     comboMultEl.textContent = `x${mult}`;
-    comboPillEl.dataset.tier = String(mult);
-    const meterPct = Math.min(100, Math.round((state.comboMeter / COMBO_METER_TARGET) * 100));
-    comboFillEl.style.width = `${meterPct}%`;
+    comboEl.dataset.tier = String(mult);
+    comboFillEl.style.transform = `scaleX(${Math.min(1, state.comboMeter / COMBO_METER_TARGET)})`;
 
-    // Twist status pill
-    const parts: string[] = [];
-    if (level.isBoss) parts.push('👾');
-    if (state.sparkleCells.size > 0) {
-      parts.push(`🌟 ${state.sparkleFound.size}/${state.sparkleCells.size}`);
-    }
-    if (state.mystery && !state.mysteryRevealed) {
-      const pct = Math.min(99, Math.round((state.paintedCount / Math.max(1, state.totalCells)) * 100));
-      parts.push(`🔮 ${pct}%`);
-    } else if (state.mystery) {
-      parts.push('🔮 ✨');
-    }
-    if (state.mirror) parts.push('🪞');
-    if (state.hasLayer) parts.push(`🧩 ${state.stage}/2`);
-    if (isGradient) parts.push('🌈');
-    if (parts.length === 0) {
-      const pct = Math.round((state.paintedCount / Math.max(1, state.totalCells)) * 100);
-      parts.push(`${TWIST_BADGES.classic} ${pct}%`);
-    }
-    twistPillEl.textContent = parts.join(' · ');
+    const share = state.paintedCount / Math.max(1, state.totalCells);
+    const note = (id: TwistId, text: string) => {
+      const el = twistEls.get(id);
+      if (el) el.textContent = text;
+    };
+    note('classic', `${Math.round(share * 100)}%`);
+    note('sparkle', `${state.sparkleFound.size}/${state.sparkleCells.size}`);
+    note('mystery', state.mysteryRevealed ? '' : `${Math.min(99, Math.round(share * 100))}%`);
+    note('layer', `${state.stage}/2`);
 
-    // Power-up slots
-    powerSlotBtns.forEach((btn, idx) => {
+    powerBtns.forEach((btn, idx) => {
       const kind = state.powerUps[idx] ?? null;
-      btn.classList.toggle('empty', !kind);
-      btn.classList.toggle('armed', state.armedPowerUp === idx);
-      btn.textContent = kind ? POWERUP_ICONS[kind] : '';
+      if (btn.dataset.kind !== (kind ?? '')) {
+        btn.dataset.kind = kind ?? '';
+        btn.innerHTML = kind ? objectSvg(POWERS[kind]) : '';
+        btn.setAttribute('aria-label', kind ? POWER_LABELS[kind] : 'Empty hook');
+      }
+      btn.setAttribute('aria-pressed', String(state.armedPowerUp === idx));
       btn.disabled = !kind || state.phase !== 'playing';
     });
 
-    // Swatch states & progress rings
-    swatchListEl.querySelectorAll<HTMLButtonElement>('.pp-swatch').forEach((btn) => {
-      const cIdx = Number(btn.dataset.color);
-      const rem = state.remaining[cIdx] ?? 0;
-      const tot = Math.max(1, stageTotals[cIdx] ?? 1);
-      const done = rem === 0;
-      const selected = state.selectedColor === cIdx;
-
-      btn.classList.toggle('selected', selected);
-      btn.classList.toggle('done', done);
-      btn.classList.toggle('wiggle-next', wigglingSwatch === cIdx && !done);
-
-      const fg = btn.querySelector<SVGCircleElement>('.pp-ring-fg');
-      if (fg) {
-        const paintedFrac = (tot - rem) / tot;
-        fg.style.strokeDasharray = `${RING_CIRC}`;
-        fg.style.strokeDashoffset = `${RING_CIRC * (1 - paintedFrac)}`;
-      }
-    });
-
-    // Hint glow when idle
-    const autoHint = appStore.getState().pixelPalsAutoHint;
-    hintBtn.classList.toggle('glow', isHintActive(state, autoHint));
+    for (const { btn, paint, color } of pots) {
+      const rem = state.remaining[color] ?? 0;
+      const total = Math.max(1, stageTotals[color] ?? 1);
+      btn.setAttribute('aria-pressed', String(state.selectedColor === color));
+      btn.classList.toggle('is-done', rem === 0);
+      btn.classList.toggle('is-next', nextPot === color && rem > 0);
+      paint.style.transform = `translateY(${(1 - rem / total) * POT_DEPTH}px)`;
+    }
   };
 
-  buildSwatches();
+  const syncStore = () => {
+    const on = appStore.getState().pixelPalsWorldMusic;
+    pixelWorldMusic.setEnabled(on);
+    musicBtn.innerHTML = on ? CONTROL_ICONS.musicOn : CONTROL_ICONS.musicOff;
+    musicBtn.setAttribute('aria-pressed', String(on));
+    const id = activeTool();
+    if (brushBtn.dataset.tool !== id) {
+      brushBtn.dataset.tool = id;
+      brushBtn.innerHTML = objectSvg(TOOLS[id]);
+    }
+  };
+
+  buildPots();
   updateHud();
+  syncStore();
 
   // ---- Event Handling (Audio + Visual FX) ----
   const processEvents = (events: PixelEvent[]) => {
-    const effectId = appStore.getProfile(profileId).pixelPals.selectedEffectId as PaintEffectId;
+    const effectId = activeTool();
 
     for (const ev of events) {
       switch (ev.type) {
@@ -375,9 +331,8 @@ export function mountPixelPlayView({
               audioManager.playPaintNote(noteStep++);
             }
           }
-          scorePillEl.classList.remove('pop');
-          void scorePillEl.offsetWidth;
-          scorePillEl.classList.add('pop');
+          scorePop.cancel();
+          scorePop.play();
           scheduleSnapshotSave();
           break;
         }
@@ -391,11 +346,11 @@ export function mountPixelPlayView({
           audioManager.playColorClear();
           const cx = renderer.boardX + renderer.boardW * 0.5;
           const cy = renderer.boardY + renderer.boardH * 0.35;
-          effects.spawnCallout(cx, cy, '+50 🎨', '#2563EB');
+          effects.spawnCallout(cx, cy, 'color');
           // Wiggle next available swatch so kids never wonder what to tap next!
           if (state.selectedColor === ev.colorIndex) {
             const next = nextAvailableColor(state);
-            wigglingSwatch = next;
+            nextPot = next;
           }
           break;
         }
@@ -408,14 +363,14 @@ export function mountPixelPlayView({
         case 'combo_tier': {
           const cx = renderer.boardX + renderer.boardW * 0.5;
           const cy = renderer.boardY + 26;
-          effects.spawnCallout(cx, cy, `COMBO x${ev.multiplier}! 🔥`, '#E85D04');
+          effects.spawnCallout(cx, cy, ev.multiplier >= 3 ? 'x3' : 'x2');
           break;
         }
         case 'powerup_gain': {
           audioManager.playPowerUpGet();
           const cx = renderer.boardX + renderer.boardW * 0.5;
           const cy = renderer.boardY + renderer.boardH * 0.25;
-          effects.spawnCallout(cx, cy, `${POWERUP_ICONS[ev.kind]} +1!`, '#9333EA');
+          effects.spawnCallout(cx, cy, ev.kind);
           break;
         }
         case 'powerup_armed': {
@@ -435,8 +390,7 @@ export function mountPixelPlayView({
           effects.spawnCallout(
             renderer.boardX + renderer.boardW * 0.5,
             renderer.boardY + renderer.boardH * 0.45,
-            '✨ REVEAL! ✨',
-            '#7C3AED'
+            'reveal'
           );
           break;
         }
@@ -445,13 +399,12 @@ export function mountPixelPlayView({
           renderer.triggerStageFlash();
           effects.triggerShimmer();
           stageTotals = computeStageTotals();
-          wigglingSwatch = null;
-          buildSwatches();
+          nextPot = null;
+          buildPots();
           effects.spawnCallout(
             renderer.boardX + renderer.boardW * 0.5,
             renderer.boardY + renderer.boardH * 0.45,
-            '🧩 STAGE 2!',
-            '#D97706'
+            'layer'
           );
           break;
         }
@@ -469,6 +422,7 @@ export function mountPixelPlayView({
   const startCelebrationSequence = () => {
     if (celebrateTime >= 0) return;
     celebrateTime = 0;
+    tool = null;
     if (snapshotTimer !== null) {
       window.clearTimeout(snapshotTimer);
       snapshotTimer = null;
@@ -476,7 +430,7 @@ export function mountPixelPlayView({
 
     const result = getGameResult(state);
     const bossEffect = level.isBoss ? getBossUnlockEffect(level.worldId) : null;
-    const record = appStore.recordPixelPalsRun(
+    finishedRun = appStore.recordPixelPalsRun(
       profileId,
       level.levelId,
       result.total,
@@ -494,7 +448,7 @@ export function mountPixelPlayView({
       if (!unmounted) audioManager.playPictureJingle(level.worldId);
     }, 260);
 
-    heroDancerEl.classList.remove('hidden');
+    dancerEl.hidden = false;
 
     const fireTimes = [280, 760, 1280];
     fireTimes.forEach((ms) => {
@@ -508,24 +462,36 @@ export function mountPixelPlayView({
 
     // 2. Show Results Card after ~2.05s of alive showcase
     resultsDelayTimer = window.setTimeout(() => {
-      showResultsOverlay(result, record);
+      showResultsOverlay(result);
     }, 2050);
   };
 
-  const showResultsOverlay = (
-    result: ReturnType<typeof getGameResult>,
-    record: ReturnType<typeof appStore.recordPixelPalsRun>
-  ) => {
-    if (victoryOverlayShown || unmounted) return;
+  /** Opens a card over the studio. `onEscape` is also what a parent would expect the back key to do. */
+  const openCard = (label: string, html: string, onEscape: () => void): HTMLElement => {
+    layerEl.innerHTML = `
+      <div class="modal-backdrop pp-veil">
+        <div class="pp-card" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1">${html}</div>
+      </div>`;
+    const card = layerEl.querySelector<HTMLElement>('.pp-card')!;
+    closeCard = holdFocus(card, onEscape);
+    return card;
+  };
+
+  const leave = (action: () => void) => () => {
+    audioManager.playTap();
+    action();
+  };
+
+  const showResultsOverlay = (result: ReturnType<typeof getGameResult>) => {
+    const record = finishedRun;
+    if (victoryOverlayShown || unmounted || !record) return;
     victoryOverlayShown = true;
     if (resultsDelayTimer !== null) {
       window.clearTimeout(resultsDelayTimer);
       resultsDelayTimer = null;
     }
 
-    const unlockedEffect = record.unlockedEffectId
-      ? getPaintEffectDef(record.unlockedEffectId)
-      : null;
+    const gift = record.unlockedEffectId ? getPaintEffectDef(record.unlockedEffectId) : null;
     const hasNext = levelId < TOTAL_PIXEL_LEVELS;
 
     // Star drops "ding-ding-DING!"
@@ -534,155 +500,131 @@ export function mountPixelPlayView({
         if (!unmounted) audioManager.playStarDing(i);
       }, 260 + i * 290);
     }
-    if (unlockedEffect) {
+    if (gift) {
       window.setTimeout(() => {
         if (!unmounted) audioManager.playCapsulePop();
       }, 1150);
     }
 
-    victoryLayer.classList.remove('hidden');
-    victoryLayer.innerHTML = `
-      <div class="pp-victory-card ${result.stars === 3 ? 'gold-card' : ''}">
-        <div class="pp-victory-stage">
-          <canvas class="pp-victory-canvas" width="210" height="210"></canvas>
-          <div class="pp-victory-hero-badge">${renderAvatarSvg(profileId)}</div>
+    const newBest = '<span class="pp-new-best" role="img" aria-label="New best">' + objectSvg(CROWN) + '</span>';
+    const toMap = leave(() => onBackToMap(level.worldId));
+    const card = openCard(
+      'Picture finished',
+      `
+        <div class="pp-end-picture">
+          <canvas width="440" height="440" aria-hidden="true"></canvas>
+          <span class="pp-end-hero" aria-hidden="true">${renderAvatarSvg(profileId)}</span>
         </div>
-
-        <div class="pp-victory-stars">
-          ${[1, 2, 3]
-            .map(
-              (n) =>
-                `<span class="pp-v-star ${n <= result.stars ? 'earned' : ''}" style="--star-delay: ${
-                  0.22 + (n - 1) * 0.28
-                }s;">${n <= result.stars ? ICONS.starFilled : ICONS.starEmpty}</span>`
-            )
-            .join('')}
+        ${starsHtml(result.stars)}
+        <div class="pp-end-tally">
+          <span class="pp-fact" role="group" aria-label="Score"><span class="pp-ico">${objectSvg(TROPHY)}</span><b class="pp-end-score">0</b>${record.isNewBestScore ? newBest : ''}</span>
+          <span class="pp-fact" role="group" aria-label="Time"><span class="pp-ico">${objectSvg(STOPWATCH)}</span><b>${formatTime(result.elapsed)}</b>${record.isNewBestTime ? newBest : ''}</span>
         </div>
-
-        <div class="pp-victory-score-row">
-          <div class="pp-v-stat main">
-            <span class="pp-v-stat-icon">🏆</span>
-            <span class="pp-v-score-num">0</span>
-            ${record.isNewBestScore ? '<span class="pp-new-badge">NEW!</span>' : ''}
-          </div>
-          <div class="pp-v-stat">
-            <span class="pp-v-stat-icon">⏱</span>
-            <span>${formatTime(result.elapsed)}</span>
-            ${record.isNewBestTime ? '<span class="pp-new-badge fast">⚡</span>' : ''}
-          </div>
-        </div>
-
         ${
-          unlockedEffect
-            ? `
-              <div class="pp-brush-gift-box">
-                <span class="pp-gift-emoji">${unlockedEffect.emoji}</span>
-                <span class="pp-gift-sparkles">🖌️ ✨</span>
-                <button class="pp-equip-gift-btn" type="button" data-effect="${unlockedEffect.id}">
-                  <span>✓</span>
-                </button>
-              </div>
-            `
+          gift
+            ? `<div class="pp-gift">
+                <span class="pp-gift-tool" role="img" aria-label="New brush: ${gift.label}">${objectSvg(TOOLS[gift.id])}</span>
+                <button class="pp-btn" type="button" data-act="equip" aria-label="Use ${gift.label}" aria-pressed="false">${CONTROL_ICONS.check}</button>
+              </div>`
             : ''
         }
+        <div class="pp-actions">
+          <button class="pp-btn pp-btn-big" type="button" data-act="map" aria-label="Back to pictures">${CONTROL_ICONS.home}</button>
+          <button class="pp-btn pp-btn-big" type="button" data-act="replay" aria-label="Paint again">${CONTROL_ICONS.replay}</button>
+          ${hasNext ? `<button class="pp-btn pp-btn-big pp-btn-main" type="button" data-act="next" aria-label="Next picture">${CONTROL_ICONS.next}</button>` : ''}
+        </div>`,
+      toMap
+    );
+    card.classList.add('pp-end');
 
-        <div class="pp-victory-actions">
-          <button class="pp-vic-btn map" type="button" aria-label="Back to World">
-            ${ICONS.home}
-          </button>
-          <button class="pp-vic-btn replay" type="button" aria-label="Replay">
-            ${ICONS.replay}
-          </button>
-          ${
-            hasNext
-              ? `<button class="pp-vic-btn primary next" type="button" aria-label="Next Picture">
-                  ${ICONS.next}
-                </button>`
-              : ''
-          }
-        </div>
-      </div>
-    `;
-
-    // Animate score counting up + live pixel picture inside the results card!
-    const scoreNumEl = victoryLayer.querySelector<HTMLSpanElement>('.pp-v-score-num');
-    const vCanvas = victoryLayer.querySelector<HTMLCanvasElement>('.pp-victory-canvas');
-    const vCtx = vCanvas?.getContext('2d');
-    const startMs = performance.now();
-
-    const tickVictory = (now: number) => {
-      if (unmounted) return;
-      const elapsed = (now - startMs) * 0.001;
-      if (scoreNumEl) {
-        const frac = Math.min(1, elapsed / 0.9);
-        const eased = 1 - Math.pow(1 - frac, 3);
-        scoreNumEl.textContent = String(Math.round(result.total * eased));
-      }
-      if (vCanvas && vCtx) {
-        drawPictureThumbnail(vCtx, picture, vCanvas.width, vCanvas.height, {
-          aliveTime: elapsed,
-        });
-      }
-      victoryRafId = requestAnimationFrame(tickVictory);
+    const stopPicture = playFramed(card.querySelector('canvas')!, picture, result.stars === 3 ? 'gold' : 'wood', getTheme() === 'dark', calm);
+    const releaseFocus = closeCard;
+    closeCard = () => {
+      releaseFocus?.();
+      stopPicture();
     };
-    victoryRafId = requestAnimationFrame(tickVictory);
 
-    victoryLayer.querySelector<HTMLButtonElement>('.pp-equip-gift-btn')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget as HTMLButtonElement;
-      const eff = btn.dataset.effect;
-      if (!eff) return;
-      appStore.setPixelPalsEffect(profileId, eff);
+    const scoreNumEl = card.querySelector<HTMLElement>('.pp-end-score')!;
+    const startMs = performance.now();
+    const countUp = (now: number) => {
+      const frac = calm ? 1 : Math.min(1, (now - startMs) / 900);
+      scoreNumEl.textContent = String(Math.round(result.total * (1 - Math.pow(1 - frac, 3))));
+      if (frac < 1 && !unmounted) victoryRafId = requestAnimationFrame(countUp);
+    };
+    victoryRafId = requestAnimationFrame(countUp);
+
+    card.querySelector<HTMLButtonElement>('[data-act="equip"]')?.addEventListener('click', (e) => {
+      if (!gift) return;
+      appStore.setPixelPalsEffect(profileId, gift.id);
       audioManager.playColorClear();
-      btn.classList.add('equipped');
+      (e.currentTarget as HTMLElement).setAttribute('aria-pressed', 'true');
     });
-
-    victoryLayer.querySelector('.pp-vic-btn.map')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onBackToMap(level.worldId);
-    });
-    victoryLayer.querySelector('.pp-vic-btn.replay')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onReplay();
-    });
-    victoryLayer.querySelector('.pp-vic-btn.next')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onNextLevel(levelId + 1);
-    });
+    card.querySelector('[data-act="map"]')!.addEventListener('click', toMap);
+    card.querySelector('[data-act="replay"]')!.addEventListener('click', leave(onReplay));
+    card.querySelector('[data-act="next"]')?.addEventListener('click', leave(() => onNextLevel(levelId + 1)));
   };
 
-  // ---- HUD Button Wiring ----
-  container.querySelector('.pp-hud-back')?.addEventListener('click', () => {
+  // ---- Pause ----
+  const resume = () => {
+    if (!paused) return;
+    paused = false;
+    lastFrameMs = performance.now();
+    closeCard?.();
+    closeCard = null;
+    layerEl.innerHTML = '';
+    pauseBtn.focus({ preventScroll: true });
+  };
+
+  const pause = () => {
+    paused = true;
+    tool = null;
+    saveSnapshotNow();
+    const card = openCard(
+      'Paused',
+      `
+        <canvas class="pp-pause-picture" width="360" height="360" aria-hidden="true"></canvas>
+        <div class="pp-actions">
+          <button class="pp-btn pp-btn-big" type="button" data-act="map" aria-label="Back to pictures">${CONTROL_ICONS.home}</button>
+          <button class="pp-btn pp-btn-big" type="button" data-act="restart" aria-label="Start again">${CONTROL_ICONS.replay}</button>
+          <button class="pp-btn pp-btn-big pp-btn-main" type="button" data-act="resume" aria-label="Go on">${CONTROL_ICONS.play}</button>
+        </div>`,
+      leave(resume)
+    );
+    paintFramed(card.querySelector('canvas')!, picture, {
+      showing: state.mysteryRevealed ? 'sketch' : 'mystery',
+      frame: level.isBoss ? 'gold' : 'wood',
+      dark: getTheme() === 'dark',
+      progress: exportSnapshot(state),
+    });
+    card.querySelector('[data-act="resume"]')!.addEventListener('click', leave(resume));
+    card.querySelector('[data-act="restart"]')!.addEventListener(
+      'click',
+      leave(() => {
+        appStore.clearPixelPalsSnapshot(profileId, levelId);
+        onReplay();
+      })
+    );
+    card.querySelector('[data-act="map"]')!.addEventListener(
+      'click',
+      leave(() => {
+        saveSnapshotNow();
+        onBackToMap(level.worldId);
+      })
+    );
+  };
+
+  // ---- HUD buttons ----
+  pauseBtn.addEventListener('click', () => {
     audioManager.unlock();
     audioManager.playTap();
     if (state.phase === 'complete' || state.paintedCount === 0) {
       onBackToMap(level.worldId);
       return;
     }
-    paused = true;
-    saveSnapshotNow();
-    pauseLayer.classList.remove('hidden');
+    pause();
   });
 
-  pauseLayer.querySelector('.pp-resume-btn')?.addEventListener('click', () => {
-    audioManager.playTap();
-    paused = false;
-    lastFrameMs = performance.now();
-    pauseLayer.classList.add('hidden');
-  });
-
-  pauseLayer.querySelector('.pp-restart-btn')?.addEventListener('click', () => {
-    audioManager.playTap();
-    appStore.clearPixelPalsSnapshot(profileId, levelId);
-    onReplay();
-  });
-
-  pauseLayer.querySelector('.pp-leave-btn')?.addEventListener('click', () => {
-    audioManager.playTap();
-    saveSnapshotNow();
-    onBackToMap(level.worldId);
-  });
-
-  powerSlotBtns.forEach((btn) => {
+  powerBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       audioManager.unlock();
       if (paused || state.phase !== 'playing') return;
@@ -692,16 +634,19 @@ export function mountPixelPlayView({
     });
   });
 
+  const useMagnifier = () => {
+    if (!triggerMagnifier(state)) return;
+    audioManager.playHintSparkle();
+    updateHud();
+  };
+
   hintBtn.addEventListener('click', () => {
     audioManager.unlock();
     if (paused || state.phase !== 'playing') return;
-    if (triggerMagnifier(state)) {
-      audioManager.playHintSparkle();
-      updateHud();
-    }
+    useMagnifier();
   });
 
-  container.querySelector('.pp-btn-brush')?.addEventListener('click', () => {
+  brushBtn.addEventListener('click', () => {
     audioManager.unlock();
     audioManager.playTap();
     onOpenBrushes();
@@ -709,11 +654,7 @@ export function mountPixelPlayView({
 
   musicBtn.addEventListener('click', () => {
     audioManager.unlock();
-    const next = !appStore.getState().pixelPalsWorldMusic;
-    appStore.setPixelPalsWorldMusic(next);
-    pixelWorldMusic.setEnabled(next);
-    musicBtn.classList.toggle('active', next);
-    musicBtn.textContent = next ? '🎵' : '🔇';
+    appStore.setPixelPalsWorldMusic(!appStore.getState().pixelPalsWorldMusic);
     audioManager.playTap();
   });
 
@@ -750,15 +691,7 @@ export function mountPixelPlayView({
 
     // Tapping during celebration showcase skips straight to Results Card after 0.6s
     if (state.phase === 'complete' && celebrateTime >= 0.6 && !victoryOverlayShown) {
-      const result = getGameResult(state);
-      const prog = appStore.getProfile(profileId).pixelPals;
-      showResultsOverlay(result, {
-        isNewBestScore: prog.bestScoreByLevel[levelId] === result.total,
-        isNewBestTime: false,
-        isFirstClear: false,
-        unlockedNextLevel: false,
-        unlockedEffectId: null,
-      });
+      showResultsOverlay(getGameResult(state));
       return;
     }
 
@@ -773,6 +706,7 @@ export function mountPixelPlayView({
     if (!hadArmed && state.phase === 'playing') {
       activePointerId = e.pointerId;
       lastDragCell = cell;
+      tool = { id: activeTool(), ...renderer.toLocal(e.clientX, e.clientY) };
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -784,6 +718,7 @@ export function mountPixelPlayView({
   const onPointerMove = (e: PointerEvent) => {
     if (activePointerId !== e.pointerId || paused || state.phase !== 'playing') return;
     e.preventDefault();
+    if (tool) Object.assign(tool, renderer.toLocal(e.clientX, e.clientY));
     const cell = renderer.clientToCell(e.clientX, e.clientY);
     if (!cell) return;
     if (lastDragCell && (cell.x !== lastDragCell.x || cell.y !== lastDragCell.y)) {
@@ -796,6 +731,7 @@ export function mountPixelPlayView({
     if (activePointerId !== e.pointerId) return;
     activePointerId = null;
     lastDragCell = null;
+    tool = null;
     noteStep = 0;
   };
 
@@ -806,43 +742,34 @@ export function mountPixelPlayView({
 
   // Desktop keyboard convenience (1-9, 0 for color 10, H for hint, Esc for pause)
   const onKeyDown = (e: KeyboardEvent) => {
-    if (state.phase !== 'playing') return;
+    if (paused || state.phase !== 'playing') return;
     if (e.key === 'Escape') {
-      paused = !paused;
-      pauseLayer.classList.toggle('hidden', !paused);
-      if (paused) saveSnapshotNow();
+      pause();
       return;
     }
-    if (paused) return;
     if (e.key === 'h' || e.key === 'H') {
-      if (triggerMagnifier(state)) {
-        audioManager.playHintSparkle();
-        updateHud();
-      }
+      useMagnifier();
       return;
     }
     if (e.key >= '1' && e.key <= '9') {
       const idx = Number(e.key) - 1;
       if (selectColor(state, idx)) {
-        wigglingSwatch = null;
+        nextPot = null;
         audioManager.playTap();
         updateHud();
       }
     } else if (e.key === '0' && selectColor(state, 9)) {
-      wigglingSwatch = null;
+      nextPot = null;
       audioManager.playTap();
       updateHud();
     }
   };
   window.addEventListener('keydown', onKeyDown);
 
-  const unsubStore = appStore.subscribe((next) => {
-    pixelWorldMusic.setEnabled(next.pixelPalsWorldMusic);
-    musicBtn.classList.toggle('active', next.pixelPalsWorldMusic);
-    musicBtn.textContent = next.pixelPalsWorldMusic ? '🎵' : '🔇';
-  });
+  const unsubStore = appStore.subscribe(syncStore);
 
   // ---- Main 60fps Loop ----
+  let hintShown = false;
   const loop = (nowMs: number) => {
     if (unmounted) return;
     const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
@@ -869,13 +796,17 @@ export function mountPixelPlayView({
 
     const appState = appStore.getState();
     const hintOn = isHintActive(state, appState.pixelPalsAutoHint);
-    hintBtn.classList.toggle('glow', hintOn);
+    if (hintOn !== hintShown) {
+      hintShown = hintOn;
+      hintBtn.classList.toggle('is-calling', hintOn);
+    }
 
     renderer.render(state, effects, {
       hintTint: appState.pixelPalsHintTint,
       hintActive: hintOn,
       time: elapsedAnimTime,
       celebrateTime,
+      tool,
     });
 
     rafId = requestAnimationFrame(loop);
@@ -897,5 +828,9 @@ export function mountPixelPlayView({
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
     unsubStore();
+    unsubTheme();
+    closeCard?.();
+    effects.release();
+    renderer.release();
   };
 }

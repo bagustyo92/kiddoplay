@@ -3,8 +3,9 @@ import { audioManager } from '../core/audio';
 import { PROFILES } from '../core/profiles';
 import { MINI_GAMES } from '../core/registry';
 import { appStore } from '../core/storage';
-import type { ProfileId } from '../core/types';
-import { ICONS, renderAvatarSvg } from './icons';
+import type { ProfileData, ProfileId } from '../core/types';
+import { BRAND_MARK, KIDS_ICONS, renderToySvg } from './icons';
+import { getTheme, subscribeTheme, toggleTheme } from './theme';
 
 export interface ProfilePickerOptions {
   container: HTMLElement;
@@ -12,115 +13,151 @@ export interface ProfilePickerOptions {
   onOpenParentGate: () => void;
 }
 
-export function mountProfilePicker({
-  container,
-  onSelectProfile,
-  onOpenParentGate,
-}: ProfilePickerOptions): () => void {
-  const state = appStore.getState();
+/** Above this many unseen games a "new" mark on each one says nothing. */
+export const MAX_NEW_MARKS = 3;
 
-  container.innerHTML = `
-    <div class="screen profile-screen">
-      <div class="top-bar">
-        <div class="brand-pill" aria-label="KiddoPlay">
-          <span class="brand-dot"></span>
-          <span class="brand-title">KiddoPlay</span>
-        </div>
-        <div class="top-actions">
-          <button class="icon-btn mute-btn" type="button" aria-label="Toggle Sound">
-            ${state.audio.muted ? ICONS.soundOff : ICONS.soundOn}
-          </button>
-          <button class="icon-btn gear-btn" type="button" aria-label="Parent Settings">
-            ${ICONS.gear}
-          </button>
-        </div>
-      </div>
+const themeIcon = () => (getTheme() === 'dark' ? KIDS_ICONS.moon : KIDS_ICONS.sun);
+const themeLabel = () => (getTheme() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+const soundIcon = (muted: boolean) => (muted ? KIDS_ICONS.soundOff : KIDS_ICONS.soundOn);
+const soundLabel = (muted: boolean) => (muted ? 'Turn sound on' : 'Turn sound off');
 
-      <div class="profile-hero">
-        <div class="profile-grid">
-          ${PROFILES.map((profile) => {
-            const pData = state.profiles[profile.id];
-            const stars = MINI_GAMES.reduce(
-              (sum, game) => sum + game.getStarsSummary(pData).earned,
-              0
-            );
-            const hasNewGame = getUnseenNewGames(MINI_GAMES, pData).length > 0;
-            return `
-              <button
-                class="profile-card"
-                type="button"
-                data-profile="${profile.id}"
-                style="--card-bg: ${profile.softBg}; --card-border: ${profile.borderColor}; --card-accent: ${profile.color};"
-                aria-label="${profile.label}"
-              >
-                <span class="profile-new-pill ${hasNewGame ? '' : 'is-hidden'}" aria-hidden="${hasNewGame ? 'false' : 'true'}">✨ NEW</span>
-                <div class="profile-avatar-wrap">
-                  ${renderAvatarSvg(profile.id)}
-                </div>
-                <div class="profile-stars-badge">
-                  <span class="inline-star">${ICONS.starFilled}</span>
-                  <span>${stars}</span>
-                </div>
-              </button>
-            `;
-          }).join('')}
-        </div>
-      </div>
+/** Theme, sound and parent buttons, shared by the top bar of the picker and the hub. */
+export function renderShellControls(): string {
+  const { muted } = appStore.getState().audio;
+  return `
+    <div class="kp-controls">
+      <button class="kp-ctl" type="button" data-ctl="theme" aria-label="${themeLabel()}">
+        <span class="kp-ctl-icon">${themeIcon()}</span>
+      </button>
+      <button class="kp-ctl" type="button" data-ctl="sound" aria-label="${soundLabel(muted)}">
+        <span class="kp-ctl-icon">${soundIcon(muted)}</span>
+      </button>
+      <button class="kp-ctl" type="button" data-ctl="parent" aria-label="Parent settings">
+        <span class="kp-ctl-icon">${KIDS_ICONS.cog}</span>
+      </button>
     </div>
   `;
+}
 
-  const muteBtn = container.querySelector<HTMLButtonElement>('.mute-btn');
-  const gearBtn = container.querySelector<HTMLButtonElement>('.gear-btn');
+export function bindShellControls(root: HTMLElement, onOpenParentGate: () => void): () => void {
+  const themeBtn = root.querySelector<HTMLButtonElement>('[data-ctl="theme"]');
+  const soundBtn = root.querySelector<HTMLButtonElement>('[data-ctl="sound"]');
+  let shownMuted = appStore.getState().audio.muted;
 
-  muteBtn?.addEventListener('click', () => {
+  const swap = (btn: HTMLButtonElement | null, icon: string, label: string) => {
+    if (!btn) return;
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = `<span class="kp-ctl-icon is-swapped">${icon}</span>`;
+  };
+
+  themeBtn?.addEventListener('click', () => {
+    audioManager.unlock();
+    toggleTheme();
+    audioManager.playTap();
+  });
+
+  soundBtn?.addEventListener('click', () => {
     audioManager.unlock();
     const muted = appStore.toggleMute();
     audioManager.applySettings(appStore.getState().audio);
     if (!muted) audioManager.playTap();
-    if (muteBtn) {
-      muteBtn.innerHTML = muted ? ICONS.soundOff : ICONS.soundOn;
-    }
   });
 
-  gearBtn?.addEventListener('click', () => {
+  root.querySelector('[data-ctl="parent"]')?.addEventListener('click', () => {
     audioManager.unlock();
     audioManager.playTap();
     onOpenParentGate();
   });
 
-  const cards = container.querySelectorAll<HTMLButtonElement>('.profile-card');
-  cards.forEach((card) => {
-    card.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      const id = card.dataset.profile as ProfileId;
-      if (id) {
-        onSelectProfile(id);
-      }
-    });
-  });
-
-  const unsub = appStore.subscribe((next) => {
-    if (muteBtn) {
-      muteBtn.innerHTML = next.audio.muted ? ICONS.soundOff : ICONS.soundOn;
-    }
-    cards.forEach((card) => {
-      const id = card.dataset.profile as ProfileId;
-      if (!id) return;
-      const pData = next.profiles[id];
-      const stars = MINI_GAMES.reduce((sum, game) => sum + game.getStarsSummary(pData).earned, 0);
-      const countEl = card.querySelector('.profile-stars-badge span:last-child');
-      if (countEl) countEl.textContent = String(stars);
-      const newPill = card.querySelector('.profile-new-pill');
-      if (newPill) {
-        const hasNewGame = getUnseenNewGames(MINI_GAMES, pData).length > 0;
-        newPill.classList.toggle('is-hidden', !hasNewGame);
-        newPill.setAttribute('aria-hidden', hasNewGame ? 'false' : 'true');
-      }
-    });
+  const unsubTheme = subscribeTheme(() => swap(themeBtn, themeIcon(), themeLabel()));
+  const unsubStore = appStore.subscribe(({ audio }) => {
+    if (audio.muted === shownMuted) return;
+    shownMuted = audio.muted;
+    swap(soundBtn, soundIcon(shownMuted), soundLabel(shownMuted));
   });
 
   return () => {
+    unsubTheme();
+    unsubStore();
+  };
+}
+
+function countStars(profile: ProfileData): number {
+  return MINI_GAMES.reduce((sum, game) => sum + game.getStarsSummary(profile).earned, 0);
+}
+
+function hasFewNewGames(profile: ProfileData): boolean {
+  const unseen = getUnseenNewGames(MINI_GAMES, profile).length;
+  return unseen > 0 && unseen <= MAX_NEW_MARKS;
+}
+
+export function mountProfilePicker({
+  container,
+  onSelectProfile,
+  onOpenParentGate,
+}: ProfilePickerOptions): () => void {
+  container.innerHTML = `
+    <div class="kp-screen kp-picker">
+      <header class="kp-topbar">
+        <h1 class="kp-brand">
+          <span class="kp-brand-mark">${BRAND_MARK}</span>
+          <span>KiddoPlay</span>
+        </h1>
+        ${renderShellControls()}
+      </header>
+
+      <main class="kp-wall">
+        <span class="kp-daylight" aria-hidden="true"></span>
+        <ul class="kp-toyshelf" role="list">
+          ${PROFILES.map(
+            (profile) => `
+              <li class="kp-toy-spot">
+                <button class="kp-toy" type="button" data-profile="${profile.id}">
+                  <span class="kp-toy-figure">${renderToySvg(profile.id)}</span>
+                  <span class="kp-toy-plate">
+                    <span class="kp-star">${KIDS_ICONS.star}</span>
+                    <span data-stars></span>
+                  </span>
+                  <span class="kp-gift" hidden>${KIDS_ICONS.gift}</span>
+                </button>
+              </li>
+            `
+          ).join('')}
+        </ul>
+      </main>
+    </div>
+  `;
+
+  const toys = container.querySelectorAll<HTMLButtonElement>('.kp-toy');
+
+  const update = () => {
+    const { profiles } = appStore.getState();
+    toys.forEach((toy) => {
+      const profile = PROFILES.find((p) => p.id === toy.dataset.profile);
+      if (!profile) return;
+      const data = profiles[profile.id];
+      const stars = countStars(data);
+      const isNew = hasFewNewGames(data);
+      toy.querySelector('[data-stars]')!.textContent = String(stars);
+      toy.querySelector<HTMLElement>('.kp-gift')!.hidden = !isNew;
+      toy.setAttribute('aria-label', `${profile.label}, ${stars} stars${isNew ? ', new game' : ''}`);
+    });
+  };
+
+  toys.forEach((toy) => {
+    toy.addEventListener('click', () => {
+      audioManager.unlock();
+      audioManager.playTap();
+      onSelectProfile(toy.dataset.profile as ProfileId);
+    });
+  });
+
+  update();
+  const unbindControls = bindShellControls(container, onOpenParentGate);
+  const unsub = appStore.subscribe(update);
+
+  return () => {
+    unbindControls();
     unsub();
   };
 }

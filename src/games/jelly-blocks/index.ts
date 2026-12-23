@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderJellyBlocksCardArtSvg } from '../../ui/icons';
+import { renderJellyBlocksCardArtSvg } from './icons';
 import { mountJellyModePicker } from './JellyModePicker';
 import { mountJellyPlayView } from './JellyPlayView';
 import type { JellyBlocksMode, SpeedPreset, TimerPreset } from './types';
@@ -10,7 +10,7 @@ export const jellyBlocksGame: MiniGameDefinition = {
   id: 'jelly-blocks',
   title: 'Jelly Blocks',
   accentColor: '#FF7EB6',
-  cardGradient: 'linear-gradient(180deg, #FFF2C2 0%, #FFD6EC 55%, #D7EEFF 100%)',
+  cardGradient: 'linear-gradient(180deg, #FFECEE 0%, #FFDBE5 100%)',
   getStarsSummary(profile) {
     const jb = profile.jellyBlocks;
     return {
@@ -29,13 +29,14 @@ export const jellyBlocksGame: MiniGameDefinition = {
       cleanupCurrent = null;
     };
 
-    const showPicker = () => {
+    const showPicker = (returnFrom?: JellyBlocksMode) => {
       clearCurrent();
       cleanupCurrent = mountJellyModePicker({
         container: ctx.container,
         profileId: ctx.profileId,
         initialSpeed: lastSpeed,
         initialTimer: lastTimer,
+        returnFrom,
         onStartMode: ({ mode, speedPreset, timerPreset }) => {
           lastSpeed = speedPreset;
           lastTimer = timerPreset;
@@ -54,7 +55,7 @@ export const jellyBlocksGame: MiniGameDefinition = {
         mode,
         speedPreset,
         timerPreset,
-        onBackToPicker: () => showPicker(),
+        onBackToPicker: () => showPicker(mode),
         onReplay: () => showPlay(mode, speedPreset, timerPreset),
       });
     };

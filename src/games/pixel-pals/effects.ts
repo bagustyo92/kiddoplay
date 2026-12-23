@@ -1,65 +1,54 @@
-import type { WorldId } from './types';
+import { FRAME, POWERS, SPLAT_D, STAR, TWISTS } from './props';
+import { INK, circle, mix, paintShapes, placeShapes, roundRect, type Shape } from './shapes';
+import { SpriteSheet, type Sprite } from './sprites';
+import type { PowerUpKind, WorldId } from './types';
 
 export type PaintEffectId = 'classic' | 'glitter' | 'bubbles' | 'stars' | 'rainbow' | 'flames';
 
 export interface PaintEffectDef {
   id: PaintEffectId;
   label: string;
-  emoji: string;
   /** World boss that unlocks this effect (null = starter unlocked). */
   unlockWorldId: WorldId | null;
   accent: string;
-  softBg: string;
 }
 
 export const PIXEL_EFFECTS: readonly PaintEffectDef[] = [
   {
     id: 'classic',
     label: 'Classic Pop',
-    emoji: '🎨',
     unlockWorldId: null,
     accent: '#4D96FF',
-    softBg: '#E6F2FF',
   },
   {
     id: 'glitter',
     label: 'Gold Glitter',
-    emoji: '✨',
     unlockWorldId: 1,
     accent: '#E09F00',
-    softBg: '#FFF7D6',
   },
   {
     id: 'bubbles',
     label: 'Ocean Bubbles',
-    emoji: '🫧',
     unlockWorldId: 2,
     accent: '#1F9BD1',
-    softBg: '#E0F7FF',
   },
   {
     id: 'stars',
     label: 'Magic Stars',
-    emoji: '⭐',
     unlockWorldId: 3,
     accent: '#9B5DE5',
-    softBg: '#F3E8FF',
   },
   {
     id: 'rainbow',
     label: 'Sugar Rainbow',
-    emoji: '🌈',
     unlockWorldId: 4,
     accent: '#FF5D8F',
-    softBg: '#FFE6F0',
   },
   {
     id: 'flames',
     label: 'Cute Flames',
-    emoji: '🔥',
     unlockWorldId: 5,
     accent: '#FF6B2B',
-    softBg: '#FFEDE0',
   },
 ];
 
@@ -91,6 +80,7 @@ export interface PixelParticle {
   shape: ParticleShape;
   rot: number;
   vrot: number;
+  sprite: Sprite;
 }
 
 export interface MirrorTrail {
@@ -103,11 +93,12 @@ export interface MirrorTrail {
   maxLife: number;
 }
 
+export type CalloutKind = PowerUpKind | 'color' | 'sparkle' | 'x2' | 'x3' | 'reveal' | 'layer';
+
 export interface FloatingCallout {
   x: number;
   y: number;
-  text: string;
-  color: string;
+  sprite: Sprite;
   life: number;
   maxLife: number;
 }
@@ -116,11 +107,134 @@ const RAINBOW_HEX = ['#FF595E', '#FF9F1C', '#FFD93D', '#52C472', '#4EA8DE', '#9B
 const FLAME_HEX = ['#FFF3B0', '#FFD93D', '#FF8A2B', '#FF4D5E'];
 const CONFETTI_HEX = ['#FF595E', '#FFD93D', '#4CC9F0', '#52D674', '#B565FF', '#FF8FAB'];
 
+/** Side of a particle's cut-out, and the engine size it is drawn at. */
+const SPECK = 30;
+const SPECK_REF = 16;
+/** Drawn this much larger than the simulation's size, so the shapes can be told apart. */
+const SPECK_GROW = 1.5;
+
+const STAR_SPECK =
+  'M0 -11C1 -11 1.7 -10.4 2.1 -9.5L4 -4.6L9.3 -4.2C11.2 -4 11.9 -1.9 10.5 -.7L6.4 2.9L7.7 8.2C8.1 10 6.3 11.3 4.7 10.3L0 7.4L-4.7 10.3C-6.3 11.3 -8.1 10 -7.7 8.2L-6.4 2.9L-10.5 -.7C-11.9 -1.9 -11.2 -4 -9.3 -4.2L-4 -4.6L-2.1 -9.5C-1.7 -10.4 -1 -11 0 -11Z';
+
+function speckShapes(shape: ParticleShape, color: string): Shape[] {
+  const edge = mix(color, INK, 0.55);
+  const shine = 'rgba(255,255,255,0.8)';
+  switch (shape) {
+    case 'square':
+      return [
+        { d: roundRect(-7.4, -7.4, 14.8, 14.8, 3.4), fill: mix(color, INK, 0.3), stroke: edge, width: 1.6 },
+        { d: roundRect(-6.6, -6.6, 13.2, 11, 3), fill: color },
+        { d: 'M-3.8 -4.2H3.8', stroke: shine, width: 1.8 },
+      ];
+    case 'confetti':
+      return [
+        { d: 'M-10 -4.6L-1 -6L10 -3.6V5L-1 3.4L-10 4.8Z', fill: color, stroke: edge, width: 1.4 },
+        { d: 'M-1 -6L10 -3.6V5L-1 3.4Z', fill: mix(color, INK, 0.2) },
+      ];
+    case 'dot':
+      return [
+        { d: circle(0, 0, 7.4), fill: color, stroke: edge, width: 1.6 },
+        { d: 'M-3.8 -1.4A4.4 4.4 0 0 1 -.6 -4.4', stroke: shine, width: 2 },
+      ];
+    case 'diamond':
+      return [
+        { d: 'M0 -12.4C1.4 -4 4 -1.4 10.4 0C4 1.4 1.4 4 0 12.4C-1.4 4 -4 1.4 -10.4 0C-4 -1.4 -1.4 -4 0 -12.4Z', fill: color, stroke: edge, width: 1.5 },
+        { d: circle(0, 0, 2), fill: '#ffffff' },
+      ];
+    case 'bubble':
+      return [
+        { d: circle(0, 0, 9), fill: color, alpha: 0.55 },
+        { d: circle(0, 0, 9), stroke: edge, width: 1.7 },
+        { d: 'M-5.4 -1A5.4 5.4 0 0 1 -.8 -5.4', stroke: '#ffffff', width: 2.4 },
+        { d: circle(4, 4, 1.3), fill: '#ffffff' },
+      ];
+    case 'star':
+      return [
+        { d: STAR_SPECK, fill: color, stroke: edge, width: 1.6 },
+        { d: 'M-4.4 -2L-2.2 -5.6', stroke: shine, width: 1.8 },
+      ];
+    case 'flame':
+      return [
+        { d: 'M1 -13C2 -7 9 -3.4 8 3.4C7.2 8.6 3.6 10.6 0 10.6C-4 10.6 -7.6 8.4 -8 3.4C-8.2 -.4 -6 -2.6 -5 -5.4C-3.6 -4.6 -2.8 -3.6 -2.4 -2.2C-.4 -5 .8 -8.6 1 -13Z', fill: color, stroke: edge, width: 1.5 },
+        { d: 'M.6 -3C1.4 .4 4 1.8 3.6 5C3.2 7.4 1.6 8.4 0 8.4C-2 8.4 -3.6 7.2 -3.6 5C-3.6 2 -.4 1 .6 -3Z', fill: '#fff6c9' },
+      ];
+  }
+}
+
+const CALLOUT_W = 116;
+const CALLOUT_H = 52;
+
+/** What a floating reward shows: an object, a number, or both. Drawn once, then only moved. */
+function paintCallout(ctx: CanvasRenderingContext2D, kind: CalloutKind): void {
+  const sticker = { color: '#fffaf1', width: 2.6 };
+  const label = (text: string, x: number, size: number) => {
+    ctx.font = `700 ${size}px Fredoka, ui-rounded, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#fffaf1';
+    ctx.strokeText(text, x, 2);
+    ctx.fillStyle = '#2d2a32';
+    ctx.fillText(text, x, 2);
+  };
+  const beside = (art: readonly Shape[], text: string) => {
+    placeShapes(ctx, art, -48, -19, 38, 0, sticker);
+    label(text, 19, 24);
+  };
+  if (kind === 'x2' || kind === 'x3') {
+    placeShapes(ctx, [{ d: SPLAT_D, fill: kind === 'x3' ? '#ee6c4d' : '#ffc83d', stroke: INK, width: 2.6 }], -25, -25, 50, 0, sticker);
+    ctx.font = '700 21px Fredoka, ui-rounded, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2b0f07';
+    ctx.fillText(kind, 0, 1);
+  } else if (kind === 'reveal') {
+    placeShapes(ctx, FRAME, -23, -23, 46, 0, sticker);
+  } else if (kind === 'layer') {
+    beside(TWISTS.layer, '2/2');
+  } else if (kind === 'color') {
+    label('+50', 0, 26);
+  } else if (kind === 'sparkle') {
+    beside(STAR, '+100');
+  } else {
+    beside(POWERS[kind], '+1');
+  }
+}
+
 export class PixelEffectSystem {
+  /** Every speck and reward of a level fits: about 80 colour and shape pairs and 10 rewards. */
+  private readonly sheet: SpriteSheet;
+  private readonly specks = new Map<string, Sprite>();
+  private readonly rewards = new Map<CalloutKind, Sprite>();
+
   particles: PixelParticle[] = [];
   trails: MirrorTrail[] = [];
   callouts: FloatingCallout[] = [];
   shimmerProgress = -1; // 0..1 when sweeping across board
+
+  constructor(private readonly density: number) {
+    this.sheet = new SpriteSheet(480, 470, density);
+  }
+
+  get busy(): boolean {
+    return this.particles.length + this.trails.length + this.callouts.length > 0 || this.shimmerProgress >= 0;
+  }
+
+  release(): void {
+    this.clear();
+    this.sheet.release();
+  }
+
+  private speck(shape: ParticleShape, color: string): Sprite {
+    const key = shape + color;
+    let sprite = this.specks.get(key);
+    if (!sprite) {
+      sprite = this.sheet.add(SPECK, SPECK, SPECK / 2, SPECK / 2, (ctx) => paintShapes(ctx, speckShapes(shape, color)));
+      this.specks.set(key, sprite);
+    }
+    return sprite;
+  }
 
   clear(): void {
     this.particles = [];
@@ -199,6 +313,7 @@ export class PixelEffectSystem {
         shape,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 8,
+        sprite: this.speck(shape, color),
       });
     }
     this.trimParticles();
@@ -223,21 +338,20 @@ export class PixelEffectSystem {
         shape: 'star',
         rot: Math.random() * Math.PI,
         vrot: (Math.random() - 0.5) * 10,
+        sprite: this.speck('star', i % 2 === 0 ? '#FFD93D' : '#FFFFFF'),
       });
     }
-    this.callouts.push({
-      x,
-      y: y - 10,
-      text: '+100 🌟',
-      color: '#D98B00',
-      life: 1.0,
-      maxLife: 1.0,
-    });
+    this.spawnCallout(x, y - 10, 'sparkle');
     this.trimParticles();
   }
 
-  spawnCallout(x: number, y: number, text: string, color = '#2EA352'): void {
-    this.callouts.push({ x, y, text, color, life: 1.0, maxLife: 1.0 });
+  spawnCallout(x: number, y: number, kind: CalloutKind): void {
+    let sprite = this.rewards.get(kind);
+    if (!sprite) {
+      sprite = this.sheet.add(CALLOUT_W, CALLOUT_H, CALLOUT_W / 2, CALLOUT_H / 2, (ctx) => paintCallout(ctx, kind));
+      this.rewards.set(kind, sprite);
+    }
+    this.callouts.push({ x, y, sprite, life: 1.0, maxLife: 1.0 });
   }
 
   spawnMirrorTrail(x1: number, y1: number, x2: number, y2: number, color: string): void {
@@ -250,20 +364,23 @@ export class PixelEffectSystem {
       const ang = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.15;
       const spd = 70 + Math.random() * 140;
       const maxLife = 0.8 + Math.random() * 0.45;
+      const color = i % 3 === 0 ? '#FFFFFF' : i % 2 === 0 ? baseColor : CONFETTI_HEX[i % CONFETTI_HEX.length];
+      const shape: ParticleShape = i % 2 === 0 ? 'square' : 'star';
       this.particles.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 30,
         size: 5 + Math.random() * 5,
-        color: i % 3 === 0 ? '#FFFFFF' : i % 2 === 0 ? baseColor : CONFETTI_HEX[i % CONFETTI_HEX.length],
+        color,
         alpha: 1,
         life: maxLife,
         maxLife,
         gravity: 165,
-        shape: i % 2 === 0 ? 'square' : 'star',
+        shape,
         rot: Math.random() * Math.PI,
         vrot: (Math.random() - 0.5) * 9,
+        sprite: this.speck(shape, color),
       });
     }
     this.trimParticles();
@@ -286,6 +403,7 @@ export class PixelEffectSystem {
         shape: 'confetti',
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 10,
+        sprite: this.speck('confetti', CONFETTI_HEX[i % CONFETTI_HEX.length]),
       });
     }
     this.trimParticles();
@@ -331,112 +449,43 @@ export class PixelEffectSystem {
     }
   }
 
+  /** Draws in CSS pixels. `ctx` must not carry a transform: every speck sets its own. */
   draw(ctx: CanvasRenderingContext2D): void {
-    // Mirror trails
-    for (const t of this.trails) {
-      const frac = Math.max(0, t.life / t.maxLife);
-      ctx.save();
-      ctx.globalAlpha = frac * 0.85;
-      ctx.strokeStyle = t.color;
-      ctx.lineWidth = 4 * frac + 1.5;
+    const d = this.density;
+    const { sheet } = this;
+
+    if (this.trails.length > 0) {
+      ctx.setTransform(d, 0, 0, d, 0, 0);
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      const midX = (t.x1 + t.x2) * 0.5;
-      const midY = Math.min(t.y1, t.y2) - 18 * frac;
-      ctx.moveTo(t.x1, t.y1);
-      ctx.quadraticCurveTo(midX, midY, t.x2, t.y2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Particles
-    for (const p of this.particles) {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, p.alpha);
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      ctx.fillStyle = p.color;
-
-      switch (p.shape) {
-        case 'square':
-          ctx.fillRect(-p.size * 0.5, -p.size * 0.5, p.size, p.size);
-          break;
-        case 'confetti':
-          ctx.fillRect(-p.size * 0.65, -p.size * 0.35, p.size * 1.3, p.size * 0.7);
-          break;
-        case 'dot':
-          ctx.beginPath();
-          ctx.arc(0, 0, p.size * 0.5, 0, Math.PI * 2);
-          ctx.fill();
-          break;
-        case 'diamond':
-          ctx.beginPath();
-          ctx.moveTo(0, -p.size * 0.7);
-          ctx.lineTo(p.size * 0.55, 0);
-          ctx.lineTo(0, p.size * 0.7);
-          ctx.lineTo(-p.size * 0.55, 0);
-          ctx.closePath();
-          ctx.fill();
-          break;
-        case 'bubble':
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(0, 0, p.size * 0.55, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = 'rgba(255,255,255,0.85)';
-          ctx.beginPath();
-          ctx.arc(-p.size * 0.18, -p.size * 0.18, p.size * 0.16, 0, Math.PI * 2);
-          ctx.fill();
-          break;
-        case 'star':
-          drawStarPath(ctx, p.size * 0.65, p.size * 0.28, 5);
-          ctx.fill();
-          break;
-        case 'flame':
-          ctx.beginPath();
-          ctx.moveTo(0, -p.size * 0.8);
-          ctx.quadraticCurveTo(p.size * 0.6, 0, 0, p.size * 0.6);
-          ctx.quadraticCurveTo(-p.size * 0.6, 0, 0, -p.size * 0.8);
-          ctx.fill();
-          break;
+      for (const t of this.trails) {
+        const frac = Math.max(0, t.life / t.maxLife);
+        ctx.globalAlpha = frac * 0.85;
+        ctx.strokeStyle = t.color;
+        ctx.lineWidth = 4 * frac + 1.5;
+        ctx.beginPath();
+        ctx.moveTo(t.x1, t.y1);
+        ctx.quadraticCurveTo((t.x1 + t.x2) * 0.5, Math.min(t.y1, t.y2) - 18 * frac, t.x2, t.y2);
+        ctx.stroke();
       }
-      ctx.restore();
     }
 
-    // Floating score callouts
+    for (const p of this.particles) {
+      const k = (p.size / SPECK_REF) * SPECK_GROW * d;
+      const turn = p.shape === 'flame' || p.shape === 'bubble' ? 0 : p.rot;
+      const cos = Math.cos(turn) * k;
+      const sin = Math.sin(turn) * k;
+      ctx.globalAlpha = Math.max(0, p.alpha);
+      ctx.setTransform(cos, sin, -sin, cos, p.x * d, p.y * d);
+      sheet.draw(ctx, p.sprite, 0, 0);
+    }
+
+    ctx.setTransform(d, 0, 0, d, 0, 0);
     for (const c of this.callouts) {
       const frac = Math.max(0, c.life / c.maxLife);
-      ctx.save();
       ctx.globalAlpha = Math.min(1, frac * 1.4);
-      ctx.font = '900 18px Fredoka, Nunito, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.strokeText(c.text, c.x, c.y);
-      ctx.fillStyle = c.color;
-      ctx.fillText(c.text, c.x, c.y);
-      ctx.restore();
+      sheet.draw(ctx, c.sprite, c.x, c.y, 1 + Math.max(0, frac - 0.85) * 1.6);
     }
+    ctx.globalAlpha = 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
-}
-
-function drawStarPath(
-  ctx: CanvasRenderingContext2D,
-  outerR: number,
-  innerR: number,
-  points: number
-): void {
-  ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const a = (i * Math.PI) / points - Math.PI / 2;
-    const px = Math.cos(a) * r;
-    const py = Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
 }

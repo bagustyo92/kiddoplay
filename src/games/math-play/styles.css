@@ -1,0 +1,2754 @@
+/* Math Play: class prefix mp-. Tokens are the math-play row of DESIGN.md. */
+.mp-root {
+  --mp-page: #f7efdf;
+  --mp-surface: #ffffff;
+  --mp-ink: #2e3b36;
+  --mp-muted: #5a6760;
+  --mp-line: #7f8573;
+  --mp-primary: #2d6e5e;
+  --mp-primary-edge: #1a463b;
+  --mp-on-primary: #ffffff;
+  --mp-accent: #f0a92e;
+  --mp-accent-edge: #7f5200;
+  --mp-on-accent: #2e2108;
+  --mp-veil: rgba(46, 38, 26, 0.58);
+
+  /* Materials of the classroom; the drawings read these too. */
+  --mp-wood: #d9a566;
+  --mp-wood-lt: #efcb93;
+  --mp-wood-dk: #b97f43;
+  --mp-wood-ink: #6b4420;
+  --mp-table: #c98f52;
+  --mp-table-lt: #e8be84;
+  --mp-table-mark: #b57b40;
+  --mp-floor: #e2c194;
+  --mp-floor-line: #cda673;
+  --mp-birch: #fbebcb;
+  --mp-birch-dk: #e3c08c;
+  --mp-birch-mark: #b98e58;
+  --mp-paint: #24594c;
+  --mp-glass: #ddf3f7;
+  --mp-paper: #fffbf0;
+  --mp-sky: #bfe6f5;
+  --mp-hill: #9ccb72;
+  --mp-hill-lo: #7db85a;
+  --mp-water: #6cc4d8;
+  --mp-slate: #34544a;
+  --mp-room-ink: #5a4a36;
+  --mp-shade: rgba(60, 40, 20, 0.16);
+  --mp-rim: #fff8e8;
+  --mp-cord: #6b4420;
+  --mp-cork: #d8a56b;
+  --mp-patch-basket: #c98f52;
+  --mp-patch-pink: #f7cfe0;
+  --mp-patch-water: #58b4cf;
+  --mp-patch-red: #d8453c;
+  --mp-patch-blue: #3f8fd0;
+  --mp-patch-cloth: #fff3dc;
+  --mp-patch-sky: #b9dcf4;
+  --mp-patch-pond: #6fbfa0;
+  --mp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 110' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23E3C08C' stroke-width='1.8'%3E%3Cpath d='M0 13C30 6 62 21 100 11M0 27C34 21 64 36 100 26M0 84C30 91 66 75 100 86M0 98C36 104 66 92 100 100'/%3E%3C/g%3E%3Cg stroke='%23B98E58' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 20h9M79 18h7M10 92h7M82 93h8M88 54h5M7 57h5'/%3E%3C/g%3E%3C/svg%3E");
+  --mp-tablegrain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='96'%3E%3Cg fill='none' stroke='%23B57B40' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M0 22C70 15 120 30 200 22S340 16 420 22M0 70C90 78 150 62 230 71S350 78 420 70'/%3E%3Cpath d='M58 46C92 38 130 38 160 46C130 54 92 54 58 46ZM300 48h64'/%3E%3C/g%3E%3C/svg%3E");
+  color: var(--mp-ink);
+  font-family: var(--kp-font-kids);
+  font-weight: 600;
+}
+
+:root[data-theme='dark'] .mp-root {
+  --mp-page: #1f2e29;
+  --mp-surface: #293c35;
+  --mp-ink: #f5f1e2;
+  --mp-muted: #bccbc2;
+  --mp-line: #7f998c;
+  --mp-primary: #8ad3bc;
+  --mp-primary-edge: #3f7c6a;
+  --mp-on-primary: #0f2a22;
+  --mp-accent: #ffcb66;
+  --mp-accent-edge: #8a5f12;
+  --mp-on-accent: #2e2108;
+  --mp-veil: rgba(8, 16, 13, 0.74);
+
+  --mp-wood: #a8794a;
+  --mp-wood-lt: #c89963;
+  --mp-wood-dk: #855c34;
+  --mp-wood-ink: #1c120a;
+  --mp-table: #6e4b2c;
+  --mp-table-lt: #946a40;
+  --mp-table-mark: #5b3c22;
+  --mp-floor: #4a3a2a;
+  --mp-floor-line: #38291c;
+  --mp-birch: #e3c596;
+  --mp-birch-dk: #c49d66;
+  --mp-birch-mark: #8a6332;
+  --mp-paint: #17463a;
+  --mp-glass: #2c4a50;
+  --mp-paper: #e9dfc8;
+  --mp-sky: #243a63;
+  --mp-hill: #3c6348;
+  --mp-hill-lo: #2f513b;
+  --mp-water: #2f7f93;
+  --mp-slate: #17241f;
+  --mp-room-ink: #120d08;
+  --mp-shade: rgba(0, 0, 0, 0.32);
+  --mp-rim: #f0e4c8;
+  --mp-cord: #d9b88a;
+  --mp-cork: #7d5a37;
+  --mp-patch-basket: #7f5831;
+  --mp-patch-pink: #7d4763;
+  --mp-patch-water: #266a80;
+  --mp-patch-red: #96322b;
+  --mp-patch-blue: #2b6293;
+  --mp-patch-cloth: #775345;
+  --mp-patch-sky: #3a5880;
+  --mp-patch-pond: #2f6a57;
+  --mp-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 110' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23C49D66' stroke-width='1.8'%3E%3Cpath d='M0 13C30 6 62 21 100 11M0 27C34 21 64 36 100 26M0 84C30 91 66 75 100 86M0 98C36 104 66 92 100 100'/%3E%3C/g%3E%3Cg stroke='%238A6332' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 20h9M79 18h7M10 92h7M82 93h8M88 54h5M7 57h5'/%3E%3C/g%3E%3C/svg%3E");
+  --mp-tablegrain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='96'%3E%3Cg fill='none' stroke='%235B3C22' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M0 22C70 15 120 30 200 22S340 16 420 22M0 70C90 78 150 62 230 71S350 78 420 70'/%3E%3Cpath d='M58 46C92 38 130 38 160 46C130 54 92 54 58 46ZM300 48h64'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* One wall and one felt colour per corner; the play board uses the same pair as the map. */
+.mp-root,
+.mp-corner {
+  --mp-wall: #f7efdf;
+  --mp-felt: #4e8c58;
+}
+
+.mp-root [data-corner='1'],
+.mp-root[data-corner='1'] {
+  --mp-wall: #eef3df;
+  --mp-felt: #4e8c58;
+}
+
+.mp-root [data-corner='2'],
+.mp-root[data-corner='2'] {
+  --mp-wall: #e9eff5;
+  --mp-felt: #3f6fa3;
+}
+
+.mp-root [data-corner='3'],
+.mp-root[data-corner='3'] {
+  --mp-wall: #faebdd;
+  --mp-felt: #b9683a;
+}
+
+.mp-root [data-corner='4'],
+.mp-root[data-corner='4'] {
+  --mp-wall: #e1f2f2;
+  --mp-felt: #2c8797;
+}
+
+.mp-root [data-corner='5'],
+.mp-root[data-corner='5'] {
+  --mp-wall: #f0ebf6;
+  --mp-felt: #7a62ae;
+}
+
+.mp-root [data-corner='6'],
+.mp-root[data-corner='6'] {
+  --mp-wall: #f7efdf;
+  --mp-felt: #37574c;
+}
+
+:root[data-theme='dark'] .mp-root,
+:root[data-theme='dark'] .mp-corner {
+  --mp-wall: #263a34;
+  --mp-felt: #2f5c3a;
+}
+
+:root[data-theme='dark'] .mp-root [data-corner='1'],
+:root[data-theme='dark'] .mp-root[data-corner='1'] {
+  --mp-wall: #26392c;
+  --mp-felt: #2f5c3a;
+}
+
+:root[data-theme='dark'] .mp-root [data-corner='2'],
+:root[data-theme='dark'] .mp-root[data-corner='2'] {
+  --mp-wall: #243345;
+  --mp-felt: #28496f;
+}
+
+:root[data-theme='dark'] .mp-root [data-corner='3'],
+:root[data-theme='dark'] .mp-root[data-corner='3'] {
+  --mp-wall: #3b2f28;
+  --mp-felt: #71432a;
+}
+
+:root[data-theme='dark'] .mp-root [data-corner='4'],
+:root[data-theme='dark'] .mp-root[data-corner='4'] {
+  --mp-wall: #203b40;
+  --mp-felt: #1b5866;
+}
+
+:root[data-theme='dark'] .mp-root [data-corner='5'],
+:root[data-theme='dark'] .mp-root[data-corner='5'] {
+  --mp-wall: #322d44;
+  --mp-felt: #4c3d74;
+}
+
+:root[data-theme='dark'] .mp-root [data-corner='6'],
+:root[data-theme='dark'] .mp-root[data-corner='6'] {
+  --mp-wall: #2c3731;
+  --mp-felt: #1d302a;
+}
+
+.mp-root svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.mp-root .mp-sheet {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* The surface-coloured gap keeps the ring readable on felt, wood and cork. */
+.mp-root :focus-visible {
+  outline: 3px solid var(--kp-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--mp-surface);
+}
+
+.mp-night,
+:root[data-theme='dark'] .mp-day {
+  display: none;
+}
+
+:root[data-theme='dark'] .mp-night {
+  display: inline;
+}
+
+.mp-spot,
+.mp-toy,
+.mp-treat,
+.mp-choice,
+.mp-placed,
+.mp-egg {
+  border-radius: 16px;
+}
+
+/* Buttons */
+.mp-btn {
+  flex: none;
+  display: grid;
+  grid-template: 100% / 100%;
+  width: 52px;
+  height: 52px;
+  padding: 11px;
+  color: var(--mp-ink);
+  background: var(--mp-surface);
+  border: 2px solid var(--mp-line);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--mp-line);
+}
+
+.mp-btn:focus-visible {
+  box-shadow: 0 3px 0 var(--mp-line), 0 0 0 3px var(--mp-surface);
+}
+
+.mp-btn[hidden] {
+  display: none;
+}
+
+.mp-btn:active {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+.mp-btn-wide {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  padding: 0 14px 0 10px;
+  font-size: 1.1rem;
+}
+
+.mp-btn-wide svg {
+  width: 30px;
+  height: 30px;
+}
+
+.mp-btn-big {
+  width: 84px;
+  height: 72px;
+  padding: 16px;
+  border-radius: 18px;
+}
+
+.mp-btn.is-main {
+  width: 112px;
+  color: var(--mp-on-primary);
+  background: var(--mp-primary);
+  border-color: var(--mp-primary-edge);
+  box-shadow: 0 3px 0 var(--mp-primary-edge);
+}
+
+.mp-btn.is-main:active {
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .mp-btn:hover {
+    background: var(--mp-page);
+  }
+
+  .mp-btn.is-main:hover {
+    background: var(--mp-primary-edge);
+    color: #fff;
+  }
+}
+
+.mp-star {
+  flex: none;
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+}
+
+/* Birch number tile */
+.mp-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: var(--t);
+  height: calc(var(--t) * 1.12);
+  color: var(--mp-paint);
+  background: var(--mp-birch) var(--mp-grain) center / 100% 100%;
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: calc(var(--t) * 0.17);
+  box-shadow: 0 3px 0 var(--mp-birch-dk), 0 6px 0 var(--mp-wood-ink);
+}
+
+.mp-tile::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--t) * 0.06);
+  border: 2px solid var(--mp-paint);
+  border-radius: calc(var(--t) * 0.1);
+  opacity: 0.4;
+}
+
+.mp-num {
+  font-size: calc(var(--t) * 0.7);
+  font-weight: 700;
+  line-height: 0.92;
+}
+
+/* Map */
+.mp-map {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--mp-page);
+}
+
+.mp-topbar {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 13px calc(14px + var(--safe-left));
+  background: var(--mp-page);
+  border-bottom: 2px solid var(--mp-line);
+}
+
+.mp-title {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.mp-total {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 4px;
+  font-size: 1.15rem;
+}
+
+.mp-fresh {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 26px;
+  height: 26px;
+}
+
+.mp-classroom {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: var(--safe-bottom);
+  background: var(--mp-wood);
+}
+
+/* The long shelf with the surprise button */
+.mp-shelf {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: clamp(8px, 3vw, 40px);
+  padding: 18px 16px 0;
+  background: var(--mp-page);
+}
+
+.mp-shelf::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 14px;
+  background: linear-gradient(var(--mp-wood-lt) 0 5px, var(--mp-wood) 5px 100%);
+  border-top: 2.5px solid var(--mp-wood-ink);
+}
+
+.mp-root .mp-shelf-art {
+  flex: 0 1 300px;
+  min-width: 0;
+  height: 96px;
+  margin-bottom: 14px;
+}
+
+.mp-root .mp-shelf-art.is-right {
+  order: 2;
+}
+
+.mp-mix {
+  position: relative;
+  z-index: 1;
+  order: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 92px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  color: var(--mp-on-accent);
+  background: var(--mp-accent);
+  border: 2.5px solid var(--mp-accent-edge);
+  border-bottom-width: 6px;
+  border-radius: 20px 20px 12px 12px;
+}
+
+.mp-mix:active {
+  transform: translateY(3px);
+}
+
+.mp-mix-die {
+  width: 62px;
+  height: 62px;
+}
+
+.mp-mix-toys {
+  display: flex;
+}
+
+.mp-mix-toys svg {
+  width: 48px;
+  height: 48px;
+}
+
+.mp-mix-toys svg + svg {
+  margin-left: -4px;
+}
+
+.mp-mix-play {
+  width: 56px;
+  height: 56px;
+  padding: 13px;
+  color: var(--mp-on-primary);
+  background: var(--mp-primary);
+  border: 2.5px solid var(--mp-primary-edge);
+  border-radius: 14px;
+}
+
+/* Corners of the classroom. One storey is wall, skirting and floor at the same heights everywhere. */
+.mp-corners {
+  --mp-spot: 13.75vw;
+  display: grid;
+  grid-template-columns: 1fr;
+  border-bottom: 2.5px solid var(--mp-wood-ink);
+}
+
+.mp-corner {
+  position: relative;
+  aspect-ratio: 480 / 320;
+  min-width: 0;
+  background: linear-gradient(
+    var(--mp-wall) 0 70.6%,
+    var(--mp-room-ink) 70.6% 71.3%,
+    var(--mp-wood-lt) 71.3% 74%,
+    var(--mp-room-ink) 74% 74.7%,
+    var(--mp-floor) 74.7% 100%
+  );
+}
+
+/* Ceiling beam, and the post between two corners */
+.mp-corner::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 12px;
+  background: linear-gradient(var(--mp-wood-dk), var(--mp-wood-dk)) 0 100% / 100% 4px no-repeat var(--mp-wood);
+  border-bottom: 2.5px solid var(--mp-wood-ink);
+}
+
+.mp-corner::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 0 auto;
+  width: 9px;
+  margin-right: -4.5px;
+  background: var(--mp-wood);
+  border: solid var(--mp-wood-ink);
+  border-width: 0 2.5px;
+}
+
+.mp-corner-art {
+  position: absolute;
+  inset: 0;
+}
+
+.mp-root .mp-corner-art {
+  overflow: hidden;
+}
+
+.mp-sign-board {
+  position: absolute;
+  z-index: 2;
+  top: 24px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 88%;
+  padding: 5px 14px 6px;
+  white-space: nowrap;
+  background: var(--mp-surface);
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: 12px;
+  transform: translateX(-50%);
+}
+
+.mp-sign-board::before,
+.mp-sign-board::after {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 18%;
+  width: 3px;
+  height: 14px;
+  background: var(--mp-cord);
+}
+
+.mp-sign-board::after {
+  right: 18%;
+  left: auto;
+}
+
+.mp-sign-board h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.mp-sign-stars {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mp-muted);
+  font-size: 1rem;
+}
+
+.mp-spot {
+  --t: var(--mp-spot);
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -100%) rotate(var(--turn));
+  transform-origin: 50% 100%;
+}
+
+.mp-spot:active {
+  transform: translate(-50%, calc(-100% + 3px)) rotate(var(--turn));
+}
+
+.mp-spot:active .mp-tile {
+  box-shadow: 0 2px 0 var(--mp-wood-ink);
+}
+
+.mp-spot .mp-tile {
+  justify-content: flex-start;
+  padding-top: calc(var(--t) * 0.12);
+}
+
+.mp-spot .mp-num {
+  font-size: calc(var(--t) * 0.62);
+}
+
+.mp-pips {
+  display: flex;
+  gap: 1px;
+  margin-top: calc(var(--t) * 0.02);
+}
+
+.mp-pips svg {
+  width: calc(var(--t) * 0.24);
+  height: calc(var(--t) * 0.24);
+}
+
+.mp-spot.is-locked .mp-tile {
+  justify-content: center;
+  padding: 0;
+  background-color: var(--mp-wood);
+  background-image: none;
+}
+
+.mp-spot.is-locked .mp-tile::before {
+  border-color: var(--mp-wood-ink);
+  opacity: 0.28;
+}
+
+.mp-lock {
+  width: calc(var(--t) * 0.42);
+  height: calc(var(--t) * 0.42);
+  color: var(--mp-wood-ink);
+}
+
+.mp-spot.is-next {
+  z-index: 2;
+}
+
+.mp-spot.is-next .mp-tile {
+  border-color: var(--mp-accent-edge);
+  box-shadow: 0 0 0 4px var(--mp-accent), 0 0 0 6.5px var(--mp-accent-edge);
+}
+
+.mp-go {
+  position: absolute;
+  right: -10%;
+  bottom: -14%;
+  width: 44%;
+  height: 40%;
+  padding: 5px;
+  color: var(--mp-on-accent);
+  background: var(--mp-accent);
+  border: 2.5px solid var(--mp-accent-edge);
+  border-radius: 9px;
+  transform: rotate(calc(-1 * var(--turn)));
+}
+
+.mp-friend {
+  position: absolute;
+  bottom: 92%;
+  left: 14%;
+  width: 72%;
+  transform: rotate(calc(-1 * var(--turn)));
+}
+
+@media (min-width: 641px) {
+  .mp-corners {
+    --mp-spot: 6.875vw;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .mp-corner:nth-child(2n)::after {
+    display: none;
+  }
+}
+
+@media (min-width: 1200px) {
+  .mp-corners {
+    --mp-spot: 4.58vw;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .mp-corner:nth-child(2n)::after {
+    display: block;
+  }
+
+  .mp-corner:nth-child(3n)::after {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .mp-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .mp-topbar {
+    gap: 8px;
+  }
+
+  .mp-total {
+    margin: 0 auto;
+    padding: 0;
+    font-size: 1.05rem;
+  }
+
+  .mp-btn-wide {
+    padding: 0 10px 0 8px;
+    font-size: 1rem;
+  }
+
+  .mp-corner::after {
+    display: none;
+  }
+
+  .mp-root .mp-shelf-art {
+    display: none;
+  }
+
+  .mp-mix {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .mp-sign-board {
+    top: 20px;
+    padding: 3px 12px 4px;
+  }
+
+  .mp-sign-board h2 {
+    font-size: 1.05rem;
+  }
+}
+
+/* Play. Every size comes from --felt-w and --felt-h, the free space on the felt board, so the toys
+   are as large as the screen allows and ten of them still fit without touching. */
+.mp-play {
+  --vh: 1vh;
+  --hud: calc(76px + var(--safe-top));
+  --deck: clamp(132px, calc(25 * var(--vh)), 204px);
+  --lip: 30px;
+  --side: 156px;
+  --frame: 16px;
+  --pad: 18px;
+  --peek: 0px;
+  --gap: clamp(8px, 1.6vw, 20px);
+  --board-w: min(calc(100vw - 2 * var(--side)), 900px);
+  --felt-w: calc(var(--board-w) - 2 * var(--frame) - 2 * var(--pad));
+  --felt-h: calc(100 * var(--vh) - var(--hud) - var(--deck) - var(--peek) - 2 * var(--frame) - 2 * var(--pad));
+  --sum: clamp(56px, calc(12 * var(--vh)), 92px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--mp-wall);
+  transition: background-color 0.3s ease;
+}
+
+@supports (height: 1dvh) {
+  .mp-play {
+    --vh: 1dvh;
+  }
+}
+
+.mp-hud {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--hud);
+  padding: var(--safe-top) calc(14px + var(--safe-right)) 0 calc(14px + var(--safe-left));
+}
+
+.mp-rail {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 52px;
+  margin: 0 auto;
+  padding: 0 18px;
+  background: var(--mp-surface);
+  border: 2px solid var(--mp-line);
+  border-radius: 14px;
+}
+
+.mp-hearts {
+  display: flex;
+  gap: 5px;
+}
+
+.mp-heart {
+  position: relative;
+  width: 28px;
+  height: 28px;
+}
+
+.mp-heart.is-lost svg + svg {
+  position: absolute;
+  inset: 0;
+  animation: mp-heart-drop 0.5s ease-in forwards;
+}
+
+/* Beads threaded on a wire */
+.mp-beads {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+
+.mp-beads::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 1.5px);
+  right: -4px;
+  left: -4px;
+  height: 3px;
+  background: var(--mp-line);
+}
+
+.mp-bead {
+  position: relative;
+  width: 26px;
+  height: 26px;
+}
+
+.mp-bead:not(.is-done) {
+  width: 20px;
+  height: 20px;
+  margin: 3px;
+  background: var(--mp-surface);
+  border: 2.5px solid var(--mp-line);
+  border-radius: 50%;
+}
+
+.mp-bead.is-current {
+  background: var(--mp-accent);
+  border-color: var(--mp-accent-edge);
+  animation: mp-breathe 1.6s ease-in-out infinite;
+}
+
+.mp-pencil[aria-pressed='true'] {
+  color: var(--mp-on-accent);
+  background: var(--mp-accent);
+  border-color: var(--mp-accent-edge);
+  box-shadow: 0 1px 0 var(--mp-accent-edge);
+  transform: translateY(2px);
+}
+
+.mp-stage {
+  flex: 1;
+  min-height: 0;
+}
+
+.mp-room {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) var(--deck) / minmax(0, 1fr);
+  justify-items: center;
+  height: 100%;
+}
+
+.mp-table {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--deck) + var(--lip));
+  background:
+    linear-gradient(var(--mp-table-lt), var(--mp-table-lt)) 0 0 / 100% 9px no-repeat,
+    var(--mp-tablegrain) 0 14px,
+    var(--mp-table);
+  border-top: 3px solid var(--mp-wood-ink);
+}
+
+.mp-root .mp-table-props {
+  position: absolute;
+  right: calc((100% - var(--board-w)) / 4 - 82px);
+  bottom: calc(var(--deck) * 0.42);
+  width: 164px;
+  height: auto;
+}
+
+.mp-buddy {
+  position: absolute;
+  bottom: calc(var(--deck) * 0.34);
+  left: calc((100% - var(--board-w)) / 4 - 74px);
+  width: 148px;
+}
+
+.mp-buddy-toy {
+  animation: mp-idle 3.4s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+
+.mp-buddy.is-happy .mp-buddy-toy,
+.mp-buddy.is-excited .mp-buddy-toy,
+.mp-buddy.is-cheering .mp-buddy-toy {
+  animation: mp-hop 0.62s ease-in-out infinite;
+}
+
+.mp-buddy.is-eating .mp-buddy-toy {
+  animation: mp-munch 0.4s ease-in-out 2;
+}
+
+.mp-buddy.is-oops .mp-buddy-toy {
+  animation: mp-shake 0.42s ease-in-out 1;
+}
+
+.mp-buddy-mark {
+  position: absolute;
+  top: -6%;
+  right: -4%;
+  width: 34%;
+  animation: mp-pop 0.3s ease-out;
+}
+
+/* Felt board in a birch frame, standing on the table */
+.mp-board {
+  position: relative;
+  z-index: 1;
+  width: var(--board-w);
+  height: calc(100% - var(--peek));
+  margin-top: var(--peek);
+  padding: var(--frame);
+  background: var(--mp-wood-lt);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 20px;
+  box-shadow: inset 0 calc(-1 * var(--frame)) 0 var(--mp-wood), 0 7px 0 var(--mp-shade);
+}
+
+.mp-felt {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  height: 100%;
+  padding: calc(var(--pad) - 6px);
+  background: var(--mp-felt);
+  position: relative;
+  overflow: hidden;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='150'%3E%3Cg fill='none' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath stroke='%23fff' stroke-opacity='.15' d='M12 20l8 3M62 9l6-4M112 26l8 2M158 12l-6 5M34 60l7-4M88 54l8 4M140 66l-7 4M16 104l8 1M66 96l-5 6M108 112l8-3M164 100l-8-3M42 138l8 2M128 142l6-5'/%3E%3Cpath stroke='%23000' stroke-opacity='.12' d='M36 32l7 3M90 22l-6 4M138 40l8-1M12 76l6 4M60 76l8-2M112 82l-7-3M156 80l6 4M40 112l-7 3M90 126l8 1M146 122l-6 4M14 128l5-5'/%3E%3C/g%3E%3C/svg%3E");
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 8px;
+}
+
+.mp-felt::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 2px dashed rgba(255, 246, 220, 0.42);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+/* Countable toys */
+.mp-group,
+.mp-pods {
+  --gw: var(--felt-w);
+  --gh: var(--felt-h);
+  --toy: min(
+    calc((var(--gw) - (var(--cols) - 1) * var(--gap)) / var(--cols)),
+    calc((var(--gh) - (var(--rows) - 1) * var(--gap)) / var(--rows)),
+    184px
+  );
+}
+
+.mp-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: var(--gap);
+  width: calc(var(--cols) * var(--toy) + (var(--cols) - 1) * var(--gap) + 1px);
+}
+
+.mp-pods .mp-group,
+.mp-pool .mp-group {
+  --gw: inherit;
+  --gh: inherit;
+}
+
+.mp-pods .mp-group {
+  --toy: inherit;
+}
+
+.mp-toy {
+  position: relative;
+  flex: none;
+  width: var(--toy);
+  height: var(--toy);
+}
+
+.mp-toy-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.16s ease-out;
+}
+
+button.mp-toy:active {
+  transform: none;
+}
+
+button.mp-toy:active .mp-toy-art {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) {
+  button.mp-toy:hover .mp-toy-art {
+    transform: scale(1.05);
+  }
+}
+
+/* Counted: the toy lifts and a wooden bead shows its number. */
+.mp-toy.is-counted .mp-toy-art {
+  transform: translateY(-4%) scale(1.06);
+}
+
+.mp-toy.is-hopping .mp-toy-art,
+.mp-toy.is-counted .mp-toy-art {
+  animation: mp-toy-hop 0.36s ease-out;
+}
+
+.mp-toy-badge {
+  --b: clamp(24px, calc(var(--toy) * 0.36), 46px);
+  position: absolute;
+  right: calc(var(--b) * -0.12);
+  bottom: calc(var(--b) * -0.12);
+  display: none;
+  place-items: center;
+  width: var(--b);
+  height: var(--b);
+  color: var(--mp-paint);
+  font-size: calc(var(--b) * 0.68);
+  font-weight: 700;
+  line-height: 1;
+  background: var(--mp-birch);
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.is-counted .mp-toy-badge {
+  display: grid;
+  animation: mp-pop 0.2s ease-out;
+}
+
+.is-celebrating .mp-toy:not(.is-gone) .mp-toy-art {
+  animation: mp-toy-hop 0.44s ease-out calc(var(--i, 0) * 45ms) both;
+}
+
+.mp-toy.is-gone {
+  pointer-events: none;
+}
+
+/* Scenes */
+.mp-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  width: var(--felt-w);
+  height: var(--felt-h);
+  position: relative;
+}
+
+.mp-sum {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.6vw, 16px);
+  height: var(--sum);
+}
+
+.mp-sum .mp-tile,
+.mp-sum .mp-slot {
+  --t: calc(var(--sum) * 0.82);
+}
+
+.mp-sign {
+  flex: none;
+  width: calc(var(--sum) * 0.5);
+  height: calc(var(--sum) * 0.5);
+}
+
+.mp-slot {
+  display: grid;
+  place-items: center;
+  width: var(--t);
+  height: calc(var(--t) * 1.12);
+  color: #fff6dc;
+  background: rgba(20, 16, 10, 0.26);
+  border: 3px dashed #fff6dc;
+  border-radius: calc(var(--t) * 0.17);
+}
+
+.mp-tile.is-solved {
+  animation: mp-drop-in 0.36s ease-out;
+}
+
+/* Feeding */
+.mp-feed {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.mp-wish {
+  --t: min(calc(var(--felt-h) * 0.3), 118px);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-self: end;
+  padding: 14px 18px;
+  background: var(--mp-paper);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 22px;
+}
+
+.mp-wish::after {
+  content: '';
+  position: absolute;
+  top: 58%;
+  left: 100%;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  background: var(--mp-paper);
+  border: solid var(--mp-wood-ink);
+  border-width: 3px 3px 0 0;
+  transform: rotate(45deg);
+}
+
+.mp-wish-toy {
+  width: calc(var(--t) * 0.92);
+  height: calc(var(--t) * 0.92);
+}
+
+.mp-eater {
+  position: relative;
+  width: min(calc(var(--felt-h) * 0.62), 240px);
+  height: min(calc(var(--felt-h) * 0.62), 240px);
+}
+
+.mp-eater .mp-buddy {
+  position: relative;
+  inset: auto;
+  width: 100%;
+}
+
+.mp-plate {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  justify-self: center;
+  gap: 8px;
+  padding: 10px 22px 14px;
+  background: #fffdf4;
+  border: 3px solid #3f4f55;
+  border-radius: 40px;
+  box-shadow: inset 0 -5px 0 #d5dedd;
+}
+
+.mp-bite {
+  display: grid;
+  place-items: center;
+  width: clamp(28px, 4.4vw, 42px);
+  height: clamp(28px, 4.4vw, 42px);
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 700;
+  border: 2.5px dashed #6f8085;
+  border-radius: 50%;
+}
+
+.mp-bite.is-eaten {
+  background: #2d6e5e;
+  border: 2.5px solid #1a463b;
+}
+
+.mp-bite.is-new {
+  animation: mp-pop 0.24s ease-out;
+}
+
+/* Scale */
+.mp-weigh {
+  --cue: clamp(54px, calc(13 * var(--vh)), 100px);
+  --scale-h: calc(var(--felt-h) - var(--cue) - var(--gap));
+  --pan-w: calc(var(--felt-w) * 0.44);
+  --arm: calc(var(--felt-w) * 0.56);
+  --cord: calc(var(--scale-h) * 0.13);
+  --dish: clamp(30px, calc(var(--scale-h) * 0.13), 46px);
+  /* Ends of the arm move up and down by this much at the largest tilt. */
+  --swing: calc(var(--arm) * 0.09);
+}
+
+.mp-cue {
+  flex: none;
+  height: var(--cue);
+  padding: 5px 12px;
+  background: var(--mp-paper);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 14px;
+}
+
+.mp-cue svg {
+  width: auto;
+  height: 100%;
+}
+
+.mp-scale {
+  --gap: clamp(3px, 0.7vw, 8px);
+  position: relative;
+  width: var(--felt-w);
+  height: var(--scale-h);
+  --load-h: calc(var(--scale-h) - var(--cord) - var(--dish) - 2 * var(--swing) - 14px);
+  --toy: min(
+    calc((var(--pan-w) - 20px - (var(--cols) - 1) * var(--gap)) / var(--cols)),
+    calc((var(--load-h) - (var(--rows) - 1) * var(--gap)) / var(--rows)),
+    112px
+  );
+}
+
+.mp-scale-post {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 22px;
+  height: calc(100% - var(--swing));
+  margin-left: -11px;
+  background: linear-gradient(90deg, var(--mp-wood-lt) 0 55%, var(--mp-wood) 55%);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 8px 8px 0 0;
+}
+
+.mp-scale-post::after {
+  content: '';
+  position: absolute;
+  bottom: -3px;
+  left: 50%;
+  width: clamp(48px, 9vw, 116px);
+  height: 20px;
+  background: linear-gradient(var(--mp-wood-lt) 0 45%, var(--mp-wood) 45%);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 10px 10px 4px 4px;
+  transform: translateX(-50%);
+}
+
+.mp-scale-arm {
+  position: absolute;
+  top: calc(var(--swing) + 4px);
+  left: calc(50% - var(--arm) / 2);
+  width: var(--arm);
+  height: 18px;
+  transform: rotate(var(--tilt));
+}
+
+.mp-scale-beam {
+  position: absolute;
+  inset: 0 -10px;
+  background: linear-gradient(var(--mp-wood-lt) 0 50%, var(--mp-wood) 50%);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 10px;
+}
+
+.mp-scale-cap {
+  position: absolute;
+  top: calc(var(--swing) - 2px);
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
+  background: #e5433d;
+  border: 3px solid #84181c;
+  border-radius: 50%;
+}
+
+.mp-pan {
+  position: absolute;
+  top: 9px;
+  left: calc(var(--pan-w) / -2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--pan-w);
+  color: inherit;
+  transform: rotate(calc(-1 * var(--tilt)));
+  transform-origin: 50% 0;
+}
+
+.mp-pan-right {
+  right: calc(var(--pan-w) / -2);
+  left: auto;
+}
+
+.mp-scale-arm.is-moving {
+  animation: mp-tip 0.6s cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+
+.mp-scale-arm.is-moving .mp-pan {
+  animation: mp-untip 0.6s cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+
+button.mp-pan:active {
+  transform: rotate(calc(-1 * var(--tilt))) translateY(4px);
+}
+
+.mp-root .mp-pan-cords {
+  position: absolute;
+  top: 0;
+  width: 92%;
+  height: calc(var(--cord) + var(--load-h) + 6px);
+}
+
+.mp-pan-load {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-start;
+  justify-content: center;
+  gap: var(--gap);
+  width: calc(var(--cols) * var(--toy) + (var(--cols) - 1) * var(--gap) + 1px);
+  height: var(--load-h);
+  margin-top: var(--cord);
+  padding-bottom: 3px;
+}
+
+.mp-pan-dish {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: var(--dish);
+  color: var(--mp-paint);
+  background: var(--mp-birch);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 10px 10px 34px 34px;
+  box-shadow: inset 0 -6px 0 var(--mp-birch-dk);
+}
+
+.mp-pan-num {
+  font-size: calc(var(--dish) * 0.8);
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  button.mp-pan:not(:disabled):hover .mp-pan-dish {
+    background: var(--mp-paper);
+  }
+}
+
+.mp-root .mp-pan:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.mp-pan:focus-visible .mp-pan-dish {
+  outline: 4px solid var(--kp-focus);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 4px var(--mp-surface);
+}
+
+.mp-pan.is-out .mp-pan-load {
+  opacity: 0.45;
+}
+
+.mp-pan.is-out .mp-pan-dish {
+  background: var(--mp-wood);
+  box-shadow: none;
+}
+
+.mp-pan.is-hint .mp-pan-dish,
+.mp-pan.is-right .mp-pan-dish {
+  box-shadow: 0 0 0 5px var(--mp-accent), 0 0 0 8px var(--mp-accent-edge);
+}
+
+.mp-pan .mp-hand {
+  top: 100%;
+  left: 50%;
+}
+
+/* A hand that points up at the thing to press */
+.mp-hand {
+  position: absolute;
+  z-index: 3;
+  width: 54px;
+  height: 54px;
+  margin-left: -20px;
+  pointer-events: none;
+  animation: mp-nudge 0.8s ease-in-out infinite;
+}
+
+/* Adding: two felt patches and the sum below */
+.mp-pods {
+  --pod: 14px;
+  --plus: clamp(38px, 6vw, 60px);
+  --gw: calc((var(--felt-w) - var(--plus) - 2 * var(--gap)) / 2 - 2 * var(--pod) - 6px);
+  --gh: calc(var(--felt-h) - var(--sum) - var(--gap) - 2 * var(--pod) - 6px - var(--trim, 0px));
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.mp-pod {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--gw) + 2 * var(--pod) + 6px);
+  height: calc(var(--gh) + 2 * var(--pod) + 6px);
+  background: #a8d3ea;
+  border: 3px solid #1d4a60;
+  border-radius: 22px;
+}
+
+.mp-pod::before,
+.mp-pool::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 2px dashed currentColor;
+  border-radius: 16px;
+  opacity: 0.45;
+}
+
+.mp-pod-fruits {
+  color: #fff6dc;
+  background: var(--mp-patch-basket) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='32'%3E%3Cpath d='M0 8H24M24 24H48' stroke='%23fff' stroke-opacity='.16' stroke-width='12'/%3E%3Cpath d='M24 8H48M0 24H24' stroke='%23000' stroke-opacity='.07' stroke-width='12'/%3E%3C/svg%3E");
+  border-color: #5b3a1e;
+}
+
+.mp-pod-bakery {
+  color: #7a2350;
+  background: var(--mp-patch-pink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Cg fill='%23fff' fill-opacity='.4'%3E%3Ccircle cx='9' cy='9' r='5'/%3E%3Ccircle cx='27' cy='27' r='5'/%3E%3C/g%3E%3C/svg%3E");
+  border-color: #7a2350;
+}
+
+.mp-pod-ducks,
+.mp-pool-fishing {
+  color: #123f58;
+  background: var(--mp-patch-water) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='80'%3E%3Cpath d='M12 18q12-7 24 0t24 0M88 58q12-7 24 0t24 0' fill='none' stroke='%23fff' stroke-opacity='.34' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E");
+  border-color: #123f58;
+}
+
+.mp-pod-train {
+  border-radius: 14px;
+}
+
+.mp-pod-train.is-left {
+  color: #ffe2dc;
+  background: var(--mp-patch-red);
+  border-color: #5a1216;
+}
+
+.mp-pod-train.is-right {
+  color: #dcefff;
+  background: var(--mp-patch-blue);
+  border-color: #143a5c;
+}
+
+.mp-pods.is-train {
+  --trim: 26px;
+}
+
+.mp-pod-train {
+  margin-bottom: var(--trim);
+}
+
+.mp-root .mp-pod-wheels {
+  position: absolute;
+  top: calc(100% - 12px);
+  left: 0;
+  height: auto;
+}
+
+.mp-sign-big {
+  width: var(--plus);
+  height: var(--plus);
+}
+
+/* Taking away */
+.mp-pool {
+  --pod: 14px;
+  --gw: calc(var(--felt-w) - 2 * var(--pod) - 6px);
+  --gh: calc(var(--felt-h) - var(--sum) - var(--gap) - 2 * var(--pod) - 6px);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--gw) + 2 * var(--pod) + 6px);
+  height: calc(var(--gh) + 2 * var(--pod) + 6px);
+  border: 3px solid;
+  border-radius: 26px;
+}
+
+.mp-pool-chomp {
+  color: #7a2c22;
+  background: var(--mp-patch-cloth) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cpath d='M16 0V64M0 16H64' stroke='%23E8604C' stroke-opacity='.27' stroke-width='32'/%3E%3C/svg%3E");
+}
+
+.mp-pool-balloons {
+  color: #2a4a80;
+  background: var(--mp-patch-sky) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='130'%3E%3Cg fill='%23fff' fill-opacity='.5'%3E%3Cpath d='M26 48C26 36 42 32 48 40C54 26 76 28 78 42C92 40 96 56 84 58H34C22 58 20 50 26 48ZM140 108C140 98 153 95 158 101C163 90 181 91 183 103C194 101 198 114 188 116H147C137 116 135 109 140 108Z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.mp-pool-frogs {
+  color: #1f4d2a;
+  background: var(--mp-patch-pond) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='110'%3E%3Cg fill='%23B9E88F' fill-opacity='.42'%3E%3Cpath d='M14 34C14 22 34 16 52 18L48 30L68 24C74 29 72 38 64 42C48 50 14 48 14 34ZM98 84C98 74 114 69 129 71L126 81L142 76C147 80 145 87 139 91C126 97 98 95 98 84Z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+:root[data-theme='dark'] .mp-pod,
+:root[data-theme='dark'] .mp-pool {
+  color: #fff6dc;
+  border-color: #0d1512;
+}
+
+/* Number line */
+.mp-root .mp-line-ground {
+  position: absolute;
+  inset: 0;
+}
+
+.mp-root .mp-line-sky {
+  position: absolute;
+  top: 7%;
+  left: 6%;
+  width: 88%;
+  height: auto;
+  max-height: 24%;
+}
+
+.mp-line {
+  --car: min(calc((var(--felt-w) - 3 * var(--gap)) / 5.4), calc(var(--felt-h) * 0.42), 160px);
+}
+
+.mp-cars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--gap);
+}
+
+.mp-line-train .mp-cars {
+  position: relative;
+  padding-bottom: 6px;
+}
+
+.mp-line-train .mp-cars::after {
+  content: '';
+  position: absolute;
+  right: -100vw;
+  bottom: -9px;
+  left: -100vw;
+  height: 16px;
+  background:
+    linear-gradient(#5c6b72, #5c6b72) 0 0 / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, #6b4420 0 12px, transparent 12px 34px) 0 5px;
+}
+
+.mp-car {
+  --t: calc(var(--car) * 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--car);
+}
+
+.mp-root .mp-car-base {
+  height: calc(var(--car) * 0.44);
+  margin-top: calc(var(--car) * -0.05);
+}
+
+.mp-root .mp-engine {
+  flex: none;
+  width: calc(var(--car) * 1.3);
+  height: auto;
+}
+
+/* Writing prompt */
+.mp-model {
+  --t: min(calc(var(--felt-h) * 0.3), 140px);
+}
+
+.mp-model .mp-group {
+  --gap: 8px;
+  --gh: calc(var(--felt-h) - var(--t) * 1.12 - var(--gap) - 12px);
+}
+
+.mp-model .mp-group:first-child {
+  --gh: calc(var(--felt-h) - var(--t) * 1.12 - var(--sum) * 0.5 - 2 * var(--gap));
+}
+
+.mp-empty-dish {
+  flex: none;
+  width: min(100%, 220px);
+  aspect-ratio: 2.6;
+  background: #fffdf4;
+  border: 3px solid #3f4f55;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 12px #e3eae8, inset 0 0 0 15px #b9c7c8;
+}
+
+/* Answers on the table */
+.mp-deck {
+  --t: min(27vw, calc(var(--deck) * 0.68), 128px);
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 3vw, 36px);
+  padding: 10px 12px calc(12px + var(--safe-bottom));
+}
+
+.mp-choice {
+  position: relative;
+  color: var(--mp-paint);
+}
+
+.mp-choice:active {
+  transform: translateY(4px);
+}
+
+.mp-choice-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.18s ease-out;
+}
+
+.mp-choice-face {
+  position: relative;
+}
+
+.mp-choice-tile .mp-beadbar,
+.mp-choice-balloon .mp-beadbar {
+  margin-top: calc(var(--t) * 0.07);
+}
+
+.mp-choice-tile .mp-beadbar ~ .mp-num,
+.mp-choice-balloon .mp-num {
+  font-size: calc(var(--t) * 0.6);
+}
+
+.mp-deck-balloon {
+  --t: min(23vw, calc(var(--deck) * 0.47), 98px);
+}
+
+.mp-root .mp-choice-lift {
+  width: calc(var(--t) * 0.86);
+  height: calc(var(--t) * 0.79);
+  margin-bottom: -4px;
+}
+
+.mp-deck-balloon .mp-choice-body {
+  animation: mp-idle 3s ease-in-out calc(var(--i) * -0.9s) infinite;
+}
+
+.mp-choice-fish .mp-choice-face {
+  width: calc(var(--t) * 1.34);
+  height: calc(var(--t) * 0.94);
+}
+
+.mp-choice-block .mp-choice-face {
+  width: calc(var(--t) * 1.16);
+  height: calc(var(--t) * 1.16);
+}
+
+.mp-choice-fish .mp-num,
+.mp-choice-block .mp-num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.mp-choice-fish .mp-num {
+  padding: 0 12% 6% 0;
+  font-size: calc(var(--t) * 0.58);
+}
+
+.mp-choice-block .mp-num {
+  padding: 14% 14% 0 0;
+}
+
+.mp-choice-fish .mp-beadbar,
+.mp-choice-block .mp-beadbar {
+  position: absolute;
+  bottom: 13%;
+  left: 44%;
+  transform: translateX(-50%);
+}
+
+/* Bead bar: the Montessori bead stair gives every number its own colour. */
+.mp-beadbar {
+  --bead: #e5433d;
+  --bead-edge: #84181c;
+  display: flex;
+}
+
+.mp-beadbar[data-n='2'] {
+  --bead: #5aae61;
+  --bead-edge: #1f4d2a;
+}
+
+.mp-beadbar[data-n='3'] {
+  --bead: #f29bbf;
+  --bead-edge: #7a2350;
+}
+
+.mp-beadbar[data-n='4'] {
+  --bead: #ffcb2e;
+  --bead-edge: #7f5200;
+}
+
+.mp-beadbar[data-n='5'] {
+  --bead: #6cc4e8;
+  --bead-edge: #174e6e;
+}
+
+.mp-beadbar i {
+  width: calc(var(--t) * 0.135);
+  height: calc(var(--t) * 0.135);
+  margin: 0 -0.5px;
+  background: var(--bead);
+  border: 2px solid var(--bead-edge);
+  border-radius: 50%;
+}
+
+@media (hover: hover) {
+  .mp-choice:not(:disabled):hover .mp-choice-body {
+    transform: translateY(-4px);
+  }
+}
+
+.mp-choice.is-out .mp-choice-body {
+  opacity: 0.72;
+  transform: translateY(9px) rotate(-7deg) scale(0.88);
+  animation: none;
+}
+
+.mp-choice.is-out .mp-tile {
+  box-shadow: none;
+}
+
+.mp-root .mp-scribble {
+  position: absolute;
+  inset: 0;
+}
+
+.mp-choice.is-hint {
+  z-index: 1;
+}
+
+.mp-choice.is-hint .mp-choice-body {
+  animation: mp-hop 0.8s ease-in-out infinite;
+}
+
+.mp-choice.is-hint .mp-tile {
+  border-color: var(--mp-accent-edge);
+  box-shadow: 0 0 0 5px var(--mp-accent), 0 0 0 8px var(--mp-accent-edge);
+}
+
+.mp-choice .mp-hand {
+  bottom: -14px;
+  left: 82%;
+}
+
+/* After the right answer the other tiles step back to leave it the room. */
+.is-answered .mp-choice:not(.is-right) .mp-choice-body {
+  opacity: 0.3;
+  transform: scale(0.72);
+  animation: none;
+}
+
+.mp-choice.is-right {
+  z-index: 1;
+}
+
+.mp-choice.is-right .mp-choice-body {
+  animation: mp-win 0.5s ease-out forwards;
+}
+
+.mp-root .mp-rays {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--t) * 2.3);
+  height: calc(var(--t) * 2.3);
+  margin: calc(var(--t) * -1.15) 0 0 calc(var(--t) * -1.15);
+  animation: mp-burst 0.5s ease-out;
+}
+
+.mp-reward {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mp-reward .mp-sign {
+  position: relative;
+}
+
+.is-wobbling {
+  animation: mp-shake 0.36s ease-in-out;
+}
+
+.mp-pan.is-wobbling {
+  animation: mp-pan-shake 0.36s ease-in-out;
+}
+
+.mp-treats {
+  flex-wrap: wrap;
+  gap: 8px clamp(8px, 1.6vw, 18px);
+}
+
+.mp-treat {
+  width: min(27vw, calc(var(--deck) * 0.6), 104px);
+  height: min(27vw, calc(var(--deck) * 0.6), 104px);
+  padding: 6px;
+}
+
+.mp-treats.is-many .mp-treat {
+  width: min(17vw, calc(var(--deck) * 0.42), 86px);
+  height: min(17vw, calc(var(--deck) * 0.42), 86px);
+}
+
+.mp-treat:active,
+.mp-add-one:active {
+  transform: translateY(3px) scale(0.96);
+}
+
+.mp-add-one {
+  --sum: 84px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: calc(var(--t) * 0.98);
+  padding: 0 24px;
+  color: var(--mp-on-accent);
+  background: var(--mp-accent);
+  border: 3px solid var(--mp-accent-edge);
+  border-bottom-width: 8px;
+  border-radius: 24px;
+}
+
+.mp-add-toy {
+  width: calc(var(--t) * 0.72);
+  height: calc(var(--t) * 0.72);
+}
+
+/* Weighing has no answer tiles, so the table gives its room to the scale. */
+.mp-room.has-bare-table {
+  --deck: clamp(56px, calc(10 * var(--vh)), 92px);
+  --felt-h: calc(100 * var(--vh) - var(--hud) - var(--deck) - var(--peek) - 2 * var(--frame) - 2 * var(--pad));
+}
+
+/* Writing: the prompt on the felt, the slate beside it */
+.mp-room.is-tracing {
+  --deck: 76px;
+  --peek: 0px;
+  --slate: min(calc((100vw - 60px) * 0.6), calc(100 * var(--vh) - var(--hud) - var(--deck) - 8px));
+  --board-w: min(calc(100vw - 72px - var(--slate)), 420px);
+  --board-h: min(calc(100 * var(--vh) - var(--hud) - var(--deck) - 8px), 520px);
+  --felt-w: calc(var(--board-w) - 2 * var(--frame) - 2 * var(--pad));
+  --felt-h: calc(var(--board-h) - 2 * var(--frame) - 2 * var(--pad));
+  grid-template-columns: var(--board-w) var(--slate);
+  justify-content: center;
+  gap: 0 24px;
+}
+
+.is-tracing .mp-board {
+  align-self: end;
+  height: var(--board-h);
+}
+
+.is-tracing .mp-buddy,
+.is-tracing .mp-table-props {
+  display: none;
+}
+
+.mp-writing {
+  position: relative;
+  z-index: 1;
+  grid-row: 1 / -1;
+  grid-column: 2;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--deck);
+  align-items: end;
+  justify-items: center;
+}
+
+.mp-slates {
+  display: flex;
+  gap: 14px;
+}
+
+.mp-slate {
+  width: var(--slate);
+  height: var(--slate);
+  padding: 14px;
+  background: var(--mp-wood-lt);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 20px;
+  box-shadow: inset 0 -14px 0 var(--mp-wood), 0 7px 0 var(--mp-shade);
+}
+
+.mp-trace-box {
+  position: relative;
+  height: 100%;
+  background: #34544a;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.045' stroke-width='34' stroke-linecap='round'%3E%3Cpath d='M30 90C120 40 200 130 370 60M40 210C140 150 240 260 360 180M60 330C160 280 250 370 350 310'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%;
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 8px;
+}
+
+:root[data-theme='dark'] .mp-trace-box {
+  background-color: #17241f;
+}
+
+.mp-slates.is-pair {
+  align-items: flex-end;
+}
+
+.mp-slates.is-pair .mp-slate {
+  width: calc((var(--slate) - 14px) / 2);
+  height: calc((var(--slate) - 14px) / 2);
+  padding: 6px;
+  box-shadow: 0 7px 0 var(--mp-shade);
+}
+
+.mp-slates.is-pair .is-active-box {
+  box-shadow: 0 0 0 4px var(--mp-accent);
+}
+
+.mp-slate-layer {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.mp-trace-canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.mp-tools {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mp-tools .mp-tile {
+  --t: 54px;
+  margin-right: 10px;
+}
+
+.mp-tools .mp-btn {
+  width: 64px;
+  height: 56px;
+  padding: 11px 15px;
+}
+
+/* Egg, result and out-of-hearts share the room */
+.mp-egg {
+  --egg: min(calc(100 * var(--vh) - var(--hud) - var(--deck) - 20px), 62vw, 400px);
+  position: relative;
+  z-index: 1;
+  align-self: end;
+  width: calc(var(--egg) * 0.82);
+  height: var(--egg);
+  margin-bottom: calc(var(--deck) * -0.18);
+}
+
+.mp-egg:active {
+  transform: none;
+}
+
+.mp-egg-body {
+  animation: mp-rock 1.5s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.mp-egg:not(.is-tap-0) .mp-egg-body {
+  animation-duration: 0.7s;
+}
+
+.mp-egg .mp-hand {
+  bottom: 14%;
+  left: 74%;
+  width: 84px;
+  height: 84px;
+}
+
+.mp-taps {
+  display: flex;
+  gap: 16px;
+}
+
+.mp-taps i {
+  width: 30px;
+  height: 30px;
+  background: var(--mp-table);
+  border: 3px solid var(--mp-wood-ink);
+  border-radius: 50%;
+}
+
+.mp-taps i.is-lit {
+  background: var(--mp-accent);
+  animation: mp-pop 0.24s ease-out;
+}
+
+.is-end .mp-felt {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.mp-win-stars {
+  color: #fff6dc;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.mp-win-star {
+  width: min(calc(var(--felt-h) * 0.26), 104px);
+  height: min(calc(var(--felt-h) * 0.26), 104px);
+}
+
+.mp-win-star:nth-child(2) {
+  margin-bottom: 14px;
+}
+
+.is-failed .mp-win-star:nth-child(2) {
+  margin-bottom: 0;
+}
+
+.mp-win-star.is-lit {
+  animation: mp-drop-in 0.4s ease-out both;
+}
+
+.mp-win-star.is-lit:nth-child(2) {
+  animation-delay: 0.12s;
+}
+
+.mp-win-star.is-lit:nth-child(3) {
+  animation-delay: 0.24s;
+}
+
+.mp-prize {
+  --t: min(calc(var(--felt-h) * 0.31), 150px);
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.mp-prize > span {
+  position: relative;
+  width: calc(var(--t) * 1.36);
+  height: calc(var(--t) * 1.36);
+  animation: mp-pop 0.4s ease-out 0.3s both;
+}
+
+.is-end .mp-deck {
+  gap: 16px;
+}
+
+.mp-confetti {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mp-confetti i {
+  position: absolute;
+  top: 34%;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  opacity: 0;
+  animation: mp-confetti 1s ease-out forwards;
+}
+
+.mp-confetti i:nth-child(3n) {
+  border-radius: 50%;
+}
+
+.mp-confetti i:nth-child(3n + 1) {
+  width: 9px;
+  height: 18px;
+}
+
+@keyframes mp-idle {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes mp-breathe {
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+@keyframes mp-hop {
+  40% {
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes mp-toy-hop {
+  40% {
+    transform: translateY(-14%) scale(1.08);
+  }
+}
+
+@keyframes mp-munch {
+  50% {
+    transform: scale(1.05, 0.93);
+  }
+}
+
+@keyframes mp-shake {
+  20%,
+  60% {
+    transform: translateX(-7px) rotate(-2deg);
+  }
+  40%,
+  80% {
+    transform: translateX(7px) rotate(2deg);
+  }
+}
+
+@keyframes mp-pan-shake {
+  0%,
+  100% {
+    transform: rotate(calc(-1 * var(--tilt)));
+  }
+  25%,
+  75% {
+    transform: rotate(calc(-1 * var(--tilt) - 5deg));
+  }
+  50% {
+    transform: rotate(calc(-1 * var(--tilt) + 5deg));
+  }
+}
+
+@keyframes mp-pop {
+  from {
+    transform: scale(0.3);
+  }
+  70% {
+    transform: scale(1.14);
+  }
+}
+
+@keyframes mp-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-34px) rotate(-14deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(4px) rotate(3deg);
+  }
+}
+
+@keyframes mp-win {
+  to {
+    transform: translateY(-8px) scale(1.12);
+  }
+}
+
+@keyframes mp-burst {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-30deg);
+  }
+}
+
+@keyframes mp-nudge {
+  50% {
+    transform: translate(5px, 9px);
+  }
+}
+
+@keyframes mp-rock {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes mp-tip {
+  from {
+    transform: rotate(var(--from));
+  }
+}
+
+@keyframes mp-untip {
+  from {
+    transform: rotate(calc(-1 * var(--from)));
+  }
+}
+
+@keyframes mp-heart-drop {
+  to {
+    opacity: 0;
+    transform: translateY(26px) rotate(24deg);
+  }
+}
+
+@keyframes mp-confetti {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(calc(var(--dx) * 0.7), -110px) rotate(calc(var(--rot) * 0.4));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), 300px) rotate(var(--rot));
+  }
+}
+
+/* Narrow: the board takes the width and the friend looks over its top edge. */
+@media (max-width: 899px) {
+  .mp-play {
+    --side: calc(10px + max(var(--safe-left), var(--safe-right)));
+    --deck: clamp(128px, calc(19 * var(--vh)), 180px);
+    --peek: 62px;
+    --frame: 11px;
+    --pad: 13px;
+  }
+
+  .mp-buddy {
+    top: 4px;
+    bottom: auto;
+    left: 22px;
+    width: 92px;
+  }
+
+  .mp-root .mp-table-props {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .mp-play {
+    --hud: calc(66px + var(--safe-top));
+    --sum: 66px;
+  }
+
+  .mp-hud {
+    gap: 8px;
+    padding-right: calc(10px + var(--safe-right));
+    padding-left: calc(10px + var(--safe-left));
+  }
+
+  .mp-rail {
+    gap: 9px;
+    padding: 0 8px;
+  }
+
+  .mp-hearts {
+    gap: 2px;
+  }
+
+  .mp-heart {
+    width: 22px;
+    height: 22px;
+  }
+
+  .mp-beads {
+    gap: 2px;
+  }
+
+  .mp-beads::before {
+    right: 2px;
+    left: 2px;
+  }
+
+  .mp-bead {
+    width: 17px;
+    height: 17px;
+  }
+
+  .mp-bead:not(.is-done) {
+    width: 13px;
+    height: 13px;
+    margin: 2px;
+    border-width: 2px;
+  }
+}
+
+/* Beside the slate the prompt board is tall and slim, like a phone screen. */
+@media (min-width: 641px), (orientation: landscape) {
+  .is-writing .mp-scene > .mp-group,
+  .is-writing .mp-pool .mp-group,
+  .is-writing .mp-pods,
+  .is-writing .mp-pods .mp-group,
+  .is-writing .mp-scale {
+    --cols: var(--cols-narrow) !important;
+    --rows: var(--rows-narrow) !important;
+  }
+
+  .is-writing .mp-pods {
+    --pod: 8px;
+    --plus: 32px;
+    --gw: calc(var(--felt-w) - 2 * var(--pod) - 6px);
+    --gh: calc((var(--felt-h) - var(--sum) - var(--plus) - 3 * var(--gap)) / 2 - 2 * var(--pod) - 6px - var(--trim, 0px));
+    flex-direction: column;
+  }
+
+  .is-writing .mp-sum {
+    --sum: 54px;
+    gap: 6px;
+  }
+
+  .is-writing .mp-line {
+    --car: calc((var(--felt-w) - 14px) / 4);
+    --gap: 4px;
+  }
+
+  .mp-root .is-writing .mp-engine {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .mp-group,
+  .mp-pods,
+  .mp-scale {
+    --cols: var(--cols-narrow) !important;
+    --rows: var(--rows-narrow) !important;
+  }
+
+  .mp-pods {
+    --pod: 9px;
+    --plus: 36px;
+    --gw: calc(var(--felt-w) - 2 * var(--pod) - 6px);
+    --gh: calc((var(--felt-h) - var(--sum) - var(--plus) - 3 * var(--gap)) / 2 - 2 * var(--pod) - 6px - var(--trim, 0px));
+    flex-direction: column;
+  }
+
+  .mp-weigh {
+    --pan-w: calc(var(--felt-w) * 0.47);
+    --arm: calc(var(--felt-w) * 0.53);
+  }
+
+  /* The wish hangs over the friend's head. */
+  .mp-feed {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    justify-items: center;
+    row-gap: 24px;
+  }
+
+  .mp-wish {
+    --t: 78px;
+    justify-self: center;
+  }
+
+  .mp-wish::after {
+    top: 100%;
+    left: 50%;
+    margin-top: -10px;
+    transform: rotate(135deg);
+  }
+
+  .mp-eater,
+  .mp-eater .mp-buddy {
+    width: min(calc(var(--felt-h) * 0.5), 230px);
+    height: auto;
+  }
+
+  .mp-deck {
+    gap: 12px;
+  }
+
+  .mp-treats {
+    gap: 4px;
+  }
+
+  .mp-treat {
+    width: min(17vw, calc(var(--deck) * 0.5));
+    height: min(17vw, calc(var(--deck) * 0.5));
+    padding: 3px;
+  }
+
+  .mp-deck-fish {
+    --t: min(21.5vw, calc(var(--deck) * 0.68));
+    gap: 6px;
+  }
+
+  .mp-deck-block {
+    --t: min(24vw, calc(var(--deck) * 0.66));
+  }
+
+  /* Only the cab of the engine fits, so the cars keep their size. */
+  .mp-line {
+    --car: calc((var(--felt-w) - 46px) / 4);
+    --gap: 4px;
+  }
+
+  .mp-root .mp-engine {
+    margin-left: calc(var(--car) * -1.05);
+  }
+
+  .mp-line-stones {
+    --car: calc((var(--felt-w) - 24px) / 4);
+    --gap: 8px;
+  }
+
+  .mp-prize {
+    --t: 25vw;
+  }
+
+  .is-egg .mp-buddy {
+    top: auto;
+    bottom: calc(var(--deck) * 0.62);
+    left: 10px;
+    width: 96px;
+  }
+
+  .mp-room.is-tracing {
+    --deck: 78px;
+    --board-w: calc(100vw - 2 * var(--side));
+    --slate: min(var(--board-w), calc(100 * var(--vh) - var(--hud) - var(--deck) - 200px));
+    --board-h: calc(100 * var(--vh) - var(--hud) - var(--deck) - var(--slate) - 18px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--board-h) minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .mp-writing {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .mp-model {
+    --t: 84px;
+    flex-direction: row;
+  }
+
+  .mp-model .mp-group {
+    --gw: calc(var(--felt-w) - 100px);
+    --gh: var(--felt-h);
+  }
+
+  .mp-model .mp-group:first-child {
+    --gw: calc(var(--felt-w) - 146px);
+    --gh: var(--felt-h);
+  }
+
+  .mp-empty-dish {
+    width: 170px;
+  }
+
+  /* Writing down a picked answer: the slate takes the board's place. */
+  .is-writing .mp-board {
+    display: none;
+  }
+
+  .mp-room.is-writing {
+    --slate: calc(100vw - 2 * var(--side));
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .is-writing .mp-writing {
+    grid-row: 1;
+  }
+
+  .is-writing .mp-buddy {
+    display: block;
+    top: auto;
+    bottom: calc(var(--deck) + var(--slate) - 46px);
+    width: 110px;
+  }
+}
+
+/* Sticker room: a cork pinboard in the same birch frame as the play board */
+.mp-veil {
+  background: var(--mp-veil);
+  backdrop-filter: none;
+}
+
+.mp-pinboard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(100%, 980px);
+  height: min(100%, 860px);
+  padding: 16px;
+  background: var(--mp-cork) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cg fill='%23000' fill-opacity='.13'%3E%3Ccircle cx='14' cy='18' r='2.4'/%3E%3Ccircle cx='52' cy='8' r='1.6'/%3E%3Ccircle cx='88' cy='26' r='2.6'/%3E%3Ccircle cx='32' cy='52' r='1.8'/%3E%3Ccircle cx='70' cy='60' r='2.2'/%3E%3Ccircle cx='108' cy='70' r='1.7'/%3E%3Ccircle cx='18' cy='88' r='2.2'/%3E%3Ccircle cx='54' cy='100' r='2.6'/%3E%3Ccircle cx='94' cy='106' r='1.8'/%3E%3C/g%3E%3Cg fill='%23fff' fill-opacity='.2'%3E%3Ccircle cx='36' cy='26' r='2'/%3E%3Ccircle cx='72' cy='36' r='1.6'/%3E%3Ccircle cx='106' cy='46' r='2.2'/%3E%3Ccircle cx='10' cy='62' r='1.8'/%3E%3Ccircle cx='48' cy='76' r='2'/%3E%3Ccircle cx='84' cy='86' r='1.8'/%3E%3Ccircle cx='30' cy='110' r='2'/%3E%3C/g%3E%3C/svg%3E");
+  border: 12px solid;
+  border-color: var(--mp-wood-lt) var(--mp-wood) var(--mp-wood) var(--mp-wood-lt);
+  border-radius: 22px;
+  outline: none;
+  box-shadow: inset 0 0 0 3px var(--mp-wood-ink), 0 0 0 3px var(--mp-wood-ink), 0 18px 40px rgba(20, 12, 4, 0.4);
+}
+
+.mp-pin-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mp-tabs {
+  display: flex;
+  gap: 10px;
+}
+
+.mp-tab {
+  width: 62px;
+  height: 56px;
+  padding: 5px 8px;
+  background: var(--mp-surface);
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--mp-wood-ink);
+}
+
+.mp-tab[aria-pressed='true'] {
+  background: var(--mp-accent);
+  box-shadow: 0 1px 0 var(--mp-wood-ink);
+  transform: translateY(2px);
+}
+
+.mp-pin-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  margin: 0 auto;
+  padding: 0 14px;
+  font-size: 1.1rem;
+  background: var(--mp-surface);
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: 12px;
+}
+
+.mp-pinboard .mp-btn {
+  border-color: var(--mp-wood-ink);
+  box-shadow: 0 3px 0 var(--mp-wood-ink);
+}
+
+.mp-pinboard .mp-btn:active {
+  box-shadow: none;
+}
+
+.mp-btn:disabled {
+  color: var(--mp-line);
+}
+
+/* The scene is a sheet of card held by two pins. */
+.mp-diorama {
+  position: relative;
+  flex: 1 1 58%;
+  min-height: 0;
+  padding: 10px;
+  background: var(--mp-paper);
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: 6px;
+}
+
+.mp-diorama::before,
+.mp-diorama::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  top: -9px;
+  left: 14px;
+  width: 22px;
+  height: 22px;
+  background: radial-gradient(circle at 34% 30%, #fff 0 14%, #e5433d 16%);
+  border: 2.5px solid #7f1522;
+  border-radius: 50%;
+}
+
+.mp-diorama::after {
+  right: 14px;
+  left: auto;
+  background: radial-gradient(circle at 34% 30%, #fff 0 14%, #3f8fd0 16%);
+  border-color: #143a5c;
+}
+
+.mp-diorama-scene {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: 3px;
+}
+
+.mp-diorama-bg,
+.mp-diorama-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.mp-placed {
+  position: absolute;
+  width: clamp(76px, 13vw, 124px);
+  height: clamp(76px, 13vw, 124px);
+  touch-action: none;
+  cursor: grab;
+  transform: translate(-50%, -50%);
+}
+
+.mp-placed > span {
+  display: block;
+  height: 100%;
+  animation: mp-pop 0.28s ease-out;
+}
+
+.mp-placed.is-dancing > span {
+  animation: mp-dance 0.6s ease-in-out;
+}
+
+.mp-placed.is-dragging {
+  z-index: 2;
+  cursor: grabbing;
+  transform: translate(-50%, -54%) scale(1.12);
+}
+
+/* Drawer with the found stickers and the empty shapes of the ones still to find */
+.mp-tray {
+  flex: 1 1 34%;
+  min-height: 116px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-auto-rows: 88px;
+  gap: 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px;
+  background: var(--mp-surface);
+  border: 2.5px solid var(--mp-wood-ink);
+  border-radius: 12px;
+}
+
+.mp-pick {
+  position: relative;
+  padding: 4px;
+  border-radius: 12px;
+}
+
+.mp-pick:active {
+  transform: scale(0.94);
+}
+
+.mp-pick:not(.is-locked) {
+  background: var(--mp-page);
+}
+
+@media (hover: hover) {
+  .mp-pick:not(.is-locked):hover {
+    background: var(--mp-wood-lt);
+  }
+}
+
+.mp-pick.is-locked {
+  padding: 13px;
+  color: var(--mp-muted);
+  opacity: 0.42;
+}
+
+.mp-pick.is-new {
+  background: var(--mp-accent);
+}
+
+.mp-pick .mp-fresh {
+  top: -5px;
+  right: -3px;
+}
+
+@keyframes mp-dance {
+  20% {
+    transform: rotate(-14deg) scale(1.1);
+  }
+  45% {
+    transform: rotate(13deg) scale(1.14);
+  }
+  70% {
+    transform: rotate(-8deg) scale(1.06);
+  }
+}
+
+@media (max-width: 640px) {
+  .mp-veil {
+    padding: calc(8px + var(--safe-top)) 8px calc(8px + var(--safe-bottom));
+  }
+
+  .mp-pinboard {
+    gap: 12px;
+    padding: 12px;
+    border-width: 8px;
+  }
+
+  .mp-pin-top,
+  .mp-tabs {
+    gap: 6px;
+  }
+
+  .mp-tab {
+    width: 48px;
+    height: 48px;
+    padding: 3px;
+  }
+
+  .mp-pin-count {
+    gap: 3px;
+    padding: 0 6px;
+    font-size: 0.92rem;
+  }
+
+  .mp-pin-count .mp-star {
+    display: none;
+  }
+
+  .mp-pinboard .mp-btn {
+    width: 46px;
+    height: 48px;
+    padding: 9px 8px;
+  }
+
+  .mp-diorama {
+    flex-basis: 48%;
+    padding: 7px;
+  }
+
+  .mp-tray {
+    grid-template-columns: repeat(4, 1fr);
+    grid-auto-rows: 76px;
+  }
+}

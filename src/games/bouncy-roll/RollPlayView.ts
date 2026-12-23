@@ -1,9 +1,11 @@
 import { audioManager } from '../../core/audio';
 import { appStore, ROLL_CAPSULE_COST } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
+import { getTheme, subscribeTheme } from '../../ui/theme';
+import { holdFocus } from './dialog';
 import { BouncyRollEngine, calculateRollStars } from './engine';
-import { getRollWorldTheme, TOTAL_ROLL_LEVELS } from './levels';
+import { CONTROL_ICONS, OBJECT_ICONS, SWIPE_HINT_SVG } from './icons';
+import { TOTAL_ROLL_LEVELS } from './levels';
 import { BouncyRollRenderer } from './renderer';
 import type { FailReason, RollEngineEvent, RollInput } from './types';
 
@@ -17,6 +19,13 @@ export interface RollPlayViewOptions {
   onOpenCapsuleModal: () => void;
 }
 
+const STARS = [1, 2, 3] as const;
+
+const starRow = (earned: number): string =>
+  STARS.map(
+    (n) => `<span class="br-star">${earned >= n ? OBJECT_ICONS.star : OBJECT_ICONS.starHollow}</span>`
+  ).join('');
+
 export function mountRollPlayView({
   container,
   profileId,
@@ -27,73 +36,89 @@ export function mountRollPlayView({
   onOpenCapsuleModal,
 }: RollPlayViewOptions): () => void {
   const engine = new BouncyRollEngine(levelId);
-  const worldTheme = getRollWorldTheme(engine.state.level.worldId);
   const initialAudio = appStore.getState().audio;
   const initialRollProg = appStore.getProfile(profileId).roll;
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   container.innerHTML = `
-    <div class="play-screen roll-play-screen" style="background: ${worldTheme.skyTop};">
-      <canvas class="play-canvas"></canvas>
+    <div class="br-root br-play">
+      <div class="br-field">
+        <canvas class="br-canvas" role="img" aria-label="Bouncy Roll track"></canvas>
+      </div>
 
-      <div class="play-hud roll-hud">
-        <div class="hud-left">
-          <button class="icon-btn back-btn" type="button" aria-label="Back to Map">
-            ${ICONS.back}
+      <div class="br-hud">
+        <div class="br-hud-left">
+          <button class="br-btn" type="button" data-act="map" aria-label="Back to map">
+            ${CONTROL_ICONS.map}
           </button>
-          <button class="icon-btn quick-replay-btn" type="button" aria-label="Restart Track">
-            ${ICONS.replay}
+          <button class="br-btn" type="button" data-act="replay" aria-label="Restart track">
+            ${CONTROL_ICONS.replay}
           </button>
         </div>
 
-        <div class="roll-progress-pill">
-          <div class="roll-progress-top">
-            <div class="roll-coin-counter">
-              <span class="inline-star">${ICONS.coin}</span>
-              <span class="roll-coin-val">0</span>
+        <div class="br-plate">
+          <div class="br-plate-top">
+            <div class="br-coin-readout" role="img" aria-label="0 coins">
+              <span class="br-mini-coin">${OBJECT_ICONS.coin}</span>
+              <span class="br-coin-val">0</span>
             </div>
-            <div class="roll-live-stars">
-              <span class="live-star ls-1">${ICONS.starFilled}</span>
-              <span class="live-star ls-2">${ICONS.starEmpty}</span>
-              <span class="live-star ls-3">${ICONS.starEmpty}</span>
+            <div class="br-live-stars" role="img" aria-label="1 of 3 stars">
+              <span class="br-star is-earned" data-ls="1">${OBJECT_ICONS.star}</span>
+              <span class="br-star" data-ls="2">${OBJECT_ICONS.starHollow}</span>
+              <span class="br-star" data-ls="3">${OBJECT_ICONS.starHollow}</span>
             </div>
           </div>
-          <div class="roll-course-bar">
-            <div class="roll-course-track">
-              <div class="roll-course-fill"></div>
+          <div
+            class="br-rail"
+            role="progressbar"
+            aria-label="Course progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div class="br-rail-track">
+              <div class="br-rail-fill"></div>
+              <span class="br-rail-peg" style="left:25%" aria-hidden="true"></span>
+              <span class="br-rail-peg" style="left:50%" aria-hidden="true"></span>
+              <span class="br-rail-peg" style="left:75%" aria-hidden="true"></span>
             </div>
-            <span class="roll-course-flag">${ICONS.flag}</span>
+            <span class="br-rail-flag">${OBJECT_ICONS.flag}</span>
           </div>
         </div>
 
-        <div class="hud-right">
-          <button class="icon-btn mute-btn" type="button" aria-label="Toggle Sound">
-            ${initialAudio.muted ? ICONS.soundOff : ICONS.soundOn}
-          </button>
+        <div class="br-hud-right">
+          <button class="br-btn" type="button" data-act="sound" aria-label="Sound"></button>
         </div>
       </div>
 
       ${
         levelId === 1
-          ? `<div class="swipe-hint-overlay" aria-hidden="true">
-              <div class="swipe-hint-track">
-                <div class="swipe-hint-hand">👆</div>
-              </div>
-            </div>`
+          ? `<div class="br-swipe-hint" aria-hidden="true">${SWIPE_HINT_SVG}</div>`
           : ''
       }
     </div>
   `;
 
-  const screenEl = container.querySelector<HTMLDivElement>('.roll-play-screen')!;
-  const canvas = container.querySelector<HTMLCanvasElement>('.play-canvas')!;
-  const coinValEl = container.querySelector<HTMLSpanElement>('.roll-coin-val')!;
-  const courseFillEl = container.querySelector<HTMLDivElement>('.roll-course-fill')!;
-  const ls2El = container.querySelector<HTMLSpanElement>('.ls-2')!;
-  const ls3El = container.querySelector<HTMLSpanElement>('.ls-3')!;
-  const swipeHintEl = container.querySelector<HTMLDivElement>('.swipe-hint-overlay');
-  const muteBtn = container.querySelector<HTMLButtonElement>('.mute-btn')!;
+  const find = <T extends Element>(selector: string): T => container.querySelector<T>(selector)!;
+  const screenEl = find<HTMLElement>('.br-play');
+  const hudEl = find<HTMLElement>('.br-hud');
+  const canvas = find<HTMLCanvasElement>('.br-canvas');
+  const coinReadoutEl = find<HTMLElement>('.br-coin-readout');
+  const coinValEl = find<HTMLElement>('.br-coin-val');
+  const liveStarsEl = find<HTMLElement>('.br-live-stars');
+  const ls2El = find<HTMLElement>('[data-ls="2"]');
+  const ls3El = find<HTMLElement>('[data-ls="3"]');
+  const railEl = find<HTMLElement>('.br-rail');
+  const railFillEl = find<HTMLElement>('.br-rail-fill');
+  const swipeHintEl = container.querySelector<HTMLElement>('.br-swipe-hint');
+  const soundBtn = find<HTMLButtonElement>('[data-act="sound"]');
 
-  const renderer = new BouncyRollRenderer(canvas, engine.state, initialRollProg.selectedSkinId);
+  const renderer = new BouncyRollRenderer(
+    canvas,
+    engine.state,
+    initialRollProg.selectedSkinId,
+    getTheme() === 'dark'
+  );
 
   const handleResize = () => {
     const rect = screenEl.getBoundingClientRect();
@@ -108,6 +133,10 @@ export function mountRollPlayView({
   }
   window.addEventListener('resize', handleResize);
 
+  const unsubscribeTheme = subscribeTheme((mode) => {
+    renderer.setDarkMode(mode === 'dark');
+  });
+
   // -------------------------------------------------------------------------
   // 1-Finger Drag/Swipe Anywhere (Hold Down = Full Stop!) + Keyboard Fallback
   // -------------------------------------------------------------------------
@@ -118,11 +147,11 @@ export function mountRollPlayView({
   let touchSpeedInput = 0;
   const keys = new Set<string>();
   let overlayOpen: 'none' | 'fail' | 'victory' = 'none';
+  let releaseDialog: (() => void) | null = null;
+  let unsubVictory: (() => void) | null = null;
 
   const dismissHint = () => {
-    if (swipeHintEl) {
-      swipeHintEl.classList.add('hidden');
-    }
+    swipeHintEl?.classList.add('is-hidden');
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -151,7 +180,6 @@ export function mountRollPlayView({
     }
 
     // Swipe UP = Turbo Boost, Hold/Swipe DOWN = Brake cleanly to Full Stop!
-    // Re-anchor vertically beyond max span so braking immediately after boosting feels effortless!
     const deadzoneY = 24;
     const speedScale = 86;
     const maxSpanY = deadzoneY + speedScale;
@@ -180,11 +208,8 @@ export function mountRollPlayView({
   canvas.addEventListener('pointercancel', onPointerUp);
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (overlayOpen === 'fail' && (e.code === 'Space' || e.code === 'Enter')) {
-      audioManager.playTap();
-      onReplay();
-      return;
-    }
+    if (overlayOpen !== 'none') return;
+    if (e.target instanceof HTMLButtonElement && e.code === 'Space') return;
     if (
       ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space'].includes(
         e.code
@@ -203,28 +228,40 @@ export function mountRollPlayView({
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
-  container.querySelector('.back-btn')?.addEventListener('click', () => {
+  const dropPointerFocus = (e: MouseEvent) => {
+    if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+  };
+
+  find('[data-act="map"]').addEventListener('click', () => {
+    audioManager.unlock();
     audioManager.playTap();
     onBackToMap();
   });
 
-  container.querySelector('.quick-replay-btn')?.addEventListener('click', () => {
+  find('[data-act="replay"]').addEventListener('click', () => {
+    audioManager.unlock();
     audioManager.playTap();
     onReplay();
   });
 
-  muteBtn.addEventListener('click', () => {
+  const showSound = (muted: boolean) => {
+    soundBtn.innerHTML = muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
+    soundBtn.setAttribute('aria-pressed', String(!muted));
+  };
+  showSound(initialAudio.muted);
+
+  soundBtn.addEventListener('click', (e) => {
     audioManager.unlock();
     const muted = appStore.toggleMute();
     audioManager.applySettings(appStore.getState().audio);
     if (!muted) audioManager.playTap();
+    showSound(muted);
+    dropPointerFocus(e);
   });
 
-  const unsubAudio = appStore.subscribe((next) => {
-    muteBtn.innerHTML = next.audio.muted ? ICONS.soundOff : ICONS.soundOn;
+  const unsubStore = appStore.subscribe((next) => {
+    showSound(next.audio.muted);
   });
-
-  let unsubVictory: (() => void) | null = null;
 
   // -------------------------------------------------------------------------
   // Main 60fps Game Loop
@@ -233,6 +270,7 @@ export function mountRollPlayView({
   let lastTime = performance.now();
   let disposed = false;
   let prevCoins = -1;
+  let prevPct = -1;
   let earnedStar2 = false;
   let earnedStar3 = false;
 
@@ -241,13 +279,9 @@ export function mountRollPlayView({
     for (const ev of events) {
       switch (ev.type) {
         case 'coin':
-          if (ev.isGiantStar) {
-            audioManager.playGiantStar();
-          } else if (ev.kind === 'gem') {
-            audioManager.playGemCoin(ev.combo);
-          } else {
-            audioManager.playCoin(ev.combo);
-          }
+          if (ev.isGiantStar) audioManager.playGiantStar();
+          else if (ev.kind === 'gem') audioManager.playGemCoin(ev.combo);
+          else audioManager.playCoin(ev.combo);
           break;
         case 'boost':
           audioManager.playBoostPad();
@@ -271,18 +305,12 @@ export function mountRollPlayView({
           audioManager.playHammerSlam();
           break;
         case 'pin_knock':
-          if (ev.isKingPin) {
-            audioManager.playKingPinStrike();
-          } else {
-            audioManager.playPinKnock(ev.count);
-          }
+          if (ev.isKingPin) audioManager.playKingPinStrike();
+          else audioManager.playPinKnock(ev.count);
           break;
         case 'fail_hit':
-          if (ev.reason === 'spike') {
-            audioManager.playFailPop();
-          } else {
-            audioManager.playFailSquish();
-          }
+          if (ev.reason === 'spike') audioManager.playFailPop();
+          else audioManager.playFailSquish();
           break;
         case 'fail':
           if (overlayOpen === 'none') {
@@ -308,36 +336,55 @@ export function mountRollPlayView({
   };
 
   const showTryAgainOverlay = (reason: FailReason) => {
+    dismissHint();
+    hudEl.inert = true;
+
     const pct = Math.round(engine.state.progressRatio * 100);
-    const emoji = reason === 'squish' ? '🔨 💫' : reason === 'spike' ? '💥 ✨' : '☁️ 💨';
+    const art =
+      reason === 'squish'
+        ? OBJECT_ICONS.hammer
+        : reason === 'spike'
+          ? OBJECT_ICONS.spike
+          : OBJECT_ICONS.cloud;
 
     const backdrop = document.createElement('div');
-    backdrop.className = 'victory-backdrop';
+    backdrop.className = 'modal-backdrop br-root br-scrim';
     backdrop.innerHTML = `
-      <div class="victory-card fail-card" role="dialog" aria-modal="true" aria-label="Try Again">
-        <div class="fail-emoji">${emoji}</div>
-        <div class="fail-progress-pill">🏁 ${pct}%</div>
-        <div class="victory-actions">
-          <button class="big-circle-btn map" type="button" aria-label="Back to Map">
-            ${ICONS.home}
+      <div class="br-dialog br-result br-fail" role="dialog" aria-modal="true" tabindex="-1"
+        aria-label="Try again, ${pct} percent reached">
+        <div class="br-fail-art" aria-hidden="true">${art}</div>
+        <div class="br-fail-progress" role="img" aria-label="${pct} percent along track">
+          <span class="br-fail-flag">${OBJECT_ICONS.flag}</span>
+          <div class="br-rail-track br-fail-track">
+            <div class="br-rail-fill" style="width:${pct}%"></div>
+          </div>
+          <span class="br-fail-pct">${pct}%</span>
+        </div>
+        <div class="br-result-actions">
+          <button class="br-btn br-btn-big" type="button" data-go="map" aria-label="Back to map">
+            ${CONTROL_ICONS.map}
           </button>
-          <button class="big-circle-btn next retry-hero-btn" type="button" aria-label="Try Again">
-            ${ICONS.replay}
+          <button class="br-btn br-btn-big br-btn-main" type="button" data-go="replay" aria-label="Try again">
+            ${CONTROL_ICONS.replay}
           </button>
         </div>
       </div>
     `;
 
-    backdrop.querySelector('.big-circle-btn.map')?.addEventListener('click', () => {
+    backdrop.querySelector('[data-go="map"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onBackToMap();
     });
-    backdrop.querySelector('.retry-hero-btn')?.addEventListener('click', () => {
+    backdrop.querySelector('[data-go="replay"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onReplay();
     });
 
     screenEl.appendChild(backdrop);
+    releaseDialog = holdFocus(backdrop.querySelector<HTMLElement>('.br-dialog')!, () => {
+      audioManager.playTap();
+      onBackToMap();
+    });
   };
 
   const showVictoryOverlay = (
@@ -348,6 +395,9 @@ export function mountRollPlayView({
     kingPinKnocked: boolean,
     isStrike: boolean
   ) => {
+    dismissHint();
+    hudEl.inert = true;
+
     const result = appStore.recordRollRun(
       profileId,
       levelId,
@@ -359,11 +409,9 @@ export function mountRollPlayView({
     const bankPct = Math.min(100, Math.round((updatedProg.coinBank / ROLL_CAPSULE_COST) * 100));
     const hasNext = levelId < TOTAL_ROLL_LEVELS;
 
-    if (isStrike || kingPinKnocked) {
-      audioManager.playKingPinStrike();
-    } else {
-      audioManager.playVictory();
-    }
+    if (isStrike || kingPinKnocked) audioManager.playKingPinStrike();
+    else audioManager.playVictory();
+
     for (let i = 0; i < starsEarned; i++) {
       window.setTimeout(() => {
         if (!disposed) audioManager.playStar(i);
@@ -371,69 +419,71 @@ export function mountRollPlayView({
     }
 
     const badges: string[] = [];
-    if (isStrike) badges.push(`<span class="strike-badge">🎳 STRIKE!</span>`);
-    if (kingPinKnocked) badges.push(`<span class="strike-badge king">👑 KING PIN!</span>`);
-    if (result.isNewHighScore) badges.push(`<span class="new-best-badge">✨ NEW BEST!</span>`);
+    if (isStrike) {
+      badges.push(
+        `<span class="br-award is-strike"><span class="br-award-icon">${OBJECT_ICONS.pin}</span>Strike</span>`
+      );
+    }
+    if (kingPinKnocked) {
+      badges.push(
+        `<span class="br-award is-king"><span class="br-award-icon">${OBJECT_ICONS.kingPin}</span>King Pin</span>`
+      );
+    }
+    if (result.isNewHighScore) {
+      badges.push(
+        `<span class="br-award is-best"><span class="br-award-icon">${OBJECT_ICONS.crown}</span>New Best</span>`
+      );
+    }
 
     const backdrop = document.createElement('div');
-    backdrop.className = 'victory-backdrop';
+    backdrop.className = 'modal-backdrop br-root br-scrim';
     backdrop.innerHTML = `
-      <div class="victory-card roll-victory-card" role="dialog" aria-modal="true" aria-label="Track Complete">
-        <div class="victory-trophy">${ICONS.trophy}</div>
-        ${badges.length > 0 ? `<div class="strike-badges-row">${badges.join('')}</div>` : ''}
-        <div class="victory-stars">
-          ${[1, 2, 3]
-            .map(
-              (n) =>
-                `<div class="victory-star">${
-                  starsEarned >= n ? ICONS.starFilled : ICONS.starEmpty
-                }</div>`
-            )
-            .join('')}
-        </div>
+      <div class="br-dialog br-result br-victory" role="dialog" aria-modal="true" tabindex="-1"
+        aria-label="Track complete, ${starsEarned} of 3 stars, ${coinsCollected} coins">
+        <div class="br-victory-trophy" aria-hidden="true">${OBJECT_ICONS.trophy}</div>
+        ${badges.length > 0 ? `<div class="br-awards">${badges.join('')}</div>` : ''}
+        <div class="br-result-stars" aria-hidden="true">${starRow(starsEarned)}</div>
 
-        <div class="summary-stats">
-          <div class="stat-box best">
-            <span class="stat-val">🪙 ${coinsCollected}</span>
-            <span class="stat-lbl">COINS</span>
-          </div>
-          <div class="stat-box">
-            <span class="stat-val">⭐ ${engine.state.giantStarsCollected}/3</span>
-            <span class="stat-lbl">STARS</span>
-          </div>
-          <div class="stat-box">
-            <span class="stat-val">🎳 ${pinsKnocked}/${totalPins}</span>
-            <span class="stat-lbl">PINS</span>
-          </div>
+        <div class="br-result-facts">
+          <span class="br-fact" role="img" aria-label="${coinsCollected} coins">
+            <span class="br-fact-icon">${OBJECT_ICONS.coin}</span>${coinsCollected}
+          </span>
+          <span class="br-fact" role="img" aria-label="${engine.state.giantStarsCollected} of 3 big stars">
+            <span class="br-fact-icon">${OBJECT_ICONS.star}</span>${engine.state.giantStarsCollected}/3
+          </span>
+          <span class="br-fact" role="img" aria-label="${pinsKnocked} of ${totalPins} pins">
+            <span class="br-fact-icon">${OBJECT_ICONS.pin}</span>${pinsKnocked}/${totalPins}
+          </span>
         </div>
 
         <button
-          class="victory-capsule-bar ${result.capsuleReady ? 'ready' : ''}"
+          class="br-capsule-bar${result.capsuleReady ? ' is-ready' : ''}"
           type="button"
-          aria-label="Surprise Capsule Progress"
+          aria-label="${result.capsuleReady ? 'Open marble capsule, ready' : `Marble capsule, ${updatedProg.coinBank} of ${ROLL_CAPSULE_COST} coins`}"
         >
-          <span class="capsule-pill-icon">${ICONS.capsule}</span>
-          <div class="capsule-pill-meter">
-            <div class="capsule-pill-track">
-              <div class="capsule-pill-fill" style="width:${bankPct}%"></div>
-            </div>
-            <span class="capsule-pill-count">${updatedProg.coinBank} / ${ROLL_CAPSULE_COST}${
-              result.capsuleReady ? ' 🎁' : ''
-            }</span>
-          </div>
+          <span class="br-capsule-bar-icon">${OBJECT_ICONS.capsule}</span>
+          <span class="br-capsule-bar-meter">
+            <span class="br-rail-track br-capsule-bar-track">
+              <span class="br-rail-fill" style="width:${bankPct}%"></span>
+            </span>
+            <span class="br-capsule-bar-count">
+              <span class="br-mini-coin">${OBJECT_ICONS.coin}</span>
+              <span class="br-capsule-bar-num">${updatedProg.coinBank} / ${ROLL_CAPSULE_COST}</span>
+            </span>
+          </span>
         </button>
 
-        <div class="victory-actions">
-          <button class="big-circle-btn map" type="button" aria-label="Back to Map">
-            ${ICONS.home}
+        <div class="br-result-actions">
+          <button class="br-btn br-btn-big" type="button" data-go="map" aria-label="Back to map">
+            ${CONTROL_ICONS.map}
           </button>
-          <button class="big-circle-btn replay" type="button" aria-label="Play Again">
-            ${ICONS.replay}
+          <button class="br-btn br-btn-big${hasNext ? '' : ' br-btn-main'}" type="button" data-go="replay" aria-label="Play again">
+            ${CONTROL_ICONS.replay}
           </button>
           ${
             hasNext
-              ? `<button class="big-circle-btn next" type="button" aria-label="Next Track">
-                  ${ICONS.next}
+              ? `<button class="br-btn br-btn-big br-btn-main" type="button" data-go="next" aria-label="Next track">
+                  ${CONTROL_ICONS.play}
                 </button>`
               : ''
           }
@@ -441,40 +491,48 @@ export function mountRollPlayView({
       </div>
     `;
 
-    backdrop.querySelector('.victory-capsule-bar')?.addEventListener('click', () => {
+    backdrop.querySelector('.br-capsule-bar')?.addEventListener('click', () => {
       audioManager.playTap();
       onOpenCapsuleModal();
     });
 
     const syncVictoryCapsule = () => {
-      const bar = backdrop.querySelector<HTMLButtonElement>('.victory-capsule-bar');
-      const fill = backdrop.querySelector<HTMLDivElement>('.victory-capsule-bar .capsule-pill-fill');
-      const count = backdrop.querySelector<HTMLSpanElement>('.victory-capsule-bar .capsule-pill-count');
-      if (!bar || !fill || !count) return;
+      const bar = backdrop.querySelector<HTMLButtonElement>('.br-capsule-bar');
+      const fill = backdrop.querySelector<HTMLElement>('.br-capsule-bar .br-rail-fill');
+      const num = backdrop.querySelector<HTMLElement>('.br-capsule-bar-num');
+      if (!bar || !fill || !num) return;
       const latest = appStore.getProfile(profileId).roll;
       const ready = latest.coinBank >= ROLL_CAPSULE_COST;
       const pct = Math.min(100, Math.round((latest.coinBank / ROLL_CAPSULE_COST) * 100));
-      bar.classList.toggle('ready', ready);
+      bar.classList.toggle('is-ready', ready);
+      bar.setAttribute(
+        'aria-label',
+        ready ? 'Open marble capsule, ready' : `Marble capsule, ${latest.coinBank} of ${ROLL_CAPSULE_COST} coins`
+      );
       fill.style.width = `${pct}%`;
-      count.textContent = `${latest.coinBank} / ${ROLL_CAPSULE_COST}${ready ? ' 🎁' : ''}`;
+      num.textContent = `${latest.coinBank} / ${ROLL_CAPSULE_COST}`;
     };
     unsubVictory?.();
     unsubVictory = appStore.subscribe(syncVictoryCapsule);
 
-    backdrop.querySelector('.big-circle-btn.map')?.addEventListener('click', () => {
+    backdrop.querySelector('[data-go="map"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onBackToMap();
     });
-    backdrop.querySelector('.big-circle-btn.replay')?.addEventListener('click', () => {
+    backdrop.querySelector('[data-go="replay"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onReplay();
     });
-    backdrop.querySelector('.big-circle-btn.next')?.addEventListener('click', () => {
+    backdrop.querySelector('[data-go="next"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onNextLevel(levelId + 1);
     });
 
     screenEl.appendChild(backdrop);
+    releaseDialog = holdFocus(backdrop.querySelector<HTMLElement>('.br-dialog')!, () => {
+      audioManager.playTap();
+      onBackToMap();
+    });
   };
 
   const computeInput = (): RollInput => {
@@ -494,22 +552,30 @@ export function mountRollPlayView({
 
   const updateHud = () => {
     const s = engine.state;
-    courseFillEl.style.width = `${Math.round(s.progressRatio * 100)}%`;
+    const pct = Math.round(s.progressRatio * 100);
+    if (pct !== prevPct) {
+      prevPct = pct;
+      railFillEl.style.width = `${pct}%`;
+      railEl.setAttribute('aria-valuenow', String(pct));
+    }
 
     if (s.collectedCoins !== prevCoins) {
       prevCoins = s.collectedCoins;
       coinValEl.textContent = String(s.collectedCoins);
+      coinReadoutEl.setAttribute('aria-label', `${s.collectedCoins} coins`);
 
       const projectedStars = calculateRollStars(s.collectedCoins, s.totalPossibleCoins);
       if (!earnedStar2 && projectedStars >= 2) {
         earnedStar2 = true;
-        ls2El.innerHTML = ICONS.starFilled;
-        ls2El.classList.add('earned');
+        ls2El.innerHTML = OBJECT_ICONS.star;
+        ls2El.classList.add('is-earned');
+        liveStarsEl.setAttribute('aria-label', '2 of 3 stars');
       }
       if (!earnedStar3 && projectedStars >= 3) {
         earnedStar3 = true;
-        ls3El.innerHTML = ICONS.starFilled;
-        ls3El.classList.add('earned');
+        ls3El.innerHTML = OBJECT_ICONS.star;
+        ls3El.classList.add('is-earned');
+        liveStarsEl.setAttribute('aria-label', '3 of 3 stars');
       }
     }
   };
@@ -524,9 +590,10 @@ export function mountRollPlayView({
       handleEngineEvents(events);
     }
 
-    renderer.render(engine.state, dt);
+    renderer.render(engine.state, dt, motionQuery.matches);
     updateHud();
 
+    if (overlayOpen !== 'none' && motionQuery.matches && !renderer.hasActiveParticles()) return;
     rafId = requestAnimationFrame(tick);
   };
 
@@ -535,7 +602,9 @@ export function mountRollPlayView({
   return () => {
     disposed = true;
     if (rafId !== null) cancelAnimationFrame(rafId);
+    releaseDialog?.();
     resizeObserver?.disconnect();
+    unsubscribeTheme();
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
@@ -543,7 +612,7 @@ export function mountRollPlayView({
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
-    unsubAudio();
+    unsubStore();
     unsubVictory?.();
     renderer.dispose();
   };

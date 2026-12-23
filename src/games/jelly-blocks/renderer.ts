@@ -1,23 +1,28 @@
 import type { JellyBlocksEngine } from './engine';
-import { JELLY_PALETTES, getMoodForScore } from './pieces';
-import type { CellCoord, JellyColorId, SpecialBlockKind, TrayPiece } from './types';
-
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface JellyCanvasLayout {
-  width: number;
-  height: number;
-  board: Rect;
-  cellSize: number;
-  nextBox: Rect | null;
-  traySlots: Rect[];
-  isLandscapeTray: boolean;
-}
+import {
+  blockedShapes,
+  ghostShapes,
+  hintShapes,
+  jellyShapes,
+  planPiece,
+  shadowShapes,
+  type FaceMood,
+  type FaceSpot,
+} from './jellyArt';
+import { computeJellyLayout, type JellyCanvasLayout } from './layout';
+import { getShapeBounds } from './pieces';
+import { BOX, paintShapes, type Shape } from './shapes';
+import { BANNER_LETTER, BitSheet, drawSprite, SpriteSheet, type BannerIcon, type Sprite } from './sprites';
+import { caseShapes, plateShapes, scallopRect, trayShapes, TRAY_DARK, TRAY_LIGHT } from './tray';
+import type {
+  BoardCell,
+  CellCoord,
+  FloatingBanner,
+  JellyColorId,
+  NextFallingPreview,
+  SpecialBlockKind,
+  TrayPiece,
+} from './types';
 
 export interface PlacementDragRenderState {
   trayIndex: number;
@@ -30,1029 +35,745 @@ export interface PlacementDragRenderState {
   hoverValid: boolean;
 }
 
-export function computeJellyLayout(
-  width: number,
-  height: number,
-  mode: 'falling' | 'placement',
-  rows: number,
-  cols: number
-): JellyCanvasLayout {
-  const pad = Math.max(10, Math.min(20, Math.min(width, height) * 0.03));
+/** A piece as it is drawn: joined cells, one face, at most one emblem. */
+interface Figure {
+  key: string;
+  cells: readonly CellCoord[];
+  rows: number;
+  cols: number;
+  color: JellyColorId;
+  special: number;
+  kind: SpecialBlockKind;
+  face: FaceSpot | null;
+}
 
-  if (mode === 'falling') {
-    const showSideNext = width > height * 0.85 && width >= 360;
-    const nextW = showSideNext ? Math.min(110, Math.max(76, width * 0.2)) : 0;
-    const availW = Math.max(120, width - pad * 2 - (showSideNext ? nextW + 14 : 0));
-    const availH = Math.max(160, height - pad * 2);
+/** A figure that rests on the board. */
+interface Settled {
+  figure: Figure;
+  row: number;
+  col: number;
+  cell: BoardCell;
+  born: number;
+}
 
-    const cellSize = Math.floor(Math.min(availW / cols, availH / rows));
-    const boardW = cellSize * cols;
-    const boardH = cellSize * rows;
+interface BannerPicture {
+  icon: Sprite | null;
+  letters: Array<{ sprite: Sprite; x: number }>;
+  width: number;
+}
 
-    const totalW = showSideNext ? boardW + 14 + nextW : boardW;
-    const startX = Math.floor((width - totalW) / 2);
-    const boardY = Math.floor((height - boardH) / 2);
+type Look = 'jelly' | 'ghost' | 'hint' | 'blocked' | 'shadow';
 
-    const nextBox: Rect | null = showSideNext
-      ? {
-          x: startX + boardW + 14,
-          y: boardY,
-          w: nextW,
-          h: Math.min(boardH, nextW * 1.18),
+const ACCENT = '#3fbfa8';
+const ACCENT_EDGE = '#0e2b26';
+const GOLD = '#ffc93c';
+const BLOCKED_LIGHT = '#b3203c';
+const BLOCKED_DARK = '#ff9aa8';
+const RIM_COLORS = ['#FF6B8B', '#FF9F43', '#FFD93D', '#4ED986', '#4FC3F7', '#B388FF'];
+const WOBBLE_SECONDS = 0.75;
+const ICON_GAP = 8;
+const SPACE = 9;
+
+/** Which drawing stands in for the symbol that engine.ts puts in front of a banner. */
+const BANNER_ICONS: ReadonlyArray<readonly [RegExp, BannerIcon]> = [
+  [/SLOW/, 'snow'],
+  [/STAR|CROSS/, 'star'],
+  [/BOOM/, 'bomb'],
+  [/SPEED/, 'speed'],
+  [/RAINBOW/, 'rainbow'],
+  [/COMBO/, 'cake'],
+  [/SUPER/, 'popper'],
+  [/^[^\w+]+\+/, 'lolly'],
+];
+
+const wobble = (age: number): number =>
+  age >= 0 && age < WOBBLE_SECONDS ? Math.exp(-5.5 * age) * Math.cos(23 * age) : 0;
+
+const isBlinking = (seed: number, time: number): boolean => (time * 0.8 + seed * 0.37) % 4.6 > 4.44;
+
+export class JellyRenderer {
+  layout: JellyCanvasLayout;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly tray = document.createElement('canvas');
+  private pieces: SpriteSheet | null = null;
+  private bits: BitSheet | null = null;
+  private density = 0;
+  private shiftX = 0;
+  private shiftY = 0;
+  private stale = true;
+  private destroyed = false;
+
+  private readonly shown: Array<BoardCell | null>;
+  private readonly landings = new WeakMap<BoardCell, { batch: number; at: number }>();
+  private batch = 0;
+  private settled: Settled[] = [];
+  private figures = new WeakMap<readonly CellCoord[], Figure>();
+  private banners = new WeakMap<FloatingBanner, BannerPicture>();
+  private casePaths: Path2D[] = [];
+  private rimSpots: Array<{ x: number; y: number }> = [];
+  private clearBand: { tag: string; rows: number[]; cols: number[] } = { tag: '', rows: [], cols: [] };
+
+  private seenCells: readonly CellCoord[] | null = null;
+  private seenRow = 0;
+  private seenCol = 0;
+  private seenNext: NextFallingPreview | null = null;
+  private readonly seenTray: Array<TrayPiece | null> = [null, null, null];
+  private lean = 0;
+  private leanAt = -9;
+  private squashAt = -9;
+  private movingUntil = 0;
+  private blinkMask = 0;
+  private wasBusy = false;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly engine: JellyBlocksEngine,
+    private dark: boolean,
+    /** prefers-reduced-motion: no blinking, wobble, shake or loops. */
+    private calm: boolean
+  ) {
+    this.ctx = canvas.getContext('2d')!;
+    this.layout = computeJellyLayout(360, 480, engine.mode, engine.rows, engine.cols);
+    this.shown = Array<BoardCell | null>(engine.rows * engine.cols).fill(null);
+  }
+
+  resize(width: number, height: number): void {
+    const density = Math.min(2, window.devicePixelRatio || 1);
+    if (this.pieces && width === this.layout.width && height === this.layout.height && density === this.density) return;
+    this.density = density;
+    this.layout = computeJellyLayout(width, height, this.engine.mode, this.engine.rows, this.engine.cols);
+    this.canvas.width = this.tray.width = Math.floor(width * density);
+    this.canvas.height = this.tray.height = Math.floor(height * density);
+    this.canvas.style.width = `${width}px`;
+    this.canvas.style.height = `${height}px`;
+    this.paint();
+  }
+
+  setTheme(dark: boolean): void {
+    this.dark = dark;
+    this.paint();
+  }
+
+  setCalm(calm: boolean): void {
+    this.calm = calm;
+    this.stale = true;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.pieces?.release();
+    this.bits?.release();
+    this.tray.width = this.tray.height = 0;
+    this.canvas.width = this.canvas.height = 0;
+  }
+
+  /** Paints everything that stays the same until the next resize or theme change. */
+  private paint(): void {
+    const { board, cellSize, rim, nextBox, traySlots } = this.layout;
+    const ink = this.dark ? TRAY_DARK : TRAY_LIGHT;
+    const c = this.tray.getContext('2d')!;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, this.tray.width, this.tray.height);
+    c.setTransform(this.density, 0, 0, this.density, 0, 0);
+    paintShapes(c, [
+      ...trayShapes(board, this.engine.rows, this.engine.cols, rim, ink),
+      ...(nextBox ? plateShapes(nextBox, board.x + board.w + rim, ink) : []),
+      ...traySlots.flatMap((slot) => caseShapes(slot, ink)),
+    ]);
+    this.casePaths = traySlots.map((s) => new Path2D(scallopRect({ x: s.x + 5, y: s.y + 5, w: s.w - 10, h: s.h - 10 }, Math.min(18, s.w / 7))));
+
+    const spots: Array<{ x: number; y: number }> = [];
+    const out = rim * 0.44;
+    const across = Math.round(board.w / (cellSize * 1.6));
+    const down = Math.round(board.h / (cellSize * 1.6));
+    for (let i = 0; i < across; i++) spots.push({ x: board.x + ((i + 0.5) / across) * board.w, y: board.y - out });
+    for (let i = 0; i < down; i++) spots.push({ x: board.x + board.w + out, y: board.y + ((i + 0.5) / down) * board.h });
+    for (let i = 0; i < across; i++) spots.push({ x: board.x + board.w - ((i + 0.5) / across) * board.w, y: board.y + board.h + out });
+    for (let i = 0; i < down; i++) spots.push({ x: board.x - out, y: board.y + board.h - ((i + 0.5) / down) * board.h });
+    this.rimSpots = spots;
+
+    this.pieces?.release();
+    this.pieces = new SpriteSheet(cellSize * 10, cellSize * 20, Math.min(this.density, 150 / cellSize));
+    this.paintBits();
+    this.stale = true;
+    if (!document.fonts.check('700 30px Fredoka')) {
+      void document.fonts.load('700 30px Fredoka').then(() => {
+        if (!this.destroyed) this.paintBits();
+      });
+    }
+  }
+
+  private paintBits(): void {
+    this.bits?.release();
+    const { board, cellSize } = this.layout;
+    this.bits = new BitSheet(cellSize, Math.max(board.w, board.h), this.density, this.engine.speedPreset);
+    this.banners = new WeakMap();
+    this.stale = true;
+  }
+
+  private figureOf(cells: readonly CellCoord[], color: JellyColorId, special = -1, kind: SpecialBlockKind = 'none'): Figure {
+    let figure = this.figures.get(cells);
+    if (!figure) {
+      const bounds = getShapeBounds(cells);
+      const at = kind === 'none' ? -1 : special;
+      const body = cells.length === 1 && (kind === 'star' || kind === 'wildcard') ? 'rainbow' : color;
+      figure = {
+        key: `${body}${cells.map((p) => `${p.r}${p.c}`).join('.')}/${at}`,
+        cells,
+        rows: bounds.rows,
+        cols: bounds.cols,
+        color: body,
+        special: at,
+        kind,
+        face: planPiece(cells, at).face,
+      };
+      this.figures.set(cells, figure);
+    }
+    return figure;
+  }
+
+  private sprite(look: Look, figure: Figure): Sprite | null {
+    const pieces = this.pieces!;
+    const key = look + figure.key;
+    const ready = pieces.get(key);
+    if (ready) return ready;
+    const shapes = (): Shape[] => {
+      switch (look) {
+        case 'ghost':
+          return ghostShapes(figure.cells, figure.color, this.dark);
+        case 'hint':
+          return hintShapes(figure.cells, ACCENT, ACCENT_EDGE);
+        case 'blocked':
+          return blockedShapes(figure.cells, this.dark ? BLOCKED_DARK : BLOCKED_LIGHT);
+        case 'shadow':
+          return shadowShapes(figure.cells);
+        default:
+          return jellyShapes(figure.cells, figure.color, figure.special);
+      }
+    };
+    const { cellSize } = this.layout;
+    const pad = 3;
+    return pieces.add(key, figure.cols * cellSize + pad * 2, figure.rows * cellSize + pad * 2, pad, pad, (c) => {
+      c.scale(cellSize / BOX, cellSize / BOX);
+      paintShapes(c, shapes());
+    });
+  }
+
+  private stamp(look: Look, figure: Figure, x: number, y: number, k = 1): void {
+    const sprite = this.sprite(look, figure);
+    if (sprite) drawSprite(this.ctx, this.pieces!, sprite, x, y, k);
+  }
+
+  /** Body, emblem and face at one spot; `k` is relative to the size on the board. */
+  private drawFigure(figure: Figure, x: number, y: number, k: number, mood: FaceMood, pulse: number): void {
+    this.stamp('jelly', figure, x, y, k);
+    const bits = this.bits!;
+    const step = this.layout.cellSize * k;
+    if (figure.special >= 0) {
+      const at = figure.cells[figure.special];
+      drawSprite(this.ctx, bits.sheet, bits.emblems.get(figure.kind)!, x + (at.c + 0.5) * step, y + (at.r + 0.5) * step, k * pulse);
+    }
+    if (figure.face) {
+      const { face } = figure;
+      drawSprite(this.ctx, bits.sheet, bits.faces.get(mood)!, x + face.x * step, y + face.y * step, (k * face.k) / 1.42);
+    }
+  }
+
+  /** Same as drawFigure, stretched about the middle of its foot. */
+  private drawSprung(
+    figure: Figure,
+    x: number,
+    y: number,
+    sx: number,
+    sy: number,
+    skew: number,
+    mood: FaceMood,
+    pulse: number
+  ): void {
+    const { ctx, density } = this;
+    const { cellSize } = this.layout;
+    const w = figure.cols * cellSize;
+    const h = figure.rows * cellSize;
+    const footX = x + w / 2 + this.shiftX;
+    const footY = y + h + this.shiftY;
+    ctx.setTransform(sx * density, 0, skew * density, sy * density, footX * density, footY * density);
+    this.drawFigure(figure, -w / 2, -h, 1, mood, pulse);
+    this.resetTransform();
+  }
+
+  private resetTransform(): void {
+    const { density } = this;
+    this.ctx.setTransform(density, 0, 0, density, this.shiftX * density, this.shiftY * density);
+  }
+
+  /** Cells that arrived together are one piece, and stay one piece while they still touch. */
+  private readBoard(): boolean {
+    const { grid, rows, cols, elapsed } = this.engine;
+    let changed = false;
+    let fresh = false;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cell = grid[r][c];
+        if (this.shown[r * cols + c] === cell) continue;
+        this.shown[r * cols + c] = cell;
+        changed = true;
+        if (cell && !this.landings.has(cell)) {
+          if (!fresh) this.batch += 1;
+          fresh = true;
+          this.landings.set(cell, { batch: this.batch, at: elapsed });
         }
-      : null;
-
-    return {
-      width,
-      height,
-      board: { x: startX, y: boardY, w: boardW, h: boardH },
-      cellSize,
-      nextBox,
-      traySlots: [],
-      isLandscapeTray: false,
-    };
-  }
-
-  // Placement mode (8x8 + 3-piece tray)
-  const isLandscapeTray = width > height * 1.18 && width >= 540;
-
-  if (isLandscapeTray) {
-    const trayColW = Math.min(168, Math.max(124, width * 0.27));
-    const gap = 18;
-    const availBoardW = Math.max(160, width - pad * 2 - trayColW - gap);
-    const availBoardH = Math.max(160, height - pad * 2);
-
-    const cellSize = Math.floor(Math.min(availBoardW / cols, availBoardH / rows));
-    const boardW = cellSize * cols;
-    const boardH = cellSize * rows;
-
-    const totalW = boardW + gap + trayColW;
-    const boardX = Math.floor((width - totalW) / 2);
-    const boardY = Math.floor((height - boardH) / 2);
-
-    const slotGap = 10;
-    const slotH = Math.floor((boardH - slotGap * 2) / 3);
-    const trayX = boardX + boardW + gap;
-    const traySlots: Rect[] = [0, 1, 2].map((i) => ({
-      x: trayX,
-      y: boardY + i * (slotH + slotGap),
-      w: trayColW,
-      h: slotH,
-    }));
-
-    return {
-      width,
-      height,
-      board: { x: boardX, y: boardY, w: boardW, h: boardH },
-      cellSize,
-      nextBox: null,
-      traySlots,
-      isLandscapeTray: true,
-    };
-  }
-
-  // Portrait / square placement layout: board on top, 3 tray slots below
-  const trayH = Math.min(126, Math.max(88, height * 0.22));
-  const gap = 14;
-  const availBoardW = Math.max(160, width - pad * 2);
-  const availBoardH = Math.max(160, height - pad * 2 - trayH - gap);
-
-  const cellSize = Math.floor(Math.min(availBoardW / cols, availBoardH / rows));
-  const boardW = cellSize * cols;
-  const boardH = cellSize * rows;
-
-  const totalH = boardH + gap + trayH;
-  const boardX = Math.floor((width - boardW) / 2);
-  const boardY = Math.floor((height - totalH) / 2);
-
-  const trayW = Math.min(width - pad * 2, Math.max(boardW, 290));
-  const trayStartX = Math.floor((width - trayW) / 2);
-  const slotGap = 10;
-  const slotW = Math.floor((trayW - slotGap * 2) / 3);
-  const trayY = boardY + boardH + gap;
-
-  const traySlots: Rect[] = [0, 1, 2].map((i) => ({
-    x: trayStartX + i * (slotW + slotGap),
-    y: trayY,
-    w: slotW,
-    h: trayH,
-  }));
-
-  return {
-    width,
-    height,
-    board: { x: boardX, y: boardY, w: boardW, h: boardH },
-    cellSize,
-    nextBox: null,
-    traySlots,
-    isLandscapeTray: false,
-  };
-}
-
-export function renderJellyCanvas(
-  ctx: CanvasRenderingContext2D,
-  engine: JellyBlocksEngine,
-  layout: JellyCanvasLayout,
-  dragState: PlacementDragRenderState | null
-): void {
-  const { width, height, board, cellSize } = layout;
-  const mood = getMoodForScore(engine.score, engine.isFeverActive);
-  const t = engine.elapsed;
-
-  ctx.save();
-  ctx.clearRect(0, 0, width, height);
-
-  // Subtle decorative sparkles/clouds behind board
-  drawBackdropDecor(ctx, width, height, mood.id, t, engine.isFeverActive);
-
-  // Screen micro-shake on big clears/bombs
-  if (engine.shakeTimer > 0) {
-    const mag = engine.shakeIntensity * Math.min(1, engine.shakeTimer / 0.16);
-    ctx.translate((Math.sin(t * 70) * mag) | 0, (Math.cos(t * 82) * mag) | 0);
-  }
-
-  // Board container frame
-  drawBoardFrame(ctx, board, mood.boardBg, mood.boardBorder, engine.isFeverActive, engine.isSnowSlowActive, t);
-
-  // Empty grid cells
-  const inset = Math.max(1.5, cellSize * 0.06);
-  const cellR = Math.max(5, cellSize * 0.24);
-  for (let r = 0; r < engine.rows; r++) {
-    for (let c = 0; c < engine.cols; c++) {
-      const x = board.x + c * cellSize + inset;
-      const y = board.y + r * cellSize + inset;
-      const s = cellSize - inset * 2;
-      fillRoundRect(ctx, x, y, s, s, cellR, mood.cellEmpty);
+      }
     }
-  }
+    if (!changed) return false;
+    if (fresh) this.movingUntil = Math.max(this.movingUntil, elapsed + WOBBLE_SECONDS);
 
-  // If dragging a placement piece over a valid spot, highlight rows/cols that WILL clear!
-  if (dragState && dragState.hoverValid && dragState.hoverRow !== null && dragState.hoverCol !== null) {
-    drawProjectedClearGlow(ctx, engine, board, cellSize, dragState.piece, dragState.hoverRow, dragState.hoverCol, t);
-  }
-
-  // Locked jelly blocks on the grid
-  for (let r = 0; r < engine.rows; r++) {
-    for (let c = 0; c < engine.cols; c++) {
-      const cell = engine.grid[r][c];
-      if (!cell) continue;
-
-      const x = board.x + c * cellSize;
-      const y = board.y + r * cellSize;
-      const bounceScale = cell.spawnBounce > 0 ? 1 + Math.sin(cell.spawnBounce * Math.PI) * 0.12 : 1;
-      const jumpY = cell.moodJump > 0 ? -Math.sin(cell.moodJump * Math.PI) * cellSize * 0.18 : 0;
-      const happy = cell.moodJump > 0 || engine.isFeverActive;
-
-      drawJellyCube(ctx, x, y + jumpY, cellSize, cell.colorId, cell.special, {
-        time: t,
-        faceSeed: cell.faceSeed,
-        scale: bounceScale,
-        mood: happy ? 'cheer' : 'idle',
-      });
+    const taken = new Uint8Array(rows * cols);
+    const next: Settled[] = [];
+    for (let start = 0; start < taken.length; start++) {
+      const cell = this.shown[start];
+      if (!cell || taken[start]) continue;
+      const landing = this.landings.get(cell)!;
+      const found = [start];
+      taken[start] = 1;
+      for (let i = 0; i < found.length; i++) {
+        const r = Math.floor(found[i] / cols);
+        const c = found[i] % cols;
+        const visit = (at: number) => {
+          const other = this.shown[at];
+          if (!other || taken[at] || other.colorId !== cell.colorId || this.landings.get(other)!.batch !== landing.batch) return;
+          taken[at] = 1;
+          found.push(at);
+        };
+        if (r > 0) visit(found[i] - cols);
+        if (r < rows - 1) visit(found[i] + cols);
+        if (c > 0) visit(found[i] - 1);
+        if (c < cols - 1) visit(found[i] + 1);
+      }
+      found.sort((a, b) => a - b);
+      const row = Math.min(...found.map((at) => Math.floor(at / cols)));
+      const col = Math.min(...found.map((at) => at % cols));
+      const special = found.findIndex((at) => this.shown[at]!.special !== 'none');
+      const cells = found.map((at) => ({ r: Math.floor(at / cols) - row, c: (at % cols) - col }));
+      const kind = special < 0 ? 'none' : this.shown[found[special]]!.special;
+      next.push({ figure: this.figureOf(cells, cell.colorId, special, kind), row, col, cell, born: landing.at });
     }
+    this.settled = next;
+    return true;
   }
 
-  // Active Hint overlay (glowing outline + pulsing sparkle!)
-  if (engine.activeHint) {
-    drawHintOverlay(ctx, board, cellSize, engine.activeHint.cells, engine.activeHint.targetRow, engine.activeHint.targetCol, t);
-  }
-
-  // Falling mode ghost + active piece + next piece panel
-  if (engine.mode === 'falling' && engine.activePiece) {
-    const piece = engine.activePiece;
-    const ghostRow = engine.getFallingGhostRow();
-
-    // Ghost landing preview
-    if (ghostRow >= piece.row) {
-      drawGhostCells(ctx, board, cellSize, piece.cells, ghostRow, piece.col, piece.colorId);
+  /** Watches the falling piece so it leans into a move and springs when it turns. */
+  private readActive(): boolean {
+    const piece = this.engine.activePiece;
+    const time = this.engine.elapsed;
+    const cells = piece?.cells ?? null;
+    const row = piece?.row ?? 0;
+    const col = piece?.col ?? 0;
+    if (cells === this.seenCells && row === this.seenRow && col === this.seenCol) return false;
+    if (cells !== this.seenCells) {
+      this.squashAt = time;
+      this.leanAt = -9;
+    } else if (col !== this.seenCol) {
+      this.lean = col > this.seenCol ? 1 : -1;
+      this.leanAt = time;
     }
-
-    // Active falling jelly piece
-    for (let i = 0; i < piece.cells.length; i++) {
-      const cell = piece.cells[i];
-      const r = piece.row + cell.r;
-      const c = piece.col + cell.c;
-      if (r < 0) continue;
-      const sp: SpecialBlockKind = i === piece.specialCellIdx ? piece.special : 'none';
-      drawJellyCube(ctx, board.x + c * cellSize, board.y + r * cellSize, cellSize, sp === 'star' ? 'rainbow' : piece.colorId, sp, {
-        time: t,
-        faceSeed: (piece.faceSeed + i * 17) % 100,
-        scale: 1,
-        mood: 'excited',
-      });
-    }
+    this.seenCells = cells;
+    this.seenRow = row;
+    this.seenCol = col;
+    this.movingUntil = Math.max(this.movingUntil, time + WOBBLE_SECONDS);
+    return true;
   }
 
-  if (engine.mode === 'falling' && layout.nextBox && engine.nextPiece) {
-    drawNextPieceBox(ctx, layout.nextBox, engine.nextPiece, t);
-  }
-
-  // Placement mode drag snap preview
-  if (engine.mode === 'placement' && dragState && dragState.hoverRow !== null && dragState.hoverCol !== null) {
-    drawPlacementSnapPreview(
-      ctx,
-      board,
-      cellSize,
-      dragState.piece,
-      dragState.hoverRow,
-      dragState.hoverCol,
-      dragState.hoverValid
-    );
-  }
-
-  // Clear beams (row, col, bomb, rescue)
-  drawClearBeams(ctx, engine, board, cellSize);
-
-  // Particles
-  drawParticles(ctx, engine, board, cellSize);
-
-  // Placement mode 3-piece tray
-  if (engine.mode === 'placement' && layout.traySlots.length === 3) {
-    drawPlacementTray(ctx, engine, layout, dragState, t);
-  }
-
-  // Flying 2nd-tap Hint Auto-Assist piece (Placement mode)
-  if (engine.mode === 'placement' && engine.flyingAssist && layout.traySlots[engine.flyingAssist.trayIndex]) {
-    const anim = engine.flyingAssist;
-    const slot = layout.traySlots[anim.trayIndex];
-    const startX = slot.x + slot.w / 2;
-    const startY = slot.y + slot.h / 2;
-    const endX = board.x + (anim.targetCol + anim.piece.cols / 2) * cellSize;
-    const endY = board.y + (anim.targetRow + anim.piece.rows / 2) * cellSize;
-
-    const ease = 1 - Math.pow(1 - Math.min(1, anim.progress), 3);
-    const arcLift = Math.sin(ease * Math.PI) * 38;
-    const cx = startX + (endX - startX) * ease;
-    const cy = startY + (endY - startY) * ease - arcLift;
-    const drawSize = cellSize * (0.72 + 0.28 * ease);
-
-    drawFloatingPiece(ctx, anim.piece, cx, cy, drawSize, t, true);
-  }
-
-  // Dragged floating piece (drawn last so it's always on top of everything!)
-  if (engine.mode === 'placement' && dragState) {
-    const drawSize = cellSize * 1.03;
-    drawFloatingPiece(
-      ctx,
-      dragState.piece,
-      dragState.pointerX,
-      dragState.pointerY - dragState.liftY,
-      drawSize,
-      t,
-      true
-    );
-  }
-
-  // Floating celebration banners (+100!, COMBO x2!, RAINBOW FEVER!)
-  drawFloatingBanners(ctx, engine, board);
-
-  ctx.restore();
-}
-
-function drawBackdropDecor(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  moodId: string,
-  t: number,
-  fever: boolean
-): void {
-  ctx.save();
-  if (moodId === 'starry') {
-    for (let i = 0; i < 18; i++) {
-      const sx = ((i * 97 + 41) % 100) * 0.01 * w;
-      const sy = ((i * 61 + 19) % 100) * 0.01 * h;
-      const alpha = 0.35 + 0.55 * Math.sin(t * 2.4 + i * 1.3);
-      ctx.fillStyle = `rgba(255, 245, 180, ${alpha.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2 + (i % 3), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else {
-    // Soft drifting pastel bubbles
-    const count = fever ? 12 : 6;
-    for (let i = 0; i < count; i++) {
-      const bx = (((i * 131 + t * (12 + (i % 3) * 5)) % (w + 120)) + w + 120) % (w + 120) - 60;
-      const by = ((i * 89 + 40) % Math.max(100, h));
-      const r = 18 + (i % 4) * 10;
-      ctx.fillStyle = fever
-        ? `hsla(${(i * 48 + t * 90) % 360}, 90%, 72%, 0.18)`
-        : 'rgba(255, 255, 255, 0.32)';
-      ctx.beginPath();
-      ctx.arc(bx, by, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-function drawBoardFrame(
-  ctx: CanvasRenderingContext2D,
-  board: Rect,
-  bg: string,
-  border: string,
-  fever: boolean,
-  snow: boolean,
-  t: number
-): void {
-  const pad = 8;
-  const rx = board.x - pad;
-  const ry = board.y - pad;
-  const rw = board.w + pad * 2;
-  const rh = board.h + pad * 2;
-  const rad = 22;
-
-  ctx.save();
-  // Soft drop shadow
-  ctx.shadowColor = fever
-    ? `hsla(${(t * 180) % 360}, 95%, 58%, 0.45)`
-    : snow
-      ? 'rgba(79, 195, 247, 0.4)'
-      : 'rgba(44, 58, 71, 0.14)';
-  ctx.shadowBlur = fever || snow ? 22 : 16;
-  ctx.shadowOffsetY = 6;
-
-  fillRoundRect(ctx, rx, ry, rw, rh, rad, bg);
-  ctx.shadowColor = 'transparent';
-
-  ctx.lineWidth = fever ? 5 : 4;
-  ctx.strokeStyle = fever
-    ? `hsl(${(t * 160) % 360}, 92%, 60%)`
-    : snow
-      ? '#4FC3F7'
-      : border;
-  strokeRoundRect(ctx, rx, ry, rw, rh, rad);
-  ctx.restore();
-}
-
-function drawJellyCube(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number,
-  colorId: JellyColorId,
-  special: SpecialBlockKind,
-  opts: {
-    time: number;
-    faceSeed: number;
-    scale: number;
-    mood: 'idle' | 'excited' | 'cheer';
-    alpha?: number;
-  }
-): void {
-  const pal = JELLY_PALETTES[colorId];
-  const pad = Math.max(1.5, size * 0.055);
-  const w = size - pad * 2;
-  const r = Math.max(5, w * 0.26);
-
-  ctx.save();
-  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
-
-  const cx = x + size / 2;
-  const cy = y + size / 2;
-  if (opts.scale !== 1) {
-    ctx.translate(cx, cy);
-    ctx.scale(opts.scale, opts.scale);
-    ctx.translate(-cx, -cy);
-  }
-
-  const bx = x + pad;
-  const by = y + pad;
-
-  // Main glossy jelly body
-  const grad = ctx.createLinearGradient(bx, by, bx, by + w);
-  if (colorId === 'rainbow' || special === 'wildcard') {
-    const hue = (opts.time * 120 + opts.faceSeed * 3.6) % 360;
-    grad.addColorStop(0, `hsl(${hue}, 95%, 72%)`);
-    grad.addColorStop(0.5, `hsl(${(hue + 65) % 360}, 92%, 64%)`);
-    grad.addColorStop(1, `hsl(${(hue + 130) % 360}, 88%, 56%)`);
-  } else {
-    grad.addColorStop(0, pal.light);
-    grad.addColorStop(0.28, pal.fill);
-    grad.addColorStop(1, pal.dark);
-  }
-
-  fillRoundRect(ctx, bx, by, w, w, r, grad);
-
-  // Border outline
-  ctx.lineWidth = Math.max(1.8, size * 0.055);
-  ctx.strokeStyle = colorId === 'rainbow' ? '#FFFFFF' : pal.border;
-  strokeRoundRect(ctx, bx, by, w, w, r);
-
-  // Top glossy jelly highlight pill
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
-  fillRoundRect(ctx, bx + w * 0.14, by + w * 0.1, w * 0.46, w * 0.17, w * 0.09, 'rgba(255,255,255,0.48)');
-
-  // Special block icon OR cute smiling jelly face!
-  if (special !== 'none') {
-    drawSpecialGlyph(ctx, cx, cy, w, special, opts.time);
-  } else if (w >= 18) {
-    drawCuteJellyFace(ctx, cx, cy, w, pal.cheek, opts.time, opts.faceSeed, opts.mood);
-  }
-
-  ctx.restore();
-}
-
-function drawCuteJellyFace(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  w: number,
-  cheekColor: string,
-  time: number,
-  seed: number,
-  mood: 'idle' | 'excited' | 'cheer'
-): void {
-  const eyeOffsetX = w * 0.2;
-  const eyeY = cy + w * 0.02;
-  const eyeR = Math.max(1.8, w * 0.085);
-
-  // Periodic blinking per block seed
-  const blinkPhase = (time * 0.8 + seed * 0.37) % 4.6;
-  const isBlinking = mood === 'idle' && blinkPhase > 4.44;
-
-  // Rosy cheeks
-  ctx.fillStyle = cheekColor;
-  ctx.globalAlpha *= 0.72;
-  ctx.beginPath();
-  ctx.ellipse(cx - w * 0.27, cy + w * 0.12, w * 0.085, w * 0.055, 0, 0, Math.PI * 2);
-  ctx.ellipse(cx + w * 0.27, cy + w * 0.12, w * 0.085, w * 0.055, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  ctx.strokeStyle = '#2B2D42';
-  ctx.fillStyle = '#2B2D42';
-  ctx.lineWidth = Math.max(1.6, w * 0.055);
-  ctx.lineCap = 'round';
-
-  if (mood === 'cheer') {
-    // Joyful ^ ^ eyes!
-    ctx.beginPath();
-    ctx.arc(cx - eyeOffsetX, eyeY + eyeR * 0.4, eyeR * 1.1, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx + eyeOffsetX, eyeY + eyeR * 0.4, eyeR * 1.1, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
-  } else if (isBlinking) {
-    ctx.beginPath();
-    ctx.moveTo(cx - eyeOffsetX - eyeR, eyeY);
-    ctx.lineTo(cx - eyeOffsetX + eyeR, eyeY);
-    ctx.moveTo(cx + eyeOffsetX - eyeR, eyeY);
-    ctx.lineTo(cx + eyeOffsetX + eyeR, eyeY);
-    ctx.stroke();
-  } else {
-    // Glossy dark round eyes with white catchlight
-    ctx.beginPath();
-    ctx.arc(cx - eyeOffsetX, eyeY, eyeR, 0, Math.PI * 2);
-    ctx.arc(cx + eyeOffsetX, eyeY, eyeR, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(cx - eyeOffsetX + eyeR * 0.32, eyeY - eyeR * 0.34, eyeR * 0.38, 0, Math.PI * 2);
-    ctx.arc(cx + eyeOffsetX + eyeR * 0.32, eyeY - eyeR * 0.34, eyeR * 0.38, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Cute smile or excited 'o' mouth
-  const mouthY = cy + w * 0.16;
-  ctx.strokeStyle = '#2B2D42';
-  if (mood === 'excited') {
-    ctx.fillStyle = '#2B2D42';
-    ctx.beginPath();
-    ctx.arc(cx, mouthY, Math.max(1.8, w * 0.065), 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    ctx.beginPath();
-    ctx.arc(cx, mouthY - w * 0.02, w * 0.11, 0.2, Math.PI - 0.2);
-    ctx.stroke();
-  }
-}
-
-function drawSpecialGlyph(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  w: number,
-  special: SpecialBlockKind,
-  time: number
-): void {
-  const pulse = 1 + Math.sin(time * 6) * 0.08;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(pulse, pulse);
-
-  if (special === 'star') {
-    drawStarPath(ctx, 0, 0, 5, w * 0.34, w * 0.16);
-    ctx.fillStyle = '#FFFDF0';
-    ctx.fill();
-    ctx.lineWidth = Math.max(1.5, w * 0.05);
-    ctx.strokeStyle = '#D98B00';
-    ctx.stroke();
-  } else if (special === 'bomb') {
-    // Cute round party bomb
-    ctx.fillStyle = '#2B2D42';
-    ctx.beginPath();
-    ctx.arc(0, w * 0.05, w * 0.26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(-w * 0.08, -w * 0.02, w * 0.06, 0, Math.PI * 2);
-    ctx.fill();
-    // Sparking fuse
-    ctx.strokeStyle = '#FFF3B0';
-    ctx.lineWidth = Math.max(1.8, w * 0.055);
-    ctx.beginPath();
-    ctx.moveTo(w * 0.08, -w * 0.18);
-    ctx.quadraticCurveTo(w * 0.18, -w * 0.32, w * 0.24, -w * 0.25);
-    ctx.stroke();
-    ctx.fillStyle = '#FFD93D';
-    ctx.beginPath();
-    ctx.arc(w * 0.25, -w * 0.25, w * 0.09, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (special === 'snow') {
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = Math.max(2, w * 0.07);
-    ctx.lineCap = 'round';
-    const r = w * 0.28;
+  private readTrays(): boolean {
+    const { tray, nextPiece } = this.engine;
+    let changed = nextPiece !== this.seenNext;
+    this.seenNext = nextPiece;
     for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI) / 3 + time * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * -r, Math.sin(a) * -r);
-      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-      ctx.stroke();
+      if (tray[i] === this.seenTray[i]) continue;
+      this.seenTray[i] = tray[i];
+      changed = true;
     }
-    ctx.fillStyle = '#E0F7FF';
-    ctx.beginPath();
-    ctx.arc(0, 0, w * 0.09, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (special === 'wildcard') {
-    // Sparkling diamond/rainbow heart star
-    drawStarPath(ctx, 0, 0, 4, w * 0.34, w * 0.14);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = '#7B43D6';
-    ctx.stroke();
+    return changed;
   }
 
-  ctx.restore();
-}
-
-function drawGhostCells(
-  ctx: CanvasRenderingContext2D,
-  board: Rect,
-  cellSize: number,
-  cells: readonly CellCoord[],
-  baseRow: number,
-  baseCol: number,
-  colorId: JellyColorId
-): void {
-  const pal = JELLY_PALETTES[colorId];
-  const pad = Math.max(2, cellSize * 0.08);
-  const w = cellSize - pad * 2;
-  const r = Math.max(5, w * 0.24);
-
-  ctx.save();
-  for (const cell of cells) {
-    const row = baseRow + cell.r;
-    const col = baseCol + cell.c;
-    if (row < 0) continue;
-    const x = board.x + col * cellSize + pad;
-    const y = board.y + row * cellSize + pad;
-    ctx.globalAlpha = 0.22;
-    fillRoundRect(ctx, x, y, w, w, r, pal.fill);
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = pal.border;
-    strokeRoundRect(ctx, x, y, w, w, r);
-  }
-  ctx.restore();
-}
-
-function drawHintOverlay(
-  ctx: CanvasRenderingContext2D,
-  board: Rect,
-  cellSize: number,
-  cells: readonly CellCoord[],
-  baseRow: number,
-  baseCol: number,
-  time: number
-): void {
-  const pulse = 0.55 + 0.45 * Math.sin(time * 6.5);
-  const pad = Math.max(2, cellSize * 0.07);
-  const w = cellSize - pad * 2;
-  const rad = Math.max(6, w * 0.25);
-
-  ctx.save();
-  let sumX = 0;
-  let minY = Infinity;
-  for (const cell of cells) {
-    const x = board.x + (baseCol + cell.c) * cellSize + pad;
-    const y = board.y + (baseRow + cell.r) * cellSize + pad;
-    sumX += x + w / 2;
-    if (y < minY) minY = y;
-
-    ctx.fillStyle = `rgba(255, 217, 61, ${(0.22 + pulse * 0.24).toFixed(2)})`;
-    fillRoundRect(ctx, x, y, w, w, rad, ctx.fillStyle);
-
-    ctx.strokeStyle = '#FF9F1C';
-    ctx.lineWidth = 3.2;
-    ctx.setLineDash([7, 5]);
-    ctx.lineDashOffset = -time * 24;
-    strokeRoundRect(ctx, x, y, w, w, rad);
-  }
-
-  // Bouncing golden sparkle arrow above the hint
-  const centerX = sumX / Math.max(1, cells.length);
-  const bounce = Math.sin(time * 7) * 5;
-  const arrowY = Math.max(board.y + 12, minY - 12 + bounce);
-  ctx.setLineDash([]);
-  ctx.fillStyle = '#FFD93D';
-  ctx.strokeStyle = '#D97706';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(centerX, arrowY + 8);
-  ctx.lineTo(centerX - 9, arrowY - 5);
-  ctx.lineTo(centerX + 9, arrowY - 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawNextPieceBox(
-  ctx: CanvasRenderingContext2D,
-  box: Rect,
-  nextPiece: NonNullable<JellyBlocksEngine['nextPiece']>,
-  time: number
-): void {
-  ctx.save();
-  fillRoundRect(ctx, box.x, box.y, box.w, box.h, 20, 'rgba(255, 255, 255, 0.88)');
-  ctx.lineWidth = 3.5;
-  ctx.strokeStyle = '#9BD4F5';
-  strokeRoundRect(ctx, box.x, box.y, box.w, box.h, 20);
-
-  // Small star badge header (non-reader icon!)
-  ctx.fillStyle = '#7C93AA';
-  ctx.font = '800 12px Fredoka, Nunito, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('NEXT', box.x + box.w / 2, box.y + 20);
-
-  const maxR = Math.max(...nextPiece.cells.map((p) => p.r)) + 1;
-  const maxC = Math.max(...nextPiece.cells.map((p) => p.c)) + 1;
-  const innerPad = 12;
-  const availW = box.w - innerPad * 2;
-  const availH = box.h - 34;
-  const miniSize = Math.min(28, Math.floor(Math.min(availW / maxC, availH / maxR)));
-
-  const pieceW = maxC * miniSize;
-  const pieceH = maxR * miniSize;
-  const startX = box.x + (box.w - pieceW) / 2;
-  const startY = box.y + 26 + (availH - pieceH) / 2;
-
-  for (let i = 0; i < nextPiece.cells.length; i++) {
-    const cell = nextPiece.cells[i];
-    const sp: SpecialBlockKind = i === nextPiece.specialCellIdx ? nextPiece.special : 'none';
-    drawJellyCube(
-      ctx,
-      startX + cell.c * miniSize,
-      startY + cell.r * miniSize,
-      miniSize,
-      sp === 'star' ? 'rainbow' : nextPiece.colorId,
-      sp,
-      { time, faceSeed: i * 29, scale: 1, mood: 'idle' }
-    );
-  }
-  ctx.restore();
-}
-
-function drawPlacementSnapPreview(
-  ctx: CanvasRenderingContext2D,
-  board: Rect,
-  cellSize: number,
-  piece: TrayPiece,
-  baseRow: number,
-  baseCol: number,
-  valid: boolean
-): void {
-  const pad = Math.max(2, cellSize * 0.06);
-  const w = cellSize - pad * 2;
-  const r = Math.max(5, w * 0.24);
-  const pal = JELLY_PALETTES[piece.colorId];
-
-  ctx.save();
-  for (const cell of piece.cells) {
-    const row = baseRow + cell.r;
-    const col = baseCol + cell.c;
-    if (row < 0 || row >= 8 || col < 0 || col >= 8) continue;
-    const x = board.x + col * cellSize + pad;
-    const y = board.y + row * cellSize + pad;
-
-    ctx.globalAlpha = valid ? 0.45 : 0.25;
-    fillRoundRect(ctx, x, y, w, w, r, valid ? pal.fill : '#FF595E');
-    ctx.globalAlpha = 0.85;
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = valid ? '#FFFFFF' : '#E53E3E';
-    strokeRoundRect(ctx, x, y, w, w, r);
-  }
-  ctx.restore();
-}
-
-function drawProjectedClearGlow(
-  ctx: CanvasRenderingContext2D,
-  engine: JellyBlocksEngine,
-  board: Rect,
-  cellSize: number,
-  piece: TrayPiece,
-  baseRow: number,
-  baseCol: number,
-  time: number
-): void {
-  const occ = engine.grid.map((row) => row.map((cell) => cell !== null));
-  for (const cell of piece.cells) {
-    occ[baseRow + cell.r][baseCol + cell.c] = true;
-  }
-
-  const pulse = 0.25 + 0.15 * Math.sin(time * 10);
-  ctx.save();
-  ctx.fillStyle = `rgba(255, 217, 61, ${pulse.toFixed(2)})`;
-
-  for (let r = 0; r < engine.rows; r++) {
-    if (occ[r].every(Boolean) || (piece.special === 'star' && r === baseRow)) {
-      fillRoundRect(ctx, board.x + 2, board.y + r * cellSize + 2, board.w - 4, cellSize - 4, 10, ctx.fillStyle);
+  private readBlinks(): boolean {
+    if (this.calm) return false;
+    const time = this.engine.elapsed;
+    let mask = 0;
+    for (let i = 0; i < this.settled.length; i++) {
+      if (isBlinking(this.settled[i].cell.faceSeed, time)) mask = (mask * 31 + i + 1) | 0;
     }
+    for (const piece of this.engine.tray) {
+      if (piece && isBlinking(piece.faceSeed, time)) mask = (mask * 31 + piece.uid + 97) | 0;
+    }
+    if (this.engine.nextPiece && isBlinking(29, time)) mask = (mask * 31 + 101) | 0;
+    if (mask === this.blinkMask) return false;
+    this.blinkMask = mask;
+    return true;
   }
-  for (let c = 0; c < engine.cols; c++) {
-    let full = true;
-    for (let r = 0; r < engine.rows; r++) {
-      if (!occ[r][c]) {
-        full = false;
-        break;
+
+  /** Draws a frame, or nothing at all when the picture would be the same as the last one. */
+  render(drag: PlacementDragRenderState | null): void {
+    const { engine } = this;
+    if (!this.pieces || !this.bits) return;
+    // Every watcher runs on every frame, so none of them misses a change.
+    const changes = [this.readBoard(), this.readActive(), this.readTrays(), this.readBlinks()];
+    const busy =
+      drag !== null ||
+      engine.activeHint !== null ||
+      engine.flyingAssist !== null ||
+      engine.beams.length > 0 ||
+      engine.banners.length > 0 ||
+      engine.particles.length > 0 ||
+      engine.shakeTimer > 0 ||
+      engine.isFeverActive ||
+      engine.isSnowSlowActive ||
+      engine.elapsed < this.movingUntil;
+    if (!busy && !this.wasBusy && !this.stale && !changes.includes(true)) return;
+    this.wasBusy = busy;
+    this.stale = false;
+    this.draw(drag);
+  }
+
+  private draw(drag: PlacementDragRenderState | null): void {
+    const { ctx, engine, calm } = this;
+    const { width, height, cellSize, nextBox } = this.layout;
+    const time = engine.elapsed;
+    const pulse = calm ? 1 : 1 + Math.sin(time * 5) * 0.05;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.shiftX = this.shiftY = 0;
+    if (engine.shakeTimer > 0 && !calm) {
+      const mag = engine.shakeIntensity * Math.min(1, engine.shakeTimer / 0.16);
+      this.shiftX = Math.trunc(Math.sin(time * 70) * mag);
+      this.shiftY = Math.trunc(Math.cos(time * 82) * mag);
+    }
+    this.resetTransform();
+    ctx.drawImage(this.tray, 0, 0, width, height);
+
+    if (engine.isSnowSlowActive) this.drawFrost();
+    if (drag?.hoverValid) this.drawClearBand(drag);
+    this.drawSettled(time);
+    if (engine.activeHint?.mode === 'falling') this.drawFallingHint(time);
+    if (engine.activePiece) this.drawActive(time, pulse);
+    if (nextBox && engine.nextPiece) {
+      const next = engine.nextPiece;
+      const figure = this.figureOf(next.cells, next.colorId, next.specialCellIdx, next.special);
+      const room = nextBox.w * 0.56;
+      const k = Math.min(0.8, room / (figure.cols * cellSize), room / (figure.rows * cellSize));
+      this.drawCentred(figure, nextBox.x + nextBox.w / 2, nextBox.y + nextBox.h / 2, k, this.idleMood(29, time), pulse);
+    }
+    if (drag && drag.hoverRow !== null && drag.hoverCol !== null) this.drawLanding(drag, drag.hoverRow, drag.hoverCol);
+
+    this.drawBeams();
+    if (engine.isFeverActive) this.drawRimStars(time);
+    if (engine.mode === 'placement') {
+      this.drawCases(drag, time, pulse);
+      if (engine.activeHint?.mode === 'placement' && !drag) this.drawPlacementHint(time);
+    }
+    if (!calm) this.drawCrumbs();
+    if (engine.flyingAssist) this.drawFlying(pulse);
+    if (drag) {
+      const figure = this.trayFigure(drag.piece);
+      const y = drag.pointerY - drag.liftY;
+      this.stamp('shadow', figure, drag.pointerX - (figure.cols * cellSize) / 2, y - (figure.rows * cellSize) / 2 + 11);
+      this.drawCentred(figure, drag.pointerX, y, 1.03, 'excited', pulse);
+    }
+    this.drawBanners(width);
+    ctx.globalAlpha = 1;
+  }
+
+  private trayFigure(piece: TrayPiece): Figure {
+    return this.figureOf(piece.cells, piece.colorId, piece.specialCellIdx, piece.special);
+  }
+
+  private idleMood(seed: number, time: number): FaceMood {
+    return !this.calm && isBlinking(seed, time) ? 'blink' : 'idle';
+  }
+
+  private drawCentred(figure: Figure, x: number, y: number, k: number, mood: FaceMood, pulse: number): void {
+    const step = this.layout.cellSize * k;
+    this.drawFigure(figure, x - (figure.cols * step) / 2, y - (figure.rows * step) / 2, k, mood, pulse);
+  }
+
+  private drawSettled(time: number): void {
+    const { board, cellSize } = this.layout;
+    const { cols, isFeverActive } = this.engine;
+    for (const { figure, row, col, cell, born } of this.settled) {
+      const x = board.x + col * cellSize;
+      const y = board.y + row * cellSize;
+      const cheering = cell.moodJump > 0;
+      const mood: FaceMood = cheering || isFeverActive ? 'cheer' : this.idleMood(cell.faceSeed, time);
+      if (this.calm) {
+        this.drawFigure(figure, x, y, 1, mood, 1);
+        continue;
       }
-    }
-    if (full || (piece.special === 'star' && c === baseCol)) {
-      fillRoundRect(ctx, board.x + c * cellSize + 2, board.y + 2, cellSize - 4, board.h - 4, 10, ctx.fillStyle);
+      if (cheering) {
+        const p = (1 - cell.moodJump) * 1.5 - (col / cols) * 0.5;
+        if (p > 0 && p < 1) {
+          const hop = Math.sin(p * Math.PI);
+          this.drawSprung(figure, x, y - hop * cellSize * 0.18, 1 - hop * 0.04, 1 + hop * 0.07, 0, mood, 1);
+          continue;
+        }
+      }
+      const spring = wobble(time - born);
+      if (spring) this.drawSprung(figure, x, y, 1 + spring * 0.08, 1 - spring * 0.13, 0, mood, 1);
+      else this.drawFigure(figure, x, y, 1, mood, 1);
     }
   }
-  ctx.restore();
-}
 
-function drawPlacementTray(
-  ctx: CanvasRenderingContext2D,
-  engine: JellyBlocksEngine,
-  layout: JellyCanvasLayout,
-  dragState: PlacementDragRenderState | null,
-  time: number
-): void {
-  const hintTrayIdx =
-    engine.activeHint && engine.activeHint.mode === 'placement' ? engine.activeHint.trayIndex : -1;
+  private drawActive(time: number, pulse: number): void {
+    const piece = this.engine.activePiece!;
+    const { board, cellSize } = this.layout;
+    const figure = this.figureOf(piece.cells, piece.colorId, piece.specialCellIdx, piece.special);
+    const x = board.x + piece.col * cellSize;
+    const landing = this.engine.getFallingGhostRow();
+    if (landing > piece.row) this.stamp('ghost', figure, x, board.y + landing * cellSize);
+    const spring = this.calm ? 0 : wobble(time - this.squashAt);
+    const lean = this.calm ? 0 : wobble(time - this.leanAt) * this.lean;
+    const y = board.y + piece.row * cellSize;
+    if (spring || lean) this.drawSprung(figure, x, y, 1 - spring * 0.06, 1 + spring * 0.06, lean * 0.13, 'excited', pulse);
+    else this.drawFigure(figure, x, y, 1, 'excited', pulse);
+  }
 
-  for (let i = 0; i < 3; i++) {
-    const slot = layout.traySlots[i];
-    const piece = engine.tray[i];
-    const isHinted = i === hintTrayIdx && piece !== null;
-    const isDraggingThis = dragState?.trayIndex === i;
-    const isFlyingThis = engine.flyingAssist?.trayIndex === i;
+  private drawFallingHint(time: number): void {
+    const hint = this.engine.activeHint!;
+    const { board, cellSize } = this.layout;
+    const figure = this.figureOf(hint.cells, 'mint');
+    const x = board.x + hint.targetCol * cellSize;
+    const y = board.y + hint.targetRow * cellSize;
+    this.ctx.globalAlpha = this.calm ? 1 : 0.8 + Math.sin(time * 6.5) * 0.2;
+    this.stamp('hint', figure, x, y);
+    this.ctx.globalAlpha = 1;
+    const bounce = this.calm ? 0 : Math.abs(Math.sin(time * 3.5)) * -10;
+    const bits = this.bits!;
+    drawSprite(this.ctx, bits.sheet, bits.hand, x + (figure.cols * cellSize) / 2, y + cellSize * 0.24 + bounce, cellSize / 52);
+  }
 
-    ctx.save();
-    fillRoundRect(
-      ctx,
-      slot.x,
-      slot.y,
-      slot.w,
-      slot.h,
-      20,
-      isHinted ? 'rgba(255, 248, 204, 0.96)' : 'rgba(255, 255, 255, 0.85)'
-    );
+  /** The helper's hand travels from the paper case to the free spot. */
+  private drawPlacementHint(time: number): void {
+    const hint = this.engine.activeHint!;
+    if (hint.mode !== 'placement') return;
+    const { ctx } = this;
+    const bits = this.bits!;
+    const { board, cellSize, traySlots } = this.layout;
+    const figure = this.figureOf(hint.cells, 'mint');
+    const slot = traySlots[hint.trayIndex];
+    const x = board.x + hint.targetCol * cellSize;
+    const y = board.y + hint.targetRow * cellSize;
+    ctx.globalAlpha = this.calm ? 1 : 0.8 + Math.sin(time * 6.5) * 0.2;
+    this.stamp('hint', figure, x, y);
+    ctx.globalAlpha = 1;
+    const x0 = slot.x + slot.w / 2;
+    const y0 = slot.y + slot.h / 2;
+    const x1 = x + (figure.cols * cellSize) / 2;
+    const y1 = y + (figure.rows * cellSize) / 2;
+    const bend = Math.min(60, Math.hypot(x1 - x0, y1 - y0) * 0.2);
+    const pathX = (p: number) => x0 + (x1 - x0) * p;
+    const pathY = (p: number) => y0 + (y1 - y0) * p - Math.sin(p * Math.PI) * bend;
+    for (let i = 1; i < 9; i++) drawSprite(ctx, bits.sheet, bits.dot, pathX(i / 9), pathY(i / 9));
+    const phase = this.calm ? 1 : (time * 0.62) % 1;
+    const go = Math.min(1, phase / 0.72);
+    const eased = go * go * (3 - 2 * go);
+    ctx.globalAlpha = this.calm ? 1 : Math.min(1, phase * 8, (1 - phase) * 8);
+    drawSprite(ctx, bits.sheet, bits.hand, pathX(eased), pathY(eased), Math.min(1.1, cellSize / 48));
+    ctx.globalAlpha = 1;
+  }
 
-    ctx.lineWidth = isHinted ? 4 : 3;
-    ctx.strokeStyle = isHinted ? '#FFB703' : '#D5E5F2';
-    strokeRoundRect(ctx, slot.x, slot.y, slot.w, slot.h, 20);
-
-    if (piece && !isDraggingThis && !isFlyingThis) {
-      const innerPad = 12;
-      const miniSize = Math.min(
-        layout.cellSize * 0.72,
-        Math.floor(Math.min((slot.w - innerPad * 2) / piece.cols, (slot.h - innerPad * 2) / piece.rows))
+  private drawCases(drag: PlacementDragRenderState | null, time: number, pulse: number): void {
+    const { ctx, engine } = this;
+    const { cellSize, traySlots } = this.layout;
+    const hinted = engine.activeHint?.mode === 'placement' ? engine.activeHint.trayIndex : -1;
+    for (let i = 0; i < traySlots.length; i++) {
+      const piece = engine.tray[i];
+      if (!piece) continue;
+      const slot = traySlots[i];
+      if (i === hinted) {
+        ctx.strokeStyle = ACCENT_EDGE;
+        ctx.lineWidth = 7;
+        ctx.stroke(this.casePaths[i]);
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 3.6;
+        ctx.stroke(this.casePaths[i]);
+      }
+      if (drag?.trayIndex === i || engine.flyingAssist?.trayIndex === i) continue;
+      const figure = this.trayFigure(piece);
+      const pad = 24;
+      const k = Math.min(
+        figure.cells.length === 1 ? 1 : 0.8,
+        (slot.w - pad * 2) / (figure.cols * cellSize),
+        (slot.h - pad * 2) / (figure.rows * cellSize)
       );
-      const bounce = isHinted ? Math.sin(time * 7) * 3 : 0;
-      const cx = slot.x + slot.w / 2;
-      const cy = slot.y + slot.h / 2 + bounce;
-
-      drawFloatingPiece(ctx, piece, cx, cy, miniSize, time, false);
-    }
-    ctx.restore();
-  }
-}
-
-function drawFloatingPiece(
-  ctx: CanvasRenderingContext2D,
-  piece: TrayPiece,
-  centerX: number,
-  centerY: number,
-  cellSize: number,
-  time: number,
-  lifted: boolean
-): void {
-  const pieceW = piece.cols * cellSize;
-  const pieceH = piece.rows * cellSize;
-  const startX = centerX - pieceW / 2;
-  const startY = centerY - pieceH / 2;
-
-  ctx.save();
-  if (lifted) {
-    ctx.shadowColor = 'rgba(44, 58, 71, 0.25)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 8;
-  }
-
-  for (let i = 0; i < piece.cells.length; i++) {
-    const cell = piece.cells[i];
-    const sp: SpecialBlockKind = i === piece.specialCellIdx ? piece.special : 'none';
-    drawJellyCube(
-      ctx,
-      startX + cell.c * cellSize,
-      startY + cell.r * cellSize,
-      cellSize,
-      sp === 'star' || sp === 'wildcard' ? 'rainbow' : piece.colorId,
-      sp,
-      {
-        time,
-        faceSeed: (piece.faceSeed + i * 23) % 100,
-        scale: 1,
-        mood: lifted ? 'excited' : 'idle',
-      }
-    );
-  }
-  ctx.restore();
-}
-
-function drawClearBeams(
-  ctx: CanvasRenderingContext2D,
-  engine: JellyBlocksEngine,
-  board: Rect,
-  cellSize: number
-): void {
-  ctx.save();
-  for (const beam of engine.beams) {
-    const t = Math.max(0, beam.life / beam.maxLife);
-    ctx.globalAlpha = t * 0.85;
-    if (beam.kind === 'row' || beam.kind === 'rescue') {
-      const y = board.y + beam.index * cellSize;
-      const grad = ctx.createLinearGradient(board.x, y, board.x + board.w, y);
-      if (beam.kind === 'rescue') {
-        grad.addColorStop(0, '#FF6B8B');
-        grad.addColorStop(0.5, '#FFD93D');
-        grad.addColorStop(1, '#4FC3F7');
-      } else {
-        grad.addColorStop(0, '#FFFFFF');
-        grad.addColorStop(0.5, beam.color);
-        grad.addColorStop(1, '#FFFFFF');
-      }
-      fillRoundRect(ctx, board.x, y + cellSize * (1 - t) * 0.25, board.w, cellSize * (0.5 + 0.5 * t), 12, grad);
-    } else if (beam.kind === 'col') {
-      const x = board.x + beam.index * cellSize;
-      fillRoundRect(ctx, x + cellSize * (1 - t) * 0.25, board.y, cellSize * (0.5 + 0.5 * t), board.h, 12, beam.color);
-    } else if (beam.kind === 'bomb') {
-      const r = Math.floor(beam.index / 100);
-      const c = beam.index % 100;
-      const cx = board.x + (c + 0.5) * cellSize;
-      const cy = board.y + (r + 0.5) * cellSize;
-      const rad = cellSize * (2.2 - t * 1.1);
-      ctx.strokeStyle = beam.color;
-      ctx.lineWidth = 6 * t;
-      ctx.beginPath();
-      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-      ctx.stroke();
+      const lift = i === hinted && !this.calm ? Math.sin(time * 7) * 3 : 0;
+      this.drawCentred(figure, slot.x + slot.w / 2, slot.y + slot.h / 2 + lift, k, this.idleMood(piece.faceSeed, time), pulse);
     }
   }
-  ctx.restore();
-}
 
-function drawParticles(
-  ctx: CanvasRenderingContext2D,
-  engine: JellyBlocksEngine,
-  board: Rect,
-  cellSize: number
-): void {
-  ctx.save();
-  for (const p of engine.particles) {
-    const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
-    const px = board.x + p.x * cellSize;
-    const py = board.y + p.y * cellSize;
-    const r = p.size * cellSize;
+  private drawFlying(pulse: number): void {
+    const { trayIndex, piece, targetCol, targetRow, progress } = this.engine.flyingAssist!;
+    const { board, cellSize, traySlots } = this.layout;
+    const slot = traySlots[trayIndex];
+    const ease = 1 - Math.pow(1 - Math.min(1, progress), 3);
+    const x0 = slot.x + slot.w / 2;
+    const y0 = slot.y + slot.h / 2;
+    const x = x0 + (board.x + (targetCol + piece.cols / 2) * cellSize - x0) * ease;
+    const y = y0 + (board.y + (targetRow + piece.rows / 2) * cellSize - y0) * ease - Math.sin(ease * Math.PI) * 38;
+    this.drawCentred(this.trayFigure(piece), x, y, 0.72 + 0.28 * ease, 'excited', pulse);
+  }
 
+  private drawLanding(drag: PlacementDragRenderState, row: number, col: number): void {
+    const { ctx } = this;
+    const { board, cellSize } = this.layout;
+    const x = board.x + col * cellSize;
+    const y = board.y + row * cellSize;
+    const figure = this.trayFigure(drag.piece);
+    if (drag.hoverValid) {
+      this.stamp('ghost', figure, x, y);
+      return;
+    }
+    // The hover spot may reach past the tray; only the part on the tray is shown.
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(px, py);
-    ctx.rotate(p.rotation);
-    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.rect(board.x, board.y, board.w, board.h);
+    ctx.clip();
+    this.stamp('blocked', figure, x, y);
+    ctx.restore();
+  }
 
-    if (p.kind === 'star') {
-      drawStarPath(ctx, 0, 0, 5, r, r * 0.45);
-      ctx.fill();
-    } else if (p.kind === 'snow') {
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillRect(-r * 0.6, -r * 0.35, r * 1.2, r * 0.7);
+  /** Rows and columns that the dragged piece would clear. */
+  private drawClearBand({ piece, hoverRow, hoverCol }: PlacementDragRenderState): void {
+    if (hoverRow === null || hoverCol === null) return;
+    const { ctx, engine, clearBand } = this;
+    const { grid, rows, cols } = engine;
+    const tag = `${piece.uid} ${hoverRow} ${hoverCol}`;
+    if (clearBand.tag !== tag) {
+      const mine = new Set(piece.cells.map((p) => (hoverRow + p.r) * cols + hoverCol + p.c));
+      const full = (r: number, c: number) => grid[r][c] !== null || mine.has(r * cols + c);
+      const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+      clearBand.tag = tag;
+      clearBand.rows = range(rows).filter((r) => (piece.special === 'star' && r === hoverRow) || range(cols).every((c) => full(r, c)));
+      clearBand.cols = range(cols).filter((c) => (piece.special === 'star' && c === hoverCol) || range(rows).every((r) => full(r, c)));
     }
-    ctx.restore();
+    const { board, cellSize } = this.layout;
+    ctx.fillStyle = GOLD;
+    ctx.globalAlpha = this.calm ? 0.55 : 0.55 + Math.sin(engine.elapsed * 10) * 0.15;
+    for (const r of clearBand.rows) ctx.fillRect(board.x, board.y + r * cellSize, board.w, cellSize);
+    for (const c of clearBand.cols) ctx.fillRect(board.x + c * cellSize, board.y, cellSize, board.h);
+    ctx.globalAlpha = 1;
   }
-  ctx.restore();
-}
 
-function drawFloatingBanners(
-  ctx: CanvasRenderingContext2D,
-  engine: JellyBlocksEngine,
-  board: Rect
-): void {
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const b of engine.banners) {
-    const alpha = Math.max(0, Math.min(1, (b.life / b.maxLife) * 1.6));
-    const pop = Math.min(1, (b.maxLife - b.life) * 8);
-    const scale = b.scale * (0.7 + 0.3 * pop);
-    const px = board.x + b.x * board.w;
-    const py = board.y + b.y * board.h;
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(px, py);
-    ctx.scale(scale, scale);
-    ctx.font = '900 22px Fredoka, Nunito, ui-rounded, sans-serif';
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.strokeText(b.text, 0, 0);
-    ctx.fillStyle = b.color;
-    ctx.fillText(b.text, 0, 0);
-    ctx.restore();
+  private drawFrost(): void {
+    const { ctx } = this;
+    const { board, cellSize } = this.layout;
+    const bits = this.bits!;
+    ctx.fillStyle = this.dark ? 'rgba(132, 205, 245, 0.2)' : 'rgba(120, 200, 245, 0.3)';
+    ctx.fillRect(board.x, board.y, board.w, board.h);
+    const spin = this.calm ? 0 : Math.sin(this.engine.elapsed * 1.6) * 0.12;
+    const k = (cellSize / 30) * (0.92 + spin);
+    const off = cellSize * 0.5;
+    drawSprite(ctx, bits.sheet, bits.flake, board.x + off, board.y + off, k);
+    drawSprite(ctx, bits.sheet, bits.flake, board.x + board.w - off, board.y + off, k);
+    drawSprite(ctx, bits.sheet, bits.flake, board.x + off * 3.6, board.y + off * 1.3, k * 0.56);
+    drawSprite(ctx, bits.sheet, bits.flake, board.x + board.w - off * 3.6, board.y + off * 1.3, k * 0.56);
   }
-  ctx.restore();
-}
 
-function drawStarPath(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  spikes: number,
-  outerR: number,
-  innerR: number
-): void {
-  let rot = (Math.PI / 2) * 3;
-  const step = Math.PI / spikes;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - outerR);
-  for (let i = 0; i < spikes; i++) {
-    ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
-    rot += step;
-    ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
-    rot += step;
+  private drawRimStars(time: number): void {
+    const bits = this.bits!;
+    const turn = this.calm ? 0 : Math.floor(time * 5);
+    const k = this.layout.cellSize / 44;
+    for (let i = 0; i < this.rimSpots.length; i++) {
+      const { x, y } = this.rimSpots[i];
+      const color = RIM_COLORS[(i + turn) % RIM_COLORS.length];
+      const beat = this.calm ? 1 : 1 + Math.sin(time * 9 + i * 1.7) * 0.16;
+      drawSprite(this.ctx, bits.sheet, bits.stars.get(color)!, x, y, k * beat);
+    }
   }
-  ctx.closePath();
-}
 
-function fillRoundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-  fill: string | CanvasGradient
-): void {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rad);
-  ctx.arcTo(x + w, y + h, x, y + h, rad);
-  ctx.arcTo(x, y + h, x, y, rad);
-  ctx.arcTo(x, y, x + w, y, rad);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
+  private drawBeams(): void {
+    const { ctx, density } = this;
+    const { board, cellSize } = this.layout;
+    const bits = this.bits!;
+    for (const beam of this.engine.beams) {
+      const left = Math.max(0, beam.life / beam.maxLife);
+      ctx.globalAlpha = Math.min(1, left * 2.2);
+      if (beam.kind === 'bomb') {
+        const x = board.x + ((beam.index % 100) + 0.5) * cellSize;
+        const y = board.y + (Math.floor(beam.index / 100) + 0.5) * cellSize;
+        drawSprite(ctx, bits.sheet, bits.burst, x, y, 0.55 + (1 - left) * 0.6);
+        continue;
+      }
+      const ribbon = beam.kind === 'rescue' ? bits.rescue : bits.ribbon;
+      const upright = beam.kind === 'col';
+      const mid = (beam.index + 0.5) * cellSize;
+      const x = upright ? board.x + mid : board.x;
+      const y = upright ? board.y : board.y + mid;
+      const along = (upright ? board.h : board.w) / bits.length;
+      const across = 0.4 + 0.75 * left;
+      const tx = (x + this.shiftX) * density;
+      const ty = (y + this.shiftY) * density;
+      if (upright) ctx.setTransform(0, along * density, -across * density, 0, tx, ty);
+      else ctx.setTransform(along * density, 0, 0, across * density, tx, ty);
+      drawSprite(ctx, bits.sheet, ribbon, 0, 0);
+      this.resetTransform();
+    }
+    ctx.globalAlpha = 1;
+  }
 
-function strokeRoundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rad);
-  ctx.arcTo(x + w, y + h, x, y + h, rad);
-  ctx.arcTo(x, y + h, x, y, rad);
-  ctx.arcTo(x, y, x + w, y, rad);
-  ctx.closePath();
-  ctx.stroke();
+  private drawCrumbs(): void {
+    const { ctx, density } = this;
+    const { board, cellSize } = this.layout;
+    const bits = this.bits!;
+    for (const p of this.engine.particles) {
+      const sprite = p.kind === 'snow' ? bits.flake : (p.kind === 'star' ? bits.stars : bits.sprinkles).get(p.color);
+      if (!sprite) continue;
+      const k = BitSheet.crumbScale(p.size * cellSize) * density;
+      const cos = Math.cos(p.rotation) * k;
+      const sin = Math.sin(p.rotation) * k;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (p.life / p.maxLife) * 1.4));
+      ctx.setTransform(
+        cos, sin, -sin, cos,
+        (board.x + p.x * cellSize + this.shiftX) * density,
+        (board.y + p.y * cellSize + this.shiftY) * density
+      );
+      drawSprite(ctx, bits.sheet, sprite, 0, 0);
+    }
+    ctx.globalAlpha = 1;
+    this.resetTransform();
+  }
+
+  private bannerPicture(banner: FloatingBanner): BannerPicture {
+    let picture = this.banners.get(banner);
+    if (picture) return picture;
+    const bits = this.bits!;
+    const name = BANNER_ICONS.find(([word]) => word.test(banner.text))?.[1];
+    const icon = name ? bits.icons.get(name)! : null;
+    const letters: BannerPicture['letters'] = [];
+    let x = icon ? icon.w + ICON_GAP : 0;
+    for (const letter of banner.text.replace(/^[^A-Z+]+/, '')) {
+      const entry = bits.letters.get(letter);
+      if (entry) letters.push({ sprite: entry.sprite, x: x + entry.advance / 2 });
+      x += entry?.advance ?? SPACE;
+    }
+    picture = { icon, letters, width: x };
+    this.banners.set(banner, picture);
+    return picture;
+  }
+
+  private drawBanners(width: number): void {
+    const { ctx } = this;
+    const { board } = this.layout;
+    const bits = this.bits!;
+    for (const b of this.engine.banners) {
+      const picture = this.bannerPicture(b);
+      const pop = this.calm ? 1 : Math.min(1, (b.maxLife - b.life) * 8);
+      const k = Math.min((24 / BANNER_LETTER) * b.scale, (width - 16) / picture.width) * (0.7 + 0.3 * pop);
+      const half = (picture.width * k) / 2;
+      const left = Math.max(8, Math.min(width - 8 - half * 2, board.x + b.x * board.w - half));
+      const y = board.y + b.y * board.h;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (b.life / b.maxLife) * 1.6));
+      if (picture.icon) drawSprite(ctx, bits.sheet, picture.icon, left + (picture.icon.w / 2) * k, y, k * 1.12);
+      for (const letter of picture.letters) drawSprite(ctx, bits.sheet, letter.sprite, left + letter.x * k, y, k);
+    }
+    ctx.globalAlpha = 1;
+  }
 }

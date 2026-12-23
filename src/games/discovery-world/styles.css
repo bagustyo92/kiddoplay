@@ -1,0 +1,1482 @@
+/* Discovery World: a specimen cabinet. Controls are punched tags, news is a pinned label. */
+
+.dw-root,
+.dw-overlay {
+  --dw-page: #edf3f1;
+  --dw-surface: #ffffff;
+  --dw-ink: #1e2f33;
+  --dw-muted: #50646a;
+  --dw-line: #718589;
+  --dw-soft: #d3dfdd;
+  --dw-primary: #0e6f78;
+  --dw-on-primary: #ffffff;
+  --dw-accent: #e9a23b;
+  --dw-on-accent: #2b1b04;
+  --dw-wood: #a8703f;
+  --dw-wood-dark: #6b4020;
+  --dw-pin: #e4573d;
+  font-family: var(--kp-font-kids);
+  color: var(--dw-ink);
+}
+
+:root[data-theme='dark'] .dw-root,
+:root[data-theme='dark'] .dw-overlay {
+  --dw-page: #152226;
+  --dw-surface: #22343a;
+  --dw-ink: #edf5f3;
+  --dw-muted: #b3c7ca;
+  --dw-line: #75908f;
+  --dw-soft: #3a5158;
+  --dw-primary: #66cbd2;
+  --dw-on-primary: #06292d;
+  --dw-accent: #f7be66;
+  --dw-on-accent: #2b1b04;
+  --dw-wood: #6e4b30;
+  --dw-wood-dark: #3c2616;
+}
+
+.dw-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--dw-page);
+  touch-action: none;
+}
+
+.dw-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.dw-root svg,
+.dw-overlay svg {
+  display: block;
+  flex: none;
+}
+
+.dw-hidden {
+  display: none !important;
+}
+
+.dw-icon {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.dw-label {
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.dw-num {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Square keys: back, badge, journal, wardrobe, gear, close ---- */
+.dw-key {
+  position: relative;
+  pointer-events: auto;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--dw-line);
+  border-radius: 14px;
+  background: var(--dw-surface);
+  color: var(--dw-ink);
+  box-shadow: 0 3px 0 var(--dw-line);
+}
+
+.dw-key svg {
+  width: 30px;
+  height: 30px;
+}
+
+.dw-avatar-btn svg,
+.dw-journal-btn svg,
+.dw-wardrobe-btn svg {
+  width: 40px;
+  height: 40px;
+}
+
+.dw-key:active,
+.dw-item:active,
+.dw-action:active,
+.dw-chip:active,
+.dw-go:active,
+.dw-hanger:active {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--dw-line);
+}
+
+.dw-news {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--dw-on-accent);
+  border-radius: 12px;
+  background: var(--dw-accent);
+  color: var(--dw-on-accent);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.dw-news.is-dot {
+  min-width: 18px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+}
+
+/* ---- Punched tag: tapered at one end, with a hole for the string ---- */
+.dw-tag {
+  --taper: 13px;
+  position: relative;
+  isolation: isolate;
+  min-height: 48px;
+  padding: 5px 14px 5px 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dw-ink);
+}
+
+.dw-tag::before,
+.dw-tag::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  clip-path: polygon(
+    var(--taper) 0,
+    calc(100% - 5px) 0,
+    100% 5px,
+    100% calc(100% - 5px),
+    calc(100% - 5px) 100%,
+    var(--taper) 100%,
+    0 calc(100% - var(--taper)),
+    0 var(--taper)
+  );
+}
+
+.dw-tag::before {
+  inset: 0 0 -3px;
+  background: var(--dw-line);
+}
+
+.dw-tag::after {
+  inset: 2px;
+  background:
+    radial-gradient(circle at 14px 50%, var(--dw-page) 4px, var(--dw-line) 4.6px 6.4px, transparent 7px),
+    var(--dw-tag-face, var(--dw-surface));
+}
+
+.dw-tag .dw-icon svg {
+  width: 34px;
+  height: 34px;
+}
+
+.dw-star-tag {
+  pointer-events: auto;
+  height: 52px;
+  font-size: 1.12rem;
+}
+
+.dw-star-tag .dw-icon svg + svg {
+  width: 20px;
+  height: 20px;
+  margin: 14px 0 0 -10px;
+}
+
+.dw-star-tag:active {
+  transform: translateY(3px);
+}
+
+/* ---- HUD frame ---- */
+.dw-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(12px + var(--safe-top)) calc(14px + var(--safe-right))
+    calc(14px + var(--safe-bottom)) calc(14px + var(--safe-left));
+}
+
+.dw-hud-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dw-top-left,
+.dw-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.dw-top-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.dw-hud-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---- Index tabs: worlds' modes, modules and vehicles, wardrobe drawers ---- */
+.dw-tabs {
+  pointer-events: auto;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid var(--dw-line);
+  border-radius: 14px;
+  background: var(--dw-surface);
+}
+
+.dw-tab {
+  position: relative;
+  min-width: 52px;
+  min-height: 48px;
+  padding: 4px 14px 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 10px;
+  color: var(--dw-ink);
+  font-size: 0.98rem;
+}
+
+.dw-tab .dw-icon svg {
+  width: 34px;
+  height: 34px;
+}
+
+.dw-tab[aria-pressed='true'] {
+  background: var(--dw-primary);
+  color: var(--dw-on-primary);
+}
+
+/* ---- Status: progress as punched holes ---- */
+.dw-holes {
+  display: flex;
+  gap: 5px;
+}
+
+.dw-holes i {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--dw-line);
+  border-radius: 50%;
+  background: var(--dw-page);
+}
+
+.dw-holes i.is-in {
+  border-color: var(--dw-primary);
+  background: var(--dw-primary);
+}
+
+.dw-bar {
+  width: 84px;
+  height: 14px;
+  border: 2px solid var(--dw-line);
+  border-radius: 7px;
+  background: var(--dw-page);
+  overflow: hidden;
+}
+
+.dw-bar i {
+  display: block;
+  height: 100%;
+  background: var(--dw-primary);
+  transform-origin: left;
+  transition: transform 0.25s ease;
+}
+
+.dw-chips {
+  display: flex;
+  gap: 8px;
+}
+
+.dw-chip {
+  position: relative;
+  pointer-events: auto;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 4px 12px 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 2px solid var(--dw-line);
+  border-radius: 14px;
+  background: var(--dw-surface);
+  color: var(--dw-ink);
+  box-shadow: 0 3px 0 var(--dw-line);
+  font-size: 0.94rem;
+}
+
+.dw-chip .dw-icon svg {
+  width: 34px;
+  height: 34px;
+}
+
+.dw-chip[aria-pressed='true'] {
+  border-color: var(--dw-primary);
+  background: var(--dw-primary);
+  color: var(--dw-on-primary);
+}
+
+.dw-moon .dw-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+/* ---- News: a label pinned over the scene ---- */
+.dw-notes {
+  position: relative;
+  z-index: 2;
+  height: 0;
+  margin-bottom: auto;
+}
+
+.dw-callout-slot,
+.dw-reward-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.dw-reward-slot {
+  margin-top: 10px;
+}
+
+.dw-note {
+  position: relative;
+  max-width: min(100%, 460px);
+  margin-top: 8px;
+  padding: 12px 18px 10px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 2px solid var(--dw-line);
+  border-radius: 10px;
+  background: var(--dw-surface);
+  box-shadow: 0 3px 0 var(--dw-line);
+  font-size: 1.12rem;
+  rotate: -1.2deg;
+  animation: dw-pin-up 0.3s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+.dw-note .dw-label {
+  line-height: 1.25;
+}
+
+.dw-note .dw-icon svg {
+  width: 44px;
+  height: 44px;
+}
+
+/* The pin head: a ball, so it is round. */
+.dw-note::before,
+.dw-specimen::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border: 2px solid rgba(20, 24, 26, 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.85) 0 2.6px, transparent 3.4px), var(--dw-pin);
+}
+
+.dw-reward {
+  --dw-tag-face: var(--dw-accent);
+  --dw-line: var(--dw-on-accent);
+  color: var(--dw-on-accent);
+  min-height: 58px;
+  font-size: 1.12rem;
+  animation: dw-pin-up 0.34s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+.dw-reward .dw-icon svg {
+  width: 42px;
+  height: 42px;
+}
+
+.dw-reward .dw-photo {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+}
+
+.dw-note,
+.dw-reward {
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+
+.dw-note.is-fading,
+.dw-reward.is-fading {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
+/* ---- Bottom row ---- */
+.dw-hud-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dw-joystick-slot,
+.dw-primary-slot {
+  flex: none;
+  display: flex;
+}
+
+.dw-tray-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.dw-joystick-pad {
+  position: relative;
+  pointer-events: auto;
+  width: 118px;
+  height: 118px;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--dw-line);
+  border-radius: 50%;
+  background: var(--dw-surface);
+  touch-action: none;
+}
+
+.dw-joystick-pad.is-dragging {
+  border-color: var(--dw-primary);
+}
+
+/* Four pointers around the dial, cut from one square turned on its corner. */
+.dw-joystick-ring {
+  position: absolute;
+  inset: 5px;
+  color: var(--dw-line);
+  background:
+    linear-gradient(currentColor, currentColor) 50% 0 / 4px 11px,
+    linear-gradient(currentColor, currentColor) 50% 100% / 4px 11px,
+    linear-gradient(currentColor, currentColor) 0 50% / 11px 4px,
+    linear-gradient(currentColor, currentColor) 100% 50% / 11px 4px;
+  background-repeat: no-repeat;
+  border-radius: 50%;
+}
+
+.dw-joystick-knob {
+  width: 52px;
+  height: 52px;
+  border: 3px solid var(--dw-ink);
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.75) 0 5px, transparent 7px), var(--dw-accent);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* The tray: a drawer of specimen tags, each with its hole and a stripe in its own colour. */
+.dw-tray {
+  pointer-events: auto;
+  max-width: 100%;
+  padding: 8px;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 2px solid var(--dw-line);
+  border-radius: 14px;
+  background: var(--dw-page);
+  box-shadow: 0 3px 0 var(--dw-line);
+}
+
+.dw-item {
+  --taper: 12px;
+  --hole: 50%;
+  position: relative;
+  isolation: isolate;
+  width: 92px;
+  min-height: 88px;
+  padding: 17px 4px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--dw-ink);
+  font-size: 0.84rem;
+  text-align: center;
+}
+
+.dw-item::before,
+.dw-item::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  clip-path: polygon(
+    var(--taper) 0,
+    calc(100% - var(--taper)) 0,
+    100% var(--taper),
+    100% calc(100% - 5px),
+    calc(100% - 5px) 100%,
+    5px 100%,
+    0 calc(100% - 5px),
+    0 var(--taper)
+  );
+}
+
+.dw-item::before {
+  inset: 0 0 -3px;
+  background: var(--dw-line);
+}
+
+.dw-item::after {
+  inset: 2px;
+  background:
+    radial-gradient(circle at var(--hole) 8px, var(--dw-page) 3.6px, rgba(20, 24, 26, 0.6) 4.2px 5.6px, transparent 6.2px),
+    linear-gradient(var(--dw-pin) 15px, transparent 15px),
+    var(--dw-surface);
+}
+
+.dw-item.has-badge {
+  --hole: 20px;
+}
+
+.dw-item .dw-icon svg {
+  width: 42px;
+  height: 42px;
+}
+
+.dw-item[aria-pressed='true'] {
+  transform: translateY(-6px);
+}
+
+.dw-item[aria-pressed='true']::before {
+  inset: -2px -2px -5px;
+  background: var(--dw-primary);
+}
+
+.dw-item:disabled .dw-icon,
+.dw-item:disabled .dw-label {
+  opacity: 0.45;
+}
+
+.dw-badge {
+  position: absolute;
+  top: 1px;
+  right: -3px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--dw-ink);
+  color: var(--dw-surface);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.dw-badge svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dw-tab .dw-badge,
+.dw-chip .dw-badge {
+  top: -8px;
+  right: -4px;
+}
+
+/* The one amber thing on screen: what to press next. */
+.dw-action {
+  position: relative;
+  pointer-events: auto;
+  width: 104px;
+  height: 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 3px solid var(--dw-on-accent);
+  border-radius: 20px;
+  background: var(--dw-accent);
+  color: var(--dw-on-accent);
+  box-shadow: 0 4px 0 var(--dw-on-accent);
+  font-size: 1.05rem;
+}
+
+:root[data-theme='dark'] .dw-action {
+  border-color: #8a5a16;
+  box-shadow: 0 4px 0 #8a5a16;
+}
+
+.dw-action .dw-icon svg {
+  width: 58px;
+  height: 58px;
+}
+
+.is-calling .dw-icon {
+  animation: dw-call 1.5s ease-in-out infinite;
+}
+
+/* ---- The cabinet: journal and wardrobe ---- */
+.dw-overlay {
+  z-index: 60;
+  background: rgba(16, 26, 29, 0.62);
+  backdrop-filter: none;
+}
+
+.dw-cabinet {
+  width: min(100%, 820px);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: 10px solid var(--dw-wood);
+  border-radius: 20px;
+  background: var(--dw-page);
+  outline: 2px solid var(--dw-wood-dark);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  animation: dw-open 0.2s ease-out;
+}
+
+.dw-cabinet:focus {
+  outline: 2px solid var(--dw-wood-dark);
+}
+
+.dw-cabinet-head {
+  flex: none;
+  padding: 10px 12px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 2px solid var(--dw-soft);
+  background: var(--dw-surface);
+}
+
+.dw-cabinet-icon svg {
+  width: 44px;
+  height: 44px;
+}
+
+.dw-cabinet-head h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.44rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.dw-tally {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-tally svg {
+  width: 26px;
+  height: 26px;
+}
+
+.dw-cabinet-head .dw-tally:first-of-type,
+.dw-cabinet-head h2 + .dw-tally {
+  margin-left: auto;
+}
+
+.dw-close {
+  margin-left: 6px;
+}
+
+.dw-cabinet-body {
+  min-height: 0;
+  padding: 14px 16px 22px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.dw-cabinet ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- Journal ---- */
+.dw-drawer-row + .dw-drawer-row {
+  margin-top: 24px;
+}
+
+.dw-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.dw-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dw-plate svg {
+  width: 40px;
+  height: 40px;
+}
+
+.dw-plate h3 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.dw-plate-count {
+  color: var(--dw-muted);
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-pips {
+  display: flex;
+  gap: 14px;
+}
+
+.dw-pip {
+  display: flex;
+  align-items: center;
+  color: var(--dw-line);
+}
+
+.dw-pip svg {
+  width: 36px;
+  height: 36px;
+}
+
+.dw-pip svg + svg {
+  width: 20px;
+  height: 20px;
+  margin: 14px 0 0 -6px;
+}
+
+.dw-pip:not(.is-won) svg:first-child {
+  opacity: 0.45;
+}
+
+.dw-specimens {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.dw-specimen {
+  position: relative;
+  min-height: 176px;
+  padding: 18px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  border: 2px solid var(--dw-line);
+  border-radius: 10px;
+  background: var(--dw-surface);
+}
+
+.dw-specimen-art svg {
+  width: 72px;
+  height: 72px;
+}
+
+.dw-specimen-star {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  rotate: 14deg;
+}
+
+.dw-specimen-star svg {
+  width: 28px;
+  height: 28px;
+}
+
+.dw-specimen h4 {
+  margin: 8px 0 4px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.dw-specimen p {
+  margin: 0;
+  color: var(--dw-muted);
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+/* A specimen still to be found: its outline cut into the drawer floor. */
+.dw-slot {
+  min-height: 176px;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 10px;
+  background: var(--dw-soft);
+}
+
+.dw-slot-shape {
+  margin: auto;
+  color: var(--dw-muted);
+}
+
+.dw-slot-shape svg {
+  width: 80px;
+  height: 80px;
+}
+
+.dw-slot-shape svg *,
+.is-locked .dw-price svg * {
+  stroke: currentColor;
+}
+
+.dw-slot-shape svg :not([fill='none']) {
+  fill: currentColor;
+}
+
+.dw-go {
+  min-width: 96px;
+  min-height: 48px;
+  padding: 0 18px 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 14px;
+  background: var(--dw-primary);
+  color: var(--dw-on-primary);
+  box-shadow: 0 3px 0 var(--dw-ink);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+:root[data-theme='dark'] .dw-go {
+  box-shadow: 0 3px 0 #2d7c83;
+}
+
+.dw-go svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* ---- Wardrobe ---- */
+.dw-photo {
+  display: block;
+  background: #dfeae8;
+}
+
+:root[data-theme='dark'] .dw-photo {
+  background: #2c4249;
+}
+
+.dw-wardrobe-body {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 18px;
+}
+
+.dw-mirror {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.dw-mirror-photo {
+  width: 100%;
+  height: 330px;
+  border: 6px solid var(--dw-wood);
+  border-radius: 14px;
+}
+
+.dw-who {
+  display: flex;
+  gap: 12px;
+}
+
+.dw-who-btn {
+  width: 72px;
+  height: 72px;
+}
+
+.dw-who-btn svg {
+  width: 58px;
+  height: 58px;
+}
+
+.dw-who-btn[aria-pressed='true'],
+.dw-hanger[aria-pressed='true'] {
+  border-color: var(--dw-primary);
+  box-shadow: 0 0 0 2px var(--dw-primary), 0 4px 0 2px var(--dw-primary);
+}
+
+.dw-closet {
+  min-width: 0;
+}
+
+.dw-slot-tabs {
+  margin-bottom: 14px;
+}
+
+.dw-slot-tabs .dw-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 6px;
+}
+
+.dw-hangers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 3px;
+}
+
+.dw-hanger {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 150px;
+  padding: 6px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border: 2px solid var(--dw-line);
+  border-radius: 14px;
+  background: var(--dw-surface);
+  color: var(--dw-ink);
+  box-shadow: 0 3px 0 var(--dw-line);
+}
+
+.dw-hanger .dw-photo {
+  width: 100%;
+  height: 112px;
+  border-radius: 10px;
+}
+
+.dw-hanger-name {
+  margin: auto 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.12;
+}
+
+.dw-hanger.is-locked .dw-photo {
+  opacity: 0.42;
+}
+
+.dw-hanger.is-locked .dw-hanger-name {
+  color: var(--dw-muted);
+}
+
+.dw-worn {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--dw-primary);
+  color: var(--dw-on-primary);
+}
+
+.dw-worn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.dw-price {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  translate: -50%;
+  height: 28px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9px;
+  background: var(--dw-ink);
+  color: var(--dw-surface);
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dw-price svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dw-shake {
+  animation: dw-shake 0.34s ease;
+}
+
+/* ---- Motion ---- */
+@keyframes dw-call {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateY(-5px) rotate(-7deg);
+  }
+  40% {
+    transform: translateY(-2px) rotate(6deg);
+  }
+}
+
+@keyframes dw-pin-up {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.9);
+  }
+}
+
+@keyframes dw-open {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes dw-shake {
+  25% {
+    transform: translateX(-5px);
+  }
+  75% {
+    transform: translateX(5px);
+  }
+}
+
+/* ---- Tablet in portrait: tabs get their own row ---- */
+@media (max-width: 900px) {
+  .dw-hud-top {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .dw-top-center {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
+/* ---- Phone ---- */
+@media (max-width: 640px) {
+  .dw-hud {
+    padding: calc(10px + var(--safe-top)) calc(10px + var(--safe-right))
+      calc(12px + var(--safe-bottom)) calc(10px + var(--safe-left));
+    gap: 8px;
+  }
+
+  .dw-hud-top {
+    column-gap: 4px;
+  }
+
+  .dw-top-left,
+  .dw-top-right {
+    gap: 5px;
+  }
+
+  .dw-key {
+    width: 48px;
+    height: 48px;
+  }
+
+  .dw-star-tag {
+    height: 48px;
+    padding: 4px 9px 4px 25px;
+    gap: 5px;
+    font-size: 1rem;
+  }
+
+  .dw-star-tag .dw-icon svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .dw-star-tag .dw-icon svg + svg {
+    display: none;
+  }
+
+  .dw-tab {
+    padding: 4px 9px;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.86rem;
+  }
+
+  .dw-chip {
+    padding: 4px 9px 4px 6px;
+    font-size: 0.86rem;
+  }
+
+  .dw-chip .dw-icon svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .dw-hud-bottom {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .dw-tray-slot {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .dw-primary-slot {
+    margin-left: auto;
+  }
+
+  .dw-joystick-pad {
+    width: 104px;
+    height: 104px;
+  }
+
+  .dw-joystick-knob {
+    width: 46px;
+    height: 46px;
+  }
+
+  .dw-action {
+    width: 96px;
+    height: 96px;
+  }
+
+  .dw-tray {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .dw-item {
+    width: min(80px, calc((100vw - 54px) / 4));
+    min-height: 80px;
+    font-size: 0.8rem;
+  }
+
+  .dw-item .dw-icon svg {
+    width: 36px;
+    height: 36px;
+  }
+
+  .dw-tray[data-count='5'] {
+    padding-inline: 34px;
+  }
+
+  .dw-tray[data-count='5'] .dw-item {
+    width: 92px;
+  }
+
+  .dw-overlay {
+    padding: calc(8px + var(--safe-top)) 8px calc(8px + var(--safe-bottom));
+  }
+
+  .dw-cabinet {
+    border-width: 7px;
+  }
+
+  .dw-cabinet-head {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .dw-cabinet-icon {
+    display: none;
+  }
+
+  .dw-cabinet-head h2 {
+    font-size: 1.18rem;
+  }
+
+  .dw-tally {
+    gap: 2px;
+    font-size: 0.98rem;
+  }
+
+  .dw-tally svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .dw-close {
+    margin-left: 0;
+  }
+
+  .dw-cabinet-body {
+    padding: 12px 10px 18px;
+  }
+
+  .dw-drawer-head {
+    flex-wrap: wrap;
+  }
+
+  .dw-specimens {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  /* A found card carries text to read aloud, so it takes the full width, above the empty slots. */
+  .dw-specimen {
+    order: -1;
+    flex: 1 0 100%;
+    min-height: 0;
+  }
+
+  .dw-slot {
+    flex: 1 0 100px;
+    min-height: 148px;
+    padding: 12px 6px;
+  }
+
+  .dw-wardrobe-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .dw-mirror {
+    flex-direction: row;
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .dw-mirror-photo {
+    width: 178px;
+    height: 206px;
+  }
+
+  .dw-who {
+    flex-direction: column;
+  }
+
+  .dw-who-btn {
+    width: 72px;
+    height: 72px;
+  }
+
+  .dw-slot-tabs {
+    margin-bottom: 10px;
+  }
+
+  .dw-hangers {
+    gap: 9px;
+  }
+
+  .dw-hanger {
+    min-height: 132px;
+    padding: 4px 4px 8px;
+  }
+
+  .dw-hanger .dw-photo {
+    height: 92px;
+  }
+
+  .dw-hanger-name {
+    font-size: 0.8rem;
+  }
+
+  .dw-price {
+    top: 64px;
+    height: 26px;
+    padding: 0 6px;
+    font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .dw-key {
+    width: 44px;
+    height: 44px;
+  }
+
+  .dw-key svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .dw-avatar-btn svg,
+  .dw-journal-btn svg,
+  .dw-wardrobe-btn svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .dw-top-left,
+  .dw-top-right {
+    gap: 4px;
+  }
+
+  .dw-top-right {
+    margin-left: auto;
+  }
+
+  .dw-star-tag {
+    height: 44px;
+    min-height: 44px;
+    padding: 2px 7px 2px 23px;
+  }
+
+  .dw-holes {
+    gap: 3px;
+  }
+
+  .dw-holes i {
+    width: 12px;
+    height: 12px;
+  }
+
+  .dw-item {
+    font-size: 0.7rem;
+  }
+
+  .dw-tray[data-count='5'] {
+    padding-inline: 6px;
+  }
+
+  .dw-tray[data-count='5'] .dw-item {
+    width: min(92px, calc((100vw - 52px) / 3));
+  }
+}
+
+/* ---- Phone held sideways ---- */
+@media (orientation: landscape) and (max-height: 540px) {
+  .dw-hud {
+    padding: calc(6px + var(--safe-top)) calc(10px + var(--safe-right))
+      calc(8px + var(--safe-bottom)) calc(10px + var(--safe-left));
+    gap: 6px;
+  }
+
+  .dw-hud-top {
+    flex-wrap: nowrap;
+  }
+
+  .dw-top-center {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  .dw-tab .dw-label,
+  .dw-item .dw-label {
+    display: none;
+  }
+
+  .dw-tab {
+    min-height: 44px;
+    padding: 2px 8px;
+  }
+
+  .dw-item {
+    width: 62px;
+    min-height: 62px;
+    padding: 16px 4px 4px;
+  }
+
+  .dw-item .dw-icon svg {
+    width: 36px;
+    height: 36px;
+  }
+
+  .dw-tag {
+    min-height: 42px;
+  }
+
+  .dw-joystick-pad {
+    width: 96px;
+    height: 96px;
+  }
+
+  .dw-joystick-knob {
+    width: 42px;
+    height: 42px;
+  }
+
+  .dw-action {
+    width: 84px;
+    height: 84px;
+    font-size: 0.94rem;
+  }
+
+  .dw-action .dw-icon svg {
+    width: 44px;
+    height: 44px;
+  }
+
+  .dw-mirror-photo {
+    height: 180px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-calling .dw-icon {
+    animation: none;
+  }
+
+  .is-calling.dw-item::before {
+    background: var(--dw-accent);
+  }
+}

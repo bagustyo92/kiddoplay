@@ -1,13 +1,9 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
-import {
-  EPISODES,
-  getChapterTheme,
-  getEpisodeConfig,
-  getNextEpisodeInChapter,
-} from './chapters';
+import { getTheme, subscribeTheme } from '../../ui/theme';
+import { EPISODES, getChapterTheme, getEpisodeConfig, getNextEpisodeInChapter } from './chapters';
+import { holdFocus } from './dialog';
 import {
   createMazeRuntime,
   replayIntroCutscene,
@@ -16,15 +12,12 @@ import {
   stepMazeEngine,
   triggerGuideButterfly,
 } from './engine';
-import { renderMazeHatSvg } from './hats';
-import {
-  drawPropOnCanvas,
-  drawStoryVignette,
-  renderFriendMiniSvg,
-} from './illustrations';
+import { hatSvg } from './hats';
+import { CONTROL_ICONS, friendSvg, OBJECT_ICONS, propSvg, starRow } from './icons';
 import { MazeCanvasRenderer } from './renderer';
 import { storyMusic } from './storyMusic';
-import type { ChapterId, Direction, MazeEvent, MazeRuntimeState, PropId, StoryMusicMood } from './types';
+import { StoryStage } from './storyScene';
+import type { ChapterId, Direction, MazeEvent, MazeRuntimeState, StoryMusicMood } from './types';
 
 export interface MazePlayViewOptions {
   container: HTMLElement;
@@ -33,8 +26,25 @@ export interface MazePlayViewOptions {
   onBackToMap: (chapterId: ChapterId) => void;
   onNextLevel: (nextLevelId: number) => void;
   onReplay: () => void;
-  onOpenCloset: () => void;
 }
+
+const KEY_DIRECTION: Record<string, Direction> = {
+  arrowup: 'up',
+  w: 'up',
+  arrowdown: 'down',
+  s: 'down',
+  arrowleft: 'left',
+  a: 'left',
+  arrowright: 'right',
+  d: 'right',
+};
+
+const PETALS: ReadonlyArray<readonly [Direction, string]> = [
+  ['up', 'Up'],
+  ['left', 'Left'],
+  ['right', 'Right'],
+  ['down', 'Down'],
+];
 
 export function mountMazePlayView({
   container,
@@ -46,16 +56,15 @@ export function mountMazePlayView({
 }: MazePlayViewOptions): () => void {
   const episode = getEpisodeConfig(levelId);
   const theme = getChapterTheme(episode.chapterId);
+  const calmQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let shuffleNonce = 0;
   let unmounted = false;
   let rafId = 0;
-  let victoryRafId = 0;
   let lastFrameMs = performance.now();
   let lastPlayMood: StoryMusicMood = 'explore';
-  let victoryShown = false;
+  let closeVictory: (() => void) | null = null;
 
-  // Input state
   let activePointerId: number | null = null;
   let pointerDownX = 0;
   let pointerDownY = 0;
@@ -69,10 +78,9 @@ export function mountMazePlayView({
 
   const createFreshState = (skipIntro: boolean): MazeRuntimeState => {
     const appState = appStore.getState();
-    const prog = appState.profiles[profileId].mazeTales;
     return createMazeRuntime({
       profileId,
-      hatId: prog.selectedHatId,
+      hatId: appState.profiles[profileId].mazeTales.selectedHatId,
       episode,
       toddlerAssist: appState.mazeTalesToddlerAssist,
       compactMazes: appState.mazeTalesCompactMazes,
@@ -85,136 +93,100 @@ export function mountMazePlayView({
 
   let state: MazeRuntimeState = createFreshState(false);
 
-  // Build Play DOM
   const appState0 = appStore.getState();
-  const prog0 = appState0.profiles[profileId].mazeTales;
+  const dpadOn0 = appState0.profiles[profileId].mazeTales.dpadEnabled;
+  const wanted = episode.mechanics.requiredItem;
 
   container.innerHTML = `
-    <div class="screen mt-play-screen">
-      <canvas class="mt-play-canvas"></canvas>
+    <div class="screen mz-root mz-play">
+      <canvas class="mz-board" role="img" aria-label="${theme.title} ${episode.episodeNum}"></canvas>
 
-      <div class="mt-hud-bar">
-        <div class="mt-hud-left">
-          <button class="icon-btn mt-hud-back" type="button" aria-label="Back to Chapter">
-            ${ICONS.back}
-          </button>
-
-          <div class="mt-objective-pill" style="--obj-accent: ${theme.palette.accentColor};">
-            <span class="mt-ep-tag">${episode.chapterId}-${episode.episodeNum}</span>
-            ${
-              episode.mechanics.requiredItem
-                ? `<div class="mt-obj-step mt-req-step">
-                    <canvas class="mt-hud-prop" data-prop="${episode.mechanics.requiredItem}" width="32" height="32"></canvas>
-                    <span class="mt-obj-check">✓</span>
-                  </div>
-                  <span class="mt-obj-arrow">➜</span>`
-                : ''
-            }
-            <div class="mt-obj-step mt-goal-step">
-              <canvas class="mt-hud-prop" data-prop="${episode.goalProp}" width="32" height="32"></canvas>
-            </div>
-          </div>
-
-          <div class="mt-hud-stars" aria-label="Bonus Stars">
-            ${[0, 1, 2]
-              .map((i) => `<span class="mt-hud-star" data-star-idx="${i}">${ICONS.starEmpty}</span>`)
-              .join('')}
-          </div>
-
-          <div class="mt-rainbow-pill hidden" aria-label="Rainbow Power">
-            <span>🌈</span>
-            <div class="mt-rainbow-track"><div class="mt-rainbow-fill"></div></div>
-          </div>
+      <div class="mz-hud">
+        <button class="mz-btn" type="button" data-act="back" aria-label="Back to Chapter">${CONTROL_ICONS.back}</button>
+        <div class="mz-ribbon" role="group" aria-label="${episode.chapterId}-${episode.episodeNum}">
+          ${
+            wanted
+              ? `<span class="mz-aim" data-hud="wanted">${propSvg(wanted)}<span class="mz-aim-done">${CONTROL_ICONS.check}</span></span><span class="mz-aim-next">${CONTROL_ICONS.arrow}</span>`
+              : ''
+          }
+          <span class="mz-aim">${propSvg(episode.goalProp)}</span>
+          <span class="mz-ribbon-stars" data-hud="stars" role="img" aria-label="Bonus Stars">${starRow(0)}</span>
         </div>
-
-        <div class="mt-hud-right">
-          <button class="icon-btn mt-btn-hint" type="button" aria-label="Guide Butterfly Hint">✨</button>
-          <button class="icon-btn mt-btn-shuffle" type="button" aria-label="Shuffle Maze">🎲</button>
-          <button class="icon-btn mt-btn-story" type="button" aria-label="Replay Story">🎬</button>
-          <button class="icon-btn mt-btn-dpad ${prog0.dpadEnabled ? 'active' : ''}" type="button" aria-label="Toggle D-Pad">🕹️</button>
-          <button class="icon-btn mt-btn-music ${appState0.mazeTalesStoryMusic ? 'active' : ''}" type="button" aria-label="Toggle Story Music">
-            ${appState0.mazeTalesStoryMusic ? '🎵' : '🔇'}
-          </button>
+        <div class="mz-tools">
+          <button class="mz-btn mz-btn--hint" type="button" data-act="hint" aria-label="Guide Butterfly Hint">${OBJECT_ICONS.butterfly}</button>
+          <button class="mz-btn" type="button" data-act="shuffle" aria-label="Shuffle Maze">${CONTROL_ICONS.dice}</button>
+          <button class="mz-btn" type="button" data-act="story" aria-label="Replay Story">${CONTROL_ICONS.story}</button>
+          <button class="mz-btn mz-btn--toggle" type="button" data-act="dpad" aria-pressed="${dpadOn0}" aria-label="Toggle D-Pad">${CONTROL_ICONS.rose}</button>
+          <button class="mz-btn mz-btn--toggle" type="button" data-act="music" aria-pressed="${appState0.mazeTalesStoryMusic}" aria-label="Toggle Story Music">${appState0.mazeTalesStoryMusic ? CONTROL_ICONS.musicOn : CONTROL_ICONS.musicOff}</button>
         </div>
       </div>
 
-      <button class="mt-skip-pill" type="button" aria-label="Skip Story">
-        <span>${ICONS.play}</span>
-      </button>
+      <div class="mz-rainbow" data-hud="rainbow" role="img" aria-label="Rainbow Power" hidden><span class="mz-rainbow-fill"></span></div>
 
-      <div class="mt-dpad-pad ${prog0.dpadEnabled ? '' : 'hidden'}" aria-label="Directional Pad">
-        <button class="mt-dpad-btn up" data-dir="up" type="button" aria-label="Up">▲</button>
-        <div class="mt-dpad-mid">
-          <button class="mt-dpad-btn left" data-dir="left" type="button" aria-label="Left">◀</button>
-          <div class="mt-dpad-center"></div>
-          <button class="mt-dpad-btn right" data-dir="right" type="button" aria-label="Right">▶</button>
-        </div>
-        <button class="mt-dpad-btn down" data-dir="down" type="button" aria-label="Down">▼</button>
+      <button class="mz-btn mz-btn--main mz-skip" type="button" data-act="skip" aria-label="Skip Story">${CONTROL_ICONS.next}</button>
+
+      <div class="mz-rose" role="group" aria-label="Directional Pad" ${dpadOn0 ? '' : 'hidden'}>
+        ${PETALS.map(([dir, label]) => `<button class="mz-petal mz-petal--${dir}" type="button" data-dir="${dir}" aria-label="${label}">${CONTROL_ICONS.arrow}</button>`).join('')}
+        <span class="mz-rose-heart">${CONTROL_ICONS.rose}</span>
       </div>
-
-      <div class="mt-victory-layer hidden"></div>
     </div>
   `;
 
-  // Paint crisp HUD prop icons
-  container.querySelectorAll<HTMLCanvasElement>('.mt-hud-prop').forEach((c) => {
-    const prop = c.dataset.prop as PropId | undefined;
-    const ctx = c.getContext('2d');
-    if (prop && ctx) drawPropOnCanvas(ctx, prop, 16, 16, 24, 0);
-  });
+  const find = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
+  const root = find('.mz-play');
+  const canvas = find<HTMLCanvasElement>('.mz-board');
+  const hud = find('.mz-hud');
+  const skipBtn = find<HTMLButtonElement>('[data-act="skip"]');
+  const rose = find('.mz-rose');
+  const hintBtn = find('[data-act="hint"]');
+  const dpadBtn = find('[data-act="dpad"]');
+  const musicBtn = find('[data-act="music"]');
+  const rainbow = find('[data-hud="rainbow"]');
+  const rainbowFill = find('.mz-rainbow-fill');
+  const starsEl = find('[data-hud="stars"]');
+  const wantedEl = container.querySelector<HTMLElement>('[data-hud="wanted"]');
 
-  const canvas = container.querySelector<HTMLCanvasElement>('.mt-play-canvas')!;
-  const skipPill = container.querySelector<HTMLButtonElement>('.mt-skip-pill')!;
-  const dpadEl = container.querySelector<HTMLDivElement>('.mt-dpad-pad')!;
-  const victoryLayer = container.querySelector<HTMLDivElement>('.mt-victory-layer')!;
-  const hintBtn = container.querySelector<HTMLButtonElement>('.mt-btn-hint')!;
-  const dpadToggleBtn = container.querySelector<HTMLButtonElement>('.mt-btn-dpad')!;
-  const musicToggleBtn = container.querySelector<HTMLButtonElement>('.mt-btn-music')!;
-  const rainbowPill = container.querySelector<HTMLDivElement>('.mt-rainbow-pill')!;
-  const rainbowFill = container.querySelector<HTMLDivElement>('.mt-rainbow-fill')!;
-
-  const renderer = new MazeCanvasRenderer(canvas);
+  const renderer = new MazeCanvasRenderer(canvas, getTheme() === 'dark', calmQuery.matches);
   const handleResize = () => {
     renderer.resize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
   };
   handleResize();
   window.addEventListener('resize', handleResize);
+  const refreshLook = () => renderer.setLook(getTheme() === 'dark', calmQuery.matches);
+  const unsubTheme = subscribeTheme(refreshLook);
+  calmQuery.addEventListener('change', refreshLook);
 
-  // Start adaptive chapter story music immediately!
   storyMusic.start(episode.chapterId, episode.story.introMood, appState0.mazeTalesStoryMusic);
 
-  const updateHudProgress = () => {
-    const reqStep = container.querySelector<HTMLElement>('.mt-req-step');
-    if (reqStep && state.maze.requiredItem) {
-      reqStep.classList.toggle('done', state.maze.requiredItem.collected);
+  let shownStars = 0;
+  let shownRainbow = -1;
+  const updateHud = (dpadWanted: boolean) => {
+    if (wantedEl && state.maze.requiredItem) wantedEl.classList.toggle('is-done', state.maze.requiredItem.collected);
+
+    const total = state.maze.bonuses.length;
+    let got = 0;
+    for (const bonus of state.maze.bonuses) if (bonus.collected) got++;
+    // A maze without extras is worth one star; otherwise the row shows what the goal would pay now.
+    const lit = total === 0 ? 1 : got >= total ? 3 : got >= Math.ceil(total / 2) ? 2 : 0;
+    if (lit !== shownStars) {
+      shownStars = lit;
+      starsEl.innerHTML = starRow(lit);
     }
 
-    const totalB = state.maze.bonuses.length;
-    const gotB = state.maze.bonuses.filter((b) => b.collected).length;
-    // Live preview of how many stars player will earn upon reaching goal
-    let litStars = 1; // Finishing always gives 1 star, show live bonus slots filling!
-    if (totalB > 0) {
-      litStars = gotB >= totalB ? 3 : gotB >= Math.ceil(totalB / 2) ? 2 : 0;
-    }
-    container.querySelectorAll<HTMLElement>('.mt-hud-star').forEach((el) => {
-      const idx = Number(el.dataset.starIdx);
-      const filled = idx < litStars;
-      if (el.dataset.filled !== String(filled)) {
-        el.dataset.filled = String(filled);
-        el.innerHTML = filled ? ICONS.starFilled : ICONS.starEmpty;
+    const playing = state.phase === 'playing';
+    root.classList.toggle('is-telling', !playing);
+    skipBtn.hidden = state.phase !== 'intro';
+    rose.hidden = !playing || !dpadWanted;
+    hintBtn.classList.toggle('is-calling', playing && state.idleTimer > 7.5);
+
+    const power = playing && state.rainbowTimer > 0;
+    rainbow.hidden = !power;
+    if (power) {
+      const left = Math.round(Math.max(0, Math.min(1, state.rainbowTimer / Math.max(1, state.rainbowMaxDuration))) * 200) / 200;
+      if (left !== shownRainbow) {
+        shownRainbow = left;
+        rainbowFill.style.transform = `scaleX(${left})`;
       }
-    });
-
-    skipPill.classList.toggle('hidden', state.phase !== 'intro');
-    const dpadWanted = appStore.getProfile(profileId).mazeTales.dpadEnabled;
-    dpadEl.classList.toggle('hidden', state.phase !== 'playing' || !dpadWanted);
-    hintBtn.classList.toggle('glow', state.phase === 'playing' && state.idleTimer > 7.5);
-
-    const rainbowActive = state.phase === 'playing' && state.rainbowTimer > 0;
-    rainbowPill.classList.toggle('hidden', !rainbowActive);
-    if (rainbowActive) {
-      const pct = Math.max(0, Math.min(100, (state.rainbowTimer / Math.max(1, state.rainbowMaxDuration)) * 100));
-      rainbowFill.style.width = `${pct.toFixed(1)}%`;
     }
   };
 
@@ -274,20 +246,13 @@ export function mountMazePlayView({
           break;
         case 'story_beat':
           audioManager.playStoryBeat(ev.mood);
-          if (ev.mood === 'cliffhanger') {
-            storyMusic.setChapterAndMood(episode.chapterId, 'cliffhanger');
-          }
+          if (ev.mood === 'cliffhanger') storyMusic.setChapterAndMood(episode.chapterId, 'cliffhanger');
           break;
         case 'phase_change':
-          if (ev.phase === 'intro') {
-            storyMusic.setChapterAndMood(episode.chapterId, episode.story.introMood);
-          } else if (ev.phase === 'playing') {
-            storyMusic.setChapterAndMood(episode.chapterId, 'explore');
-          } else if (ev.phase === 'outro') {
-            storyMusic.setChapterAndMood(episode.chapterId, 'outro_happy');
-          } else if (ev.phase === 'victory') {
-            showVictoryOverlay();
-          }
+          if (ev.phase === 'intro') storyMusic.setChapterAndMood(episode.chapterId, episode.story.introMood);
+          else if (ev.phase === 'playing') storyMusic.setChapterAndMood(episode.chapterId, 'explore');
+          else if (ev.phase === 'outro') storyMusic.setChapterAndMood(episode.chapterId, 'outro_happy');
+          else if (ev.phase === 'victory') showVictory();
           break;
         case 'episode_complete':
           audioManager.playVictory();
@@ -296,9 +261,22 @@ export function mountMazePlayView({
     }
   };
 
-  const showVictoryOverlay = () => {
-    if (victoryShown || unmounted) return;
-    victoryShown = true;
+  const skipStory = () => {
+    const events: MazeEvent[] = [];
+    skipIntroCutscene(state, events);
+    processEvents(events);
+  };
+
+  const freshMaze = () => {
+    closeVictory?.();
+    shuffleNonce++;
+    dragTarget = null;
+    state = createFreshState(true);
+    storyMusic.setChapterAndMood(episode.chapterId, 'explore');
+  };
+
+  const showVictory = () => {
+    if (closeVictory || unmounted) return;
 
     const result = appStore.recordMazeTalesRun(
       profileId,
@@ -308,15 +286,11 @@ export function mountMazePlayView({
       state.starsEarned,
       theme.hatId
     );
+    const next =
+      getNextEpisodeInChapter(episode.levelId) ??
+      EPISODES.find((e) => e.chapterId === episode.chapterId + 1 && e.episodeNum === 1) ??
+      null;
 
-    const nextInChapter = getNextEpisodeInChapter(episode.levelId);
-    const nextChapterEp =
-      !nextInChapter && episode.chapterId < 8
-        ? EPISODES.find((e) => e.chapterId === episode.chapterId + 1 && e.episodeNum === 1) ?? null
-        : null;
-    const nextTarget = nextInChapter ?? nextChapterEp;
-
-    // Play star pop sequence + capsule celebration if a Chapter Hat was gifted!
     for (let i = 0; i < state.starsEarned; i++) {
       window.setTimeout(() => {
         if (!unmounted) audioManager.playStar(i);
@@ -328,197 +302,174 @@ export function mountMazePlayView({
       }, 900);
     }
 
-    victoryLayer.classList.remove('hidden');
-    victoryLayer.innerHTML = `
-      <div class="mt-victory-card" style="--ch-grad: ${theme.palette.cardGradient}; --ch-accent: ${theme.palette.accentColor};">
-        <div class="mt-victory-sticker-wrap">
-          <canvas class="mt-victory-sticker-canvas" width="320" height="175"></canvas>
-          ${result.isNewSticker ? '<span class="mt-new-sticker-badge">📖 ✨</span>' : ''}
+    const layer = document.createElement('div');
+    layer.className = 'mz-veil';
+    layer.innerHTML = `
+      <div class="mz-win" role="dialog" aria-modal="true" aria-label="${theme.title}" tabindex="-1">
+        <div class="mz-plate mz-win-plate">
+          <canvas class="mz-win-stage" role="img" aria-label="${theme.title}"></canvas>
+          ${result.isNewSticker ? `<span class="mz-win-new">${OBJECT_ICONS.book}</span>` : ''}
         </div>
-
-        <div class="mt-victory-stars">
-          ${[1, 2, 3]
-            .map(
-              (n) =>
-                `<span class="victory-star ${n <= state.starsEarned ? 'earned' : ''}">${
-                  n <= state.starsEarned ? ICONS.starFilled : ICONS.starEmpty
-                }</span>`
-            )
-            .join('')}
-        </div>
-
+        <div class="mz-win-stars" role="img" aria-label="${state.starsEarned} / 3">${starRow(state.starsEarned)}</div>
         ${
           result.unlockedHatId
-            ? `<div class="mt-hat-gift-box">
-                <div class="mt-hat-gift-friend">${renderFriendMiniSvg(theme.friendId)}</div>
-                <div class="mt-hat-gift-icon">${renderMazeHatSvg(result.unlockedHatId)}</div>
-                <button class="mt-wear-hat-btn" type="button" data-hat="${result.unlockedHatId}">
-                  <span>👑</span>
-                  <span>✓</span>
-                </button>
+            ? `<div class="mz-gift">
+                <span class="mz-gift-friend">${friendSvg(theme.friendId, 'celebrate')}</span>
+                <span class="mz-gift-hat">${hatSvg(result.unlockedHatId)}</span>
+                <button class="mz-btn mz-btn--main" type="button" data-act="wear" aria-label="Wear Hat">${CONTROL_ICONS.check}</button>
               </div>`
             : ''
         }
-
-        <div class="mt-victory-actions">
-          <button class="mt-vic-btn mt-vic-map" type="button" aria-label="Chapter Map">
-            ${ICONS.home}
-          </button>
-          <button class="mt-vic-btn mt-vic-replay" type="button" aria-label="Replay">
-            ${ICONS.replay}
-          </button>
-          <button class="mt-vic-btn mt-vic-shuffle" type="button" aria-label="Play Fresh Shuffled Maze">
-            🎲
-          </button>
-          ${
-            nextTarget
-              ? `<button class="mt-vic-btn primary mt-vic-next" type="button" aria-label="Next Episode">
-                  ${ICONS.next}
-                </button>`
-              : ''
-          }
+        <div class="mz-win-actions">
+          <button class="mz-btn mz-btn--big" type="button" data-act="map" aria-label="Chapter Map">${CONTROL_ICONS.home}</button>
+          <button class="mz-btn mz-btn--big" type="button" data-act="replay" aria-label="Replay">${CONTROL_ICONS.replay}</button>
+          <button class="mz-btn mz-btn--big" type="button" data-act="again" aria-label="Play Fresh Shuffled Maze">${CONTROL_ICONS.dice}</button>
+          ${next ? `<button class="mz-btn mz-btn--big mz-btn--main" type="button" data-act="next" aria-label="Next Episode">${CONTROL_ICONS.next}</button>` : ''}
         </div>
       </div>
     `;
+    root.append(layer);
+    hud.inert = true;
 
-    // Animate sticker preview canvas inside victory modal
-    const sCanvas = victoryLayer.querySelector<HTMLCanvasElement>('.mt-victory-sticker-canvas');
-    const sCtx = sCanvas?.getContext('2d');
-    if (sCanvas && sCtx) {
-      const startMs = performance.now();
-      const tickSticker = (now: number) => {
-        if (unmounted || !victoryShown) return;
-        const elapsed = (now - startMs) * 0.001;
-        const hat = appStore.getProfile(profileId).mazeTales.selectedHatId;
-        drawStoryVignette(sCtx, sCanvas.width, sCanvas.height, {
-          profileId,
-          hatId: hat,
-          episode,
-          mode: 'outro',
-          progress: Math.min(1, (elapsed % 3.2) / 2.2),
-          time: elapsed,
-        });
-        victoryRafId = requestAnimationFrame(tickSticker);
-      };
-      victoryRafId = requestAnimationFrame(tickSticker);
-    }
-
-    victoryLayer.querySelector<HTMLButtonElement>('.mt-wear-hat-btn')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget as HTMLButtonElement;
-      const hatId = btn.dataset.hat;
-      if (!hatId) return;
-      appStore.setMazeTalesHat(profileId, hatId);
-      state.hatId = hatId;
-      audioManager.playStickerPop();
-      btn.classList.add('worn');
-    });
-
-    victoryLayer.querySelector('.mt-vic-map')?.addEventListener('click', () => {
+    const toMap = () => {
       audioManager.playTap();
       onBackToMap(episode.chapterId);
+    };
+    const letGo = holdFocus(layer.querySelector<HTMLElement>('.mz-win')!, toMap);
+
+    const picture = layer.querySelector<HTMLCanvasElement>('.mz-win-stage')!;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    let stage: StoryStage | null = null;
+    let pictureRaf = 0;
+    const startMs = performance.now();
+    const drawPicture = (now: number) => {
+      const ctx = picture.getContext('2d', { alpha: false });
+      const w = picture.clientWidth;
+      const h = picture.clientHeight;
+      if (!ctx || !w || !h || !stage) return;
+      if (picture.width !== Math.round(w * dpr)) {
+        picture.width = Math.round(w * dpr);
+        picture.height = Math.round(h * dpr);
+      }
+      const t = (now - startMs) * 0.001;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      stage.paint(ctx, w, h, {
+        profileId,
+        hatId: state.hatId,
+        episode,
+        mode: 'outro',
+        progress: calmQuery.matches ? 1 : Math.min(1, (t % 3.2) / 2.2),
+        time: t,
+      });
+      if (!calmQuery.matches) pictureRaf = requestAnimationFrame(drawPicture);
+    };
+    const startPicture = () => {
+      cancelAnimationFrame(pictureRaf);
+      stage?.release();
+      stage = new StoryStage(dpr, getTheme() === 'dark', calmQuery.matches);
+      drawPicture(performance.now());
+    };
+    startPicture();
+    const unsubPicture = subscribeTheme(startPicture);
+
+    layer.addEventListener('click', (e) => {
+      const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
+      switch (button?.dataset.act) {
+        case 'wear':
+          if (!result.unlockedHatId) return;
+          appStore.setMazeTalesHat(profileId, result.unlockedHatId);
+          state.hatId = result.unlockedHatId;
+          audioManager.playStickerPop();
+          button.classList.add('is-worn');
+          if (calmQuery.matches) startPicture();
+          break;
+        case 'map':
+          toMap();
+          break;
+        case 'replay':
+          audioManager.playTap();
+          onReplay();
+          break;
+        case 'again':
+          audioManager.playTap();
+          freshMaze();
+          break;
+        case 'next':
+          audioManager.playTap();
+          if (next) onNextLevel(next.levelId);
+          break;
+      }
     });
 
-    victoryLayer.querySelector('.mt-vic-replay')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onReplay();
-    });
-
-    victoryLayer.querySelector('.mt-vic-shuffle')?.addEventListener('click', () => {
-      audioManager.playTap();
-      cancelAnimationFrame(victoryRafId);
-      victoryShown = false;
-      victoryLayer.classList.add('hidden');
-      shuffleNonce++;
-      state = createFreshState(true);
-      storyMusic.setChapterAndMood(episode.chapterId, 'explore');
-      updateHudProgress();
-    });
-
-    victoryLayer.querySelector('.mt-vic-next')?.addEventListener('click', () => {
-      audioManager.playTap();
-      if (nextTarget) onNextLevel(nextTarget.levelId);
-    });
+    closeVictory = () => {
+      closeVictory = null;
+      cancelAnimationFrame(pictureRaf);
+      unsubPicture();
+      stage?.release();
+      stage = null;
+      picture.width = 0;
+      letGo();
+      layer.remove();
+      hud.inert = false;
+    };
   };
 
-  // ---- HUD Button Listeners ----
-  container.querySelector('.mt-hud-back')?.addEventListener('click', () => {
-    audioManager.playTap();
-    onBackToMap(episode.chapterId);
-  });
-
-  skipPill.addEventListener('click', () => {
+  root.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+    if (!button || button.closest('.mz-veil')) return;
     audioManager.unlock();
-    audioManager.playTap();
-    const evs: MazeEvent[] = [];
-    skipIntroCutscene(state, evs);
-    processEvents(evs);
-    updateHudProgress();
-  });
-
-  hintBtn.addEventListener('click', () => {
-    audioManager.unlock();
-    const evs: MazeEvent[] = [];
-    triggerGuideButterfly(state, evs, false);
-    processEvents(evs);
-  });
-
-  container.querySelector('.mt-btn-shuffle')?.addEventListener('click', () => {
-    audioManager.unlock();
-    audioManager.playPowerUp();
-    cancelAnimationFrame(victoryRafId);
-    victoryShown = false;
-    victoryLayer.classList.add('hidden');
-    shuffleNonce++;
-    dragTarget = null;
-    state = createFreshState(true); // Instant fresh corridors, no intro replay!
-    storyMusic.setChapterAndMood(episode.chapterId, 'explore');
-    updateHudProgress();
-  });
-
-  container.querySelector('.mt-btn-story')?.addEventListener('click', () => {
-    audioManager.unlock();
-    audioManager.playTap();
-    if (state.phase === 'playing') {
-      const evs: MazeEvent[] = [];
-      replayIntroCutscene(state, evs);
-      processEvents(evs);
-      updateHudProgress();
+    switch (button.dataset.act) {
+      case 'back':
+        audioManager.playTap();
+        onBackToMap(episode.chapterId);
+        break;
+      case 'skip':
+        audioManager.playTap();
+        skipStory();
+        break;
+      case 'hint': {
+        const events: MazeEvent[] = [];
+        triggerGuideButterfly(state, events, false);
+        processEvents(events);
+        break;
+      }
+      case 'shuffle':
+        audioManager.playPowerUp();
+        freshMaze();
+        break;
+      case 'story':
+        audioManager.playTap();
+        if (state.phase === 'playing') {
+          const events: MazeEvent[] = [];
+          replayIntroCutscene(state, events);
+          processEvents(events);
+        }
+        break;
+      case 'dpad': {
+        audioManager.playTap();
+        const next = !appStore.getProfile(profileId).mazeTales.dpadEnabled;
+        appStore.setMazeTalesDpad(profileId, next);
+        dpadBtn.setAttribute('aria-pressed', String(next));
+        break;
+      }
+      case 'music': {
+        const next = !appStore.getState().mazeTalesStoryMusic;
+        appStore.setMazeTalesStoryMusic(next);
+        audioManager.playTap();
+        break;
+      }
     }
   });
 
-  dpadToggleBtn.addEventListener('click', () => {
-    audioManager.unlock();
-    audioManager.playTap();
-    const next = !appStore.getProfile(profileId).mazeTales.dpadEnabled;
-    appStore.setMazeTalesDpad(profileId, next);
-    dpadToggleBtn.classList.toggle('active', next);
-    dpadEl.classList.toggle('hidden', !next);
-  });
-
-  musicToggleBtn.addEventListener('click', () => {
-    audioManager.unlock();
-    const next = !appStore.getState().mazeTalesStoryMusic;
-    appStore.setMazeTalesStoryMusic(next);
-    storyMusic.setEnabled(next);
-    musicToggleBtn.classList.toggle('active', next);
-    musicToggleBtn.textContent = next ? '🎵' : '🔇';
-    audioManager.playTap();
-  });
-
-  // ---- Canvas Pointer Controls (Smart Finger-Follow + Tap-to-Go + Intro Skip) ----
-  const onCanvasPointerDown = (e: PointerEvent) => {
+  const onPointerDown = (e: PointerEvent) => {
     e.preventDefault();
     audioManager.unlock();
     if (state.phase === 'intro') {
-      const evs: MazeEvent[] = [];
-      skipIntroCutscene(state, evs);
-      processEvents(evs);
+      skipStory();
       audioManager.playTap();
-      updateHudProgress();
       return;
     }
     if (state.phase !== 'playing') return;
-
     activePointerId = e.pointerId;
     pointerDownX = e.clientX;
     pointerDownY = e.clientY;
@@ -527,187 +478,132 @@ export function mountMazePlayView({
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic events without pointer capture
+      // Synthetic events carry no capturable pointer.
     }
     dragTarget = renderer.clientToCell(e.clientX, e.clientY);
   };
 
-  const onCanvasPointerMove = (e: PointerEvent) => {
+  const onPointerMove = (e: PointerEvent) => {
     if (activePointerId !== e.pointerId) return;
     e.preventDefault();
-    pointerMovedDist = Math.max(
-      pointerMovedDist,
-      Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY)
-    );
-    if (state.phase === 'playing') {
-      dragTarget = renderer.clientToCell(e.clientX, e.clientY);
-    }
+    pointerMovedDist = Math.max(pointerMovedDist, Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY));
+    if (state.phase === 'playing') dragTarget = renderer.clientToCell(e.clientX, e.clientY);
   };
 
-  const onCanvasPointerUp = (e: PointerEvent) => {
+  const onPointerUp = (e: PointerEvent) => {
     if (activePointerId !== e.pointerId) return;
-    const elapsedMs = performance.now() - pointerDownTime;
-    const cellPt = renderer.clientToCell(e.clientX, e.clientY);
+    const heldMs = performance.now() - pointerDownTime;
+    const point = renderer.clientToCell(e.clientX, e.clientY);
     activePointerId = null;
     dragTarget = null;
-
-    // Quick crisp tap -> Tap-to-Go shortest path walk!
-    if (state.phase === 'playing' && pointerMovedDist < 18 && elapsedMs < 360) {
-      const tapped = { c: Math.floor(cellPt.x), r: Math.floor(cellPt.y) };
-      if (setTapTarget(state, tapped)) {
-        audioManager.playTap();
-      }
+    if (state.phase === 'playing' && pointerMovedDist < 18 && heldMs < 360) {
+      if (setTapTarget(state, { c: Math.floor(point.x), r: Math.floor(point.y) })) audioManager.playTap();
     }
   };
 
-  canvas.addEventListener('pointerdown', onCanvasPointerDown);
-  canvas.addEventListener('pointermove', onCanvasPointerMove);
-  canvas.addEventListener('pointerup', onCanvasPointerUp);
-  canvas.addEventListener('pointercancel', onCanvasPointerUp);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerUp);
 
-  // ---- On-Screen D-Pad Controls ----
-  dpadEl.querySelectorAll<HTMLButtonElement>('.mt-dpad-btn').forEach((btn) => {
-    const dir = btn.dataset.dir as Direction;
-    const startHold = (e: PointerEvent) => {
+  rose.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((petal) => {
+    const dir = petal.dataset.dir as Direction;
+    const release = () => {
+      if (dpadDir === dir) dpadDir = null;
+      petal.classList.remove('is-down');
+    };
+    petal.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       audioManager.unlock();
-      if (state.phase === 'intro') {
-        const evs: MazeEvent[] = [];
-        skipIntroCutscene(state, evs);
-        processEvents(evs);
-      }
+      if (state.phase === 'intro') skipStory();
       dpadDir = dir;
-      btn.classList.add('pressed');
-    };
-    const endHold = () => {
-      if (dpadDir === dir) dpadDir = null;
-      btn.classList.remove('pressed');
-    };
-    btn.addEventListener('pointerdown', startHold);
-    btn.addEventListener('pointerup', endHold);
-    btn.addEventListener('pointerleave', endHold);
-    btn.addEventListener('pointercancel', endHold);
+      petal.classList.add('is-down');
+    });
+    petal.addEventListener('pointerup', release);
+    petal.addEventListener('pointerleave', release);
+    petal.addEventListener('pointercancel', release);
   });
 
-  // ---- Keyboard Controls (Desktop playtesting) ----
-  const keyToDir = (key: string): Direction | null => {
-    switch (key) {
-      case 'ArrowUp':
-      case 'w':
-      case 'W':
-        return 'up';
-      case 'ArrowDown':
-      case 's':
-      case 'S':
-        return 'down';
-      case 'ArrowLeft':
-      case 'a':
-      case 'A':
-        return 'left';
-      case 'ArrowRight':
-      case 'd':
-      case 'D':
-        return 'right';
-      default:
-        return null;
-    }
-  };
-
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === ' ' || e.key === 'Enter') {
-      if (state.phase === 'intro') {
-        e.preventDefault();
-        const evs: MazeEvent[] = [];
-        skipIntroCutscene(state, evs);
-        processEvents(evs);
-        return;
-      }
-    }
-    if (e.key === 'h' || e.key === 'H') {
-      const evs: MazeEvent[] = [];
-      triggerGuideButterfly(state, evs, false);
-      processEvents(evs);
+    if (closeVictory) return;
+    if ((e.key === ' ' || e.key === 'Enter') && state.phase === 'intro' && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+      skipStory();
       return;
     }
-    const dir = keyToDir(e.key);
-    if (dir) {
-      e.preventDefault();
-      audioManager.unlock();
-      if (state.phase === 'intro') {
-        const evs: MazeEvent[] = [];
-        skipIntroCutscene(state, evs);
-        processEvents(evs);
-      }
-      heldKeys.add(dir);
+    if (e.key === 'h' || e.key === 'H') {
+      const events: MazeEvent[] = [];
+      triggerGuideButterfly(state, events, false);
+      processEvents(events);
+      return;
     }
+    const dir = KEY_DIRECTION[e.key.toLowerCase()];
+    if (!dir) return;
+    e.preventDefault();
+    audioManager.unlock();
+    if (state.phase === 'intro') skipStory();
+    heldKeys.add(dir);
   };
 
   const onKeyUp = (e: KeyboardEvent) => {
-    const dir = keyToDir(e.key);
+    const dir = KEY_DIRECTION[e.key.toLowerCase()];
     if (dir) heldKeys.delete(dir);
   };
 
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
-  // Sync live settings changes (e.g. if toggled in Parent Gate or store)
-  const unsubStore = appStore.subscribe((nextState) => {
-    state.toddlerAssist = nextState.mazeTalesToddlerAssist;
-    state.hatId = nextState.profiles[profileId].mazeTales.selectedHatId;
-    storyMusic.setEnabled(nextState.mazeTalesStoryMusic);
+  let musicShown = appState0.mazeTalesStoryMusic;
+  const unsubStore = appStore.subscribe((next) => {
+    state.toddlerAssist = next.mazeTalesToddlerAssist;
+    state.hatId = next.profiles[profileId].mazeTales.selectedHatId;
+    storyMusic.setEnabled(next.mazeTalesStoryMusic);
+    if (next.mazeTalesStoryMusic !== musicShown) {
+      musicShown = next.mazeTalesStoryMusic;
+      musicBtn.innerHTML = musicShown ? CONTROL_ICONS.musicOn : CONTROL_ICONS.musicOff;
+      musicBtn.setAttribute('aria-pressed', String(musicShown));
+    }
   });
 
-  // ---- Main 60fps Game & Storybook Animation Loop ----
-  updateHudProgress();
   const loop = (nowMs: number) => {
     if (unmounted) return;
     const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) * 0.001));
     lastFrameMs = nowMs;
 
-    const keyboardDir = heldKeys.size > 0 ? Array.from(heldKeys)[heldKeys.size - 1] : null;
-    const dirInput = dpadDir ?? keyboardDir;
+    let dirInput = dpadDir;
+    if (!dirInput) for (const dir of heldKeys) dirInput = dir;
 
     const events = stepMazeEngine(state, dt, { dragTarget, dirInput });
-    if (events.length > 0) {
-      processEvents(events);
-    }
+    if (events.length > 0) processEvents(events);
 
-    // Adaptive live story music mood: Rainbow Power > Chase Tension > Near Goal > Explore!
     if (state.phase === 'playing') {
-      const desiredMood: StoryMusicMood =
-        state.rainbowTimer > 0
-          ? 'rainbow_power'
-          : state.chaserThreat
-            ? 'chase'
-            : state.nearGoal
-              ? 'near_goal'
-              : 'explore';
-      if (desiredMood !== lastPlayMood) {
-        lastPlayMood = desiredMood;
-        storyMusic.setChapterAndMood(episode.chapterId, desiredMood);
+      const mood: StoryMusicMood =
+        state.rainbowTimer > 0 ? 'rainbow_power' : state.chaserThreat ? 'chase' : state.nearGoal ? 'near_goal' : 'explore';
+      if (mood !== lastPlayMood) {
+        lastPlayMood = mood;
+        storyMusic.setChapterAndMood(episode.chapterId, mood);
       }
     }
 
-    updateHudProgress();
-    const dpadOn = appStore.getProfile(profileId).mazeTales.dpadEnabled;
-    renderer.render(state, { hasDpad: dpadOn, dragTarget });
-
+    const hasDpad = appStore.getProfile(profileId).mazeTales.dpadEnabled;
+    updateHud(hasDpad);
+    renderer.render(state, { hasDpad, dragTarget });
     rafId = requestAnimationFrame(loop);
   };
 
+  updateHud(dpadOn0);
   rafId = requestAnimationFrame(loop);
 
   return () => {
     unmounted = true;
     cancelAnimationFrame(rafId);
-    cancelAnimationFrame(victoryRafId);
+    closeVictory?.();
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
-    canvas.removeEventListener('pointerdown', onCanvasPointerDown);
-    canvas.removeEventListener('pointermove', onCanvasPointerMove);
-    canvas.removeEventListener('pointerup', onCanvasPointerUp);
-    canvas.removeEventListener('pointercancel', onCanvasPointerUp);
+    calmQuery.removeEventListener('change', refreshLook);
+    unsubTheme();
     unsubStore();
+    renderer.release();
   };
 }

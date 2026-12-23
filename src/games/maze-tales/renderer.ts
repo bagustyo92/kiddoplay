@@ -1,20 +1,62 @@
-import { cellKey, sameCell } from './generator';
+import type { Mood, Step } from './castArt';
+import { alertBadge, dashMark, napShapes, puzzledBadge } from './critterArt';
+import { cellKey } from './generator';
+import { paintMaze } from './mazeArt';
 import {
-  drawCritterOnCanvas,
-  drawFriendOnCanvas,
-  drawHeroOnCanvas,
-  drawPropOnCanvas,
-  drawStoryVignette,
-  traceStarPath,
-} from './illustrations';
-import type { GateColor, MazeRuntimeState } from './types';
+  bridgeShapes,
+  butterflyShapes,
+  gateShapes,
+  keyShapes,
+  pawShapes,
+  portalRing,
+  portalSwirl,
+  powerAura,
+  powerStar,
+  propShapes,
+  starShapes,
+  switchShapes,
+} from './propArt';
+import { paintScenery } from './scenery';
+import { circle, ellipse, mix, placed, star, type Shape } from './shapes';
+import { SpriteCache, type Facing } from './sprites';
+import { StoryStage, type StoryBeat } from './storyScene';
+import type { AmbientKind, Direction, GeneratedMaze, MazeChaser, MazeRuntimeState } from './types';
 
-const GATE_COLORS: Record<GateColor, { main: string; stroke: string; glow: string }> = {
-  gold: { main: '#FFD93D', stroke: '#B87600', glow: 'rgba(255, 217, 61, 0.45)' },
-  coral: { main: '#FF6B8A', stroke: '#B8294A', glow: 'rgba(255, 107, 138, 0.45)' },
-  aqua: { main: '#38BDF8', stroke: '#0369A1', glow: 'rgba(56, 189, 248, 0.48)' },
-  violet: { main: '#C084FC', stroke: '#6B21A8', glow: 'rgba(192, 132, 252, 0.48)' },
+const RAINBOW = ['#FF5E7E', '#FFB52E', '#FFE34D', '#5FCB6E', '#46B4F0', '#A77BF0'];
+
+const FACING: Record<Direction, Facing> = { up: 'back', down: 'front', left: 'left', right: 'right' };
+const TURN: Record<Direction, number> = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
+const STRIDE: readonly Step[] = [1, 0, 2, 0];
+
+/** Same paper and ink as --mz-surface and --mz-line in styles.css. */
+const PAGE = {
+  light: { paper: '#FFFAEC', line: '#927551', mount: '#8A3B2E', mountEdge: '#4E1A12', stitch: '#F0B9A6', wash: '#F6EAD0' },
+  dark: { paper: '#352B40', line: '#94829A', mount: '#B9604E', mountEdge: '#4A1D14', stitch: '#F6CDBE', wash: '#231C2B' },
 };
+
+const DRIFT: Record<AmbientKind, Shape[]> = {
+  petals: [{ d: 'M-7 2C-6 -6 3 -9 8 -5C7 3 0 8 -7 2Z', fill: '#FFB3D2', stroke: '#C8588E', width: 1.4 }],
+  pollen: [{ d: circle(0, 0, 5), fill: '#FFE48A', stroke: '#C98216', width: 1.4 }],
+  bubbles: [{ d: circle(0, 0, 8), stroke: '#FFFFFF', width: 1.8 }, { d: 'M-4 -3C-3 -5 -1 -6 1 -6', stroke: '#FFFFFF', width: 2 }],
+  sprinkles: [{ d: 'M-5 3L5 -3', stroke: '#8A2354', width: 6 }, { d: 'M-5 3L5 -3', stroke: '#FFE27A', width: 3.4 }],
+  snow: [{ d: circle(0, 0, 5), fill: '#FFFFFF', stroke: '#9CC6E8', width: 1.2 }],
+  fireflies: [{ d: circle(0, 0, 11), fill: '#FFEF7A', alpha: 0.3 }, { d: circle(0, 0, 4), fill: '#FFF6B8' }],
+  sparkles: [{ d: star(0, 0, 9, 0.36, 4), fill: '#FFFFFF' }],
+  stars: [{ d: star(0, 0, 9, 0.36, 4), fill: '#FFF1B0' }],
+};
+
+const cushion = (ready: boolean, night: boolean): Shape[] => [
+  ...(ready ? [{ d: star(0, 4, 25, 0.8, 12), fill: night ? '#EDC65A' : '#FFE681', alpha: 0.85 }] : []),
+  { d: ellipse(0, 11, 20, 11), fill: ready ? '#F2B93B' : '#A9A0B4', stroke: ready ? '#855000' : '#5C5168', width: 2.4 },
+  { d: ellipse(0, 8, 16.6, 7.6), fill: ready ? '#FFDC78' : '#C9C2D2' },
+];
+
+const spark = (): Shape[] => [{ d: star(0, 0, 12, 0.42, 4), fill: '#FFF6C4', stroke: '#D9A21B', width: 2.4 }];
+
+const glimpse = (shy: boolean): Shape[] => [
+  { d: ellipse(-9, 0, 6.4, 7.4) + ellipse(9, 0, 6.4, 7.4), fill: shy ? '#B9D9FF' : '#FFF38C' },
+  { d: circle(-8, 1, 2.6) + circle(8, 1, 2.6), fill: '#2A1C22' },
+];
 
 export interface BoardMetrics {
   originX: number;
@@ -22,1018 +64,662 @@ export interface BoardMetrics {
   cellSize: number;
   boardW: number;
   boardH: number;
-  width: number;
-  height: number;
 }
 
-interface AmbientParticle {
+interface Drift {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  size: number;
+  k: number;
   phase: number;
-  color: string;
+}
+
+const canvasOf = (w: number, h: number): HTMLCanvasElement => {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w));
+  canvas.height = Math.max(1, Math.round(h));
+  return canvas;
+};
+
+const drop = (canvas: HTMLCanvasElement | null): void => {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+};
+
+/** Fog resolution, in pixels per cell. It is blurred on purpose. */
+const FOG = 12;
+
+export interface RenderOptions {
+  hasDpad: boolean;
+  dragTarget: { x: number; y: number } | null;
 }
 
 export class MazeCanvasRenderer {
-  private canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
+  private readonly ctx: CanvasRenderingContext2D;
   private width = 1;
   private height = 1;
   private dpr = 1;
-  private metrics: BoardMetrics = {
-    originX: 0,
-    originY: 0,
-    cellSize: 48,
-    boardW: 240,
-    boardH: 240,
-    width: 1,
-    height: 1,
-  };
-  private ambient: AmbientParticle[] = [];
-  private lastAmbientChapter = -1;
+  private metrics: BoardMetrics = { originX: 0, originY: 0, cellSize: 48, boardW: 240, boardH: 240 };
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas;
-    const ctx = canvas.getContext('2d');
+  private sprites: SpriteCache | null = null;
+  private stage: StoryStage | null = null;
+  private scene: HTMLCanvasElement | null = null;
+  private sceneMaze: GeneratedMaze | null = null;
+  private sceneDpad = false;
+  private dimmed = 0;
+  private chores: Array<() => void> = [];
+  private frozen = false;
+
+  private fogFrame: HTMLCanvasElement | null = null;
+  private fogBase: HTMLCanvasElement | null = null;
+  private fogHole: HTMLCanvasElement | null = null;
+  private glow: HTMLCanvasElement | null = null;
+  private litCount = -1;
+
+  private readonly drift: Drift[] = Array.from({ length: 16 }, (_, i) => ({
+    x: ((i * 73) % 100) / 100,
+    y: ((i * 41) % 100) / 100,
+    vx: (i % 2 === 0 ? 1 : -1) * (0.012 + (i % 4) * 0.005),
+    vy: 0.015 + (i % 3) * 0.008,
+    k: 0.7 + (i % 4) * 0.2,
+    phase: i * 0.9,
+  }));
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private night: boolean,
+    private calm: boolean
+  ) {
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     this.ctx = ctx;
   }
 
   resize(width: number, height: number): void {
-    this.width = Math.max(1, Math.floor(width));
-    this.height = Math.max(1, Math.floor(height));
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
-    this.canvas.style.width = `${this.width}px`;
-    this.canvas.style.height = `${this.height}px`;
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (w === this.width && h === this.height && dpr === this.dpr) return;
+    this.width = w;
+    this.height = h;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
+    this.forget();
   }
 
-  getMetrics(): BoardMetrics {
-    return this.metrics;
+  setLook(night: boolean, calm: boolean): void {
+    if (night === this.night && calm === this.calm) return;
+    this.night = night;
+    this.calm = calm;
+    this.forget();
   }
 
   /** Converts viewport client coordinates into continuous maze cell coordinates. */
   clientToCell(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.canvas.getBoundingClientRect();
-    const localX = clientX - rect.left;
-    const localY = clientY - rect.top;
     return {
-      x: (localX - this.metrics.originX) / this.metrics.cellSize,
-      y: (localY - this.metrics.originY) / this.metrics.cellSize,
+      x: (clientX - rect.left - this.metrics.originX) / this.metrics.cellSize,
+      y: (clientY - rect.top - this.metrics.originY) / this.metrics.cellSize,
     };
   }
 
-  private computeMetrics(cols: number, rows: number, hasDpad: boolean): BoardMetrics {
-    const topSafe = Math.min(78, Math.max(60, this.height * 0.1));
-    const isPortrait = this.height > this.width * 1.05;
-    const bottomSafe = hasDpad
-      ? isPortrait
-        ? Math.min(188, this.height * 0.25)
-        : Math.min(176, this.height * 0.24)
-      : Math.max(18, this.height * 0.035);
-    const sidePad = Math.max(14, this.width * 0.03);
-
-    const availW = Math.max(120, this.width - sidePad * 2);
-    const availH = Math.max(120, this.height - topSafe - bottomSafe);
+  private measure(cols: number, rows: number, hasDpad: boolean): void {
+    const { width, height } = this;
+    const portrait = height > width * 1.05;
+    const topSafe = Math.min(94, Math.max(66, height * 0.122));
+    // The tools move to the bottom edge at the same width in styles.css.
+    const tray = width < 640 ? 78 : 0;
+    const bottomSafe = tray + (hasDpad ? (portrait ? Math.min(188, height * 0.25) : Math.min(176, height * 0.24)) : Math.max(24, height * 0.04));
+    const sidePad = Math.max(16, width * 0.03);
+    const availW = Math.max(120, width - sidePad * 2);
+    const availH = Math.max(120, height - topSafe - bottomSafe);
     const cellSize = Math.floor(Math.min(availW / cols, availH / rows));
     const boardW = cellSize * cols;
     const boardH = cellSize * rows;
-    const originX = Math.round((this.width - boardW) / 2);
-    const originY = Math.round(topSafe + (availH - boardH) / 2);
-
     this.metrics = {
-      originX,
-      originY,
+      originX: Math.round((width - boardW) / 2),
+      originY: Math.round(topSafe + (availH - boardH) / 2),
       cellSize,
       boardW,
       boardH,
-      width: this.width,
-      height: this.height,
     };
-    return this.metrics;
   }
 
-  private ensureAmbient(state: MazeRuntimeState): void {
-    if (this.lastAmbientChapter === state.theme.id && this.ambient.length > 0) return;
-    this.lastAmbientChapter = state.theme.id;
-    const colorsByKind: Record<string, string[]> = {
-      petals: ['#FFB3D2', '#FFF3B0', '#FFFFFF'],
-      pollen: ['#FFE066', '#FFF3BF', '#FFD43B'],
-      bubbles: ['rgba(255,255,255,0.65)', 'rgba(184,243,255,0.7)'],
-      sprinkles: ['#FF5E9C', '#FFD93D', '#60A5FA', '#4ADE80'],
-      snow: ['#FFFFFF', '#E0F2FE'],
-      fireflies: ['#FFF380', '#80F2FF'],
-      sparkles: ['#FFFFFF', '#FFD93D', '#FF9CE3'],
-      stars: ['#FFFFFF', '#FDE047', '#67E8F9'],
-    };
-    const palette = colorsByKind[state.theme.ambient] ?? ['#FFFFFF'];
-    this.ambient = Array.from({ length: 22 }, (_, i) => ({
-      x: ((i * 73) % 100) / 100,
-      y: ((i * 41) % 100) / 100,
-      vx: (i % 2 === 0 ? 1 : -1) * (0.012 + (i % 4) * 0.005),
-      vy: state.theme.ambient === 'bubbles' ? -(0.025 + (i % 3) * 0.01) : 0.015 + (i % 3) * 0.008,
-      size: 3 + (i % 4) * 1.8,
-      phase: i * 0.9,
-      color: palette[i % palette.length],
-    }));
+  private onDark(state: MazeRuntimeState): boolean {
+    return this.night || state.theme.wallStyle === 'crystal-cave' || state.theme.wallStyle === 'space-hull';
   }
 
-  render(
-    state: MazeRuntimeState,
-    opts: { hasDpad: boolean; dragTarget: { x: number; y: number } | null }
-  ): void {
+  /** Paints page, plate, floor and walls into one bitmap. Once per level, size, theme or pad. */
+  private buildScene(state: MazeRuntimeState, hasDpad: boolean): void {
+    this.measure(state.maze.cols, state.maze.rows, hasDpad);
+    const { width: w, height: h, dpr } = this;
+    const { originX, originY, cellSize: cs, boardW, boardH } = this.metrics;
+    const scene = this.scene ?? canvasOf(w * dpr, h * dpr);
+    const c = scene.getContext('2d', { alpha: false });
+    if (!c) return;
+    const ink = PAGE[this.night ? 'dark' : 'light'];
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintScenery(c, w, h, state.theme.id, this.night);
+    c.globalAlpha = this.night ? 0.34 : 0.3;
+    c.fillStyle = ink.wash;
+    c.fillRect(0, 0, w, h);
+    c.globalAlpha = 1;
+
+    const pad = Math.min(cs * 0.17 + 13, Math.max(11, originX - 4));
+    const x = originX - pad;
+    const y = originY - pad;
+    const bw = boardW + pad * 2;
+    const bh = boardH + pad * 2;
+    const sheet = (dx: number, dy: number, fill: string, line: string) => {
+      c.beginPath();
+      c.roundRect(x + dx, y + dy, bw, bh, 12);
+      c.fillStyle = fill;
+      c.fill();
+      c.strokeStyle = line;
+      c.lineWidth = 2;
+      c.stroke();
+    };
+    sheet(0, 7, mix(ink.paper, ink.line, 0.55), ink.line);
+    sheet(0, 3.5, mix(ink.paper, ink.line, 0.25), ink.line);
+    sheet(0, 0, ink.paper, ink.line);
+    const m = Math.min(46, pad * 1.75);
+    for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x + bw, y, -1, 1], [x, y + bh, 1, -1], [x + bw, y + bh, -1, -1]]) {
+      c.save();
+      c.translate(cx, cy);
+      c.scale(sx, sy);
+      c.lineJoin = 'round';
+      c.beginPath();
+      c.moveTo(-3, 3);
+      c.quadraticCurveTo(-3, -3, 3, -3);
+      c.lineTo(m, -3);
+      c.lineTo(-3, m);
+      c.closePath();
+      c.fillStyle = ink.mount;
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = ink.mountEdge;
+      c.stroke();
+      c.beginPath();
+      c.moveTo(m - 8, 1);
+      c.lineTo(1, m - 8);
+      c.setLineDash([3, 4]);
+      c.lineCap = 'round';
+      c.lineWidth = 1.6;
+      c.strokeStyle = ink.stitch;
+      c.stroke();
+      c.setLineDash([]);
+      c.restore();
+    }
+
+    c.save();
+    c.translate(originX, originY);
+    paintMaze(c, state.maze, state.theme, cs, this.night);
+    c.restore();
+
+    this.scene = scene;
+    this.sceneMaze = state.maze;
+    this.sceneDpad = hasDpad;
+    this.dimmed = 0;
+    this.litCount = -1;
+    if (state.maze.lanternFog) this.buildFog(state);
+    this.sprites?.release();
+    this.sprites = new SpriteCache(dpr, this.onDark(state));
+    this.chores = this.planSprites(state);
+  }
+
+  /** Sprites of the first seconds, drawn one per intro frame so that play starts without a hitch. */
+  private planSprites(state: MazeRuntimeState): Array<() => void> {
+    const { maze, theme, episode, profileId, hatId } = state;
+    const scrap = canvasOf(1, 1).getContext('2d');
+    const sprites = this.sprites;
+    if (!scrap || !sprites) return [];
+    const cs = this.metrics.cellSize;
+    const jobs: Array<() => void> = [];
+    for (const facing of ['right', 'front'] as const) {
+      for (const step of [0, 1, 2] as const) jobs.push(() => sprites.hero(scrap, profileId, hatId, facing, 'happy', step, cs * 0.0063, 0, 0));
+    }
+    for (const chaser of maze.chasers) jobs.push(() => sprites.critter(scrap, chaser.kind, 'patrol', 0, chaser.role === 'boss', cs * 0.0118, 0, 0));
+    if (episode.episodeNum === 5) jobs.push(() => sprites.friend(scrap, theme.friendId, 'happy', cs * 0.0052, 0, 0));
+    return jobs;
+  }
+
+  render(state: MazeRuntimeState, opts: RenderOptions): void {
+    if (state.phase !== 'victory') this.frozen = false;
+    else if (this.frozen) return;
+
     const ctx = this.ctx;
+    const { width: w, height: h, dpr } = this;
+    const zoom = state.cameraZoom;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+
+    const stale = this.sceneMaze !== state.maze || this.sceneDpad !== opts.hasDpad || !this.scene;
+    const story = zoom < 0.999;
+    if (story) {
+      const first = !this.stage;
+      this.stage ??= new StoryStage(dpr, this.night, this.calm);
+      this.stage.paint(ctx, w, h, this.beat(state));
+      // The first picture is on screen before the maze behind it is prepared.
+      if (stale && (zoom > 0.02 || !first)) this.buildScene(state, opts.hasDpad);
+      else this.chores.shift()?.();
+      if (state.phase === 'victory') this.frozen = true;
+      if (zoom <= 0.02 || !this.scene) return;
+    } else {
+      if (stale) this.buildScene(state, opts.hasDpad);
+      this.chores.shift()?.();
+      if (this.stage) {
+        this.stage.release();
+        this.stage = null;
+      }
+    }
+
     ctx.save();
-    ctx.scale(this.dpr, this.dpr);
-
-    const w = this.width;
-    const h = this.height;
-    const { theme, maze } = state;
-    const m = this.computeMetrics(maze.cols, maze.rows, opts.hasDpad);
-
-    // 1. Storybook backdrop gradient
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, theme.palette.skyTop);
-    bgGrad.addColorStop(1, theme.palette.skyBottom);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle decorative background circles
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.beginPath();
-    ctx.arc(w * 0.12, h * 0.18, Math.min(w, h) * 0.18, 0, Math.PI * 2);
-    ctx.arc(w * 0.88, h * 0.82, Math.min(w, h) * 0.22, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 2. Render Maze Board when cameraZoom > 0.02
-    if (state.cameraZoom > 0.02) {
-      ctx.save();
-      if (state.cameraZoom < 0.999) {
-        const sc = 0.84 + 0.16 * state.cameraZoom;
-        ctx.translate(w / 2, h / 2);
-        ctx.scale(sc, sc);
-        ctx.translate(-w / 2, -h / 2);
-        ctx.globalAlpha = state.cameraZoom;
+    if (story) {
+      if (!this.calm) {
+        const scale = 0.84 + 0.16 * zoom;
+        ctx.translate((w / 2) * (1 - scale), (h / 2) * (1 - scale));
+        ctx.scale(scale, scale);
       }
-      this.renderMazeBoard(ctx, state, m, opts.dragTarget);
-      ctx.restore();
+      ctx.globalAlpha = zoom;
     }
-
-    // 3. Render Ambient Floating Theme Particles
-    this.ensureAmbient(state);
-    this.renderAmbientParticles(ctx, state, w, h);
-
-    // 4. Render Live Animated Vignette overlay during Intro / Outro / Victory backdrop!
-    if (state.phase === 'intro') {
-      const vignetteAlpha = 1 - state.cameraZoom;
-      if (vignetteAlpha > 0.01) {
-        const norm = Math.min(1, state.phaseTime / 2.6);
-        drawStoryVignette(ctx, w, h, {
-          profileId: state.profileId,
-          hatId: state.hatId,
-          episode: state.episode,
-          mode: 'intro',
-          progress: norm,
-          time: state.elapsed,
-          alpha: vignetteAlpha,
-          showCritterCameo: !state.peacefulMode,
-        });
-      }
-    } else if (state.phase === 'outro' || state.phase === 'victory') {
-      const vignetteAlpha = Math.max(0, 1 - state.cameraZoom);
-      const norm = state.phase === 'victory' ? 1 : Math.min(1, state.phaseTime / 2.5);
-      drawStoryVignette(ctx, w, h, {
-        profileId: state.profileId,
-        hatId: state.hatId,
-        episode: state.episode,
-        mode: 'outro',
-        progress: norm,
-        time: state.elapsed,
-        alpha: Math.max(0.25, vignetteAlpha),
-      });
-    }
-
+    this.paintBoard(ctx, state, opts.dragTarget, story ? zoom : 1);
     ctx.restore();
   }
 
-  private renderAmbientParticles(
-    ctx: CanvasRenderingContext2D,
-    state: MazeRuntimeState,
-    w: number,
-    h: number
-  ): void {
-    const t = state.elapsed;
-    for (const p of this.ambient) {
-      const px = (((p.x + p.vx * t) % 1) + 1) % 1 * w;
-      const py = (((p.y + p.vy * t) % 1) + 1) % 1 * h;
-      const sway = Math.sin(t * 2.2 + p.phase) * 8;
-      ctx.save();
-      ctx.fillStyle = p.color;
-      if (state.theme.ambient === 'fireflies') {
-        const glow = 0.45 + 0.5 * Math.sin(t * 4.5 + p.phase);
-        ctx.globalAlpha = glow;
-        ctx.beginPath();
-        ctx.arc(px + sway, py, p.size * 1.4, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (state.theme.ambient === 'bubbles') {
-        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(px + sway, py, p.size, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (state.theme.ambient === 'sprinkles') {
-        ctx.translate(px + sway, py);
-        ctx.rotate(t + p.phase);
-        ctx.fillRect(-p.size, -p.size * 0.4, p.size * 2, p.size * 0.8);
-      } else {
-        ctx.globalAlpha = 0.6;
-        ctx.beginPath();
-        ctx.arc(px + sway, py, p.size * 0.75, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+  private beat(state: MazeRuntimeState): StoryBeat {
+    const intro = state.phase === 'intro';
+    return {
+      profileId: state.profileId,
+      hatId: state.hatId,
+      episode: state.episode,
+      mode: intro ? 'intro' : 'outro',
+      progress: intro ? state.phaseTime / 2.6 : state.phase === 'victory' ? 1 : state.phaseTime / 2.5,
+      time: state.elapsed,
+      critter: !state.peacefulMode,
+    };
   }
 
-  private renderMazeBoard(
-    ctx: CanvasRenderingContext2D,
-    state: MazeRuntimeState,
-    m: BoardMetrics,
-    dragTarget: { x: number; y: number } | null
-  ): void {
+  /** Dead ends the child has already looked into get a soft shade, painted into the scene once. */
+  private shadeDeadEnds(state: MazeRuntimeState): void {
+    if (state.dimmedDeadEnds.size === this.dimmed || !this.scene) return;
+    const c = this.scene.getContext('2d', { alpha: false });
+    if (!c) return;
+    const { originX, originY, cellSize: cs } = this.metrics;
+    const inset = cs * 0.14;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.fillStyle = this.onDark(state) ? 'rgba(8,4,24,0.34)' : state.theme.palette.dimColor;
+    let i = 0;
+    for (const key of state.dimmedDeadEnds) {
+      if (i++ < this.dimmed) continue;
+      const comma = key.indexOf(',');
+      const col = Number(key.slice(0, comma));
+      const row = Number(key.slice(comma + 1));
+      const { walls } = state.maze.cells[row][col];
+      const l = walls.left ? inset : 0;
+      const r = walls.right ? inset : 0;
+      const t = walls.up ? inset * 1.35 : 0;
+      const b = walls.down ? inset * 1.25 : 0;
+      c.fillRect(originX + col * cs + l, originY + row * cs + t, cs - l - r, cs - t - b);
+    }
+    this.dimmed = state.dimmedDeadEnds.size;
+  }
+
+  private paintBoard(ctx: CanvasRenderingContext2D, state: MazeRuntimeState, dragTarget: RenderOptions['dragTarget'], alpha: number): void {
+    const { scene, sprites } = this;
+    if (!scene || !sprites) return;
     const { maze, theme } = state;
-    const cs = m.cellSize;
-    const pad = Math.max(8, cs * 0.22);
+    const { originX: ox, originY: oy, cellSize: cs } = this.metrics;
+    const still = this.calm;
+    const time = still ? 0 : state.elapsed;
+    const k = cs / 48;
+    const night = this.onDark(state);
+    this.shadeDeadEnds(state);
+    ctx.drawImage(scene, 0, 0, this.width, this.height);
+    if (!still) this.paintDrift(ctx, state, sprites);
 
-    // Outer storybook board frame + soft shadow
-    ctx.save();
-    ctx.shadowColor = 'rgba(18, 28, 52, 0.26)';
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 9;
-    ctx.fillStyle = theme.palette.wallSide;
-    ctx.beginPath();
-    ctx.roundRect(
-      m.originX - pad,
-      m.originY - pad,
-      m.boardW + pad * 2,
-      m.boardH + pad * 2 + 5,
-      Math.max(16, cs * 0.36)
-    );
-    ctx.fill();
-    ctx.restore();
-
-    // Inner storybook floor canvas
-    ctx.fillStyle = theme.palette.floorLight;
-    ctx.beginPath();
-    ctx.roundRect(
-      m.originX - 2,
-      m.originY - 2,
-      m.boardW + 4,
-      m.boardH + 4,
-      Math.max(10, cs * 0.2)
-    );
-    ctx.fill();
-
-    // 1. Subtle checkerboard & dead-end dimming tiles
-    for (let r = 0; r < maze.rows; r++) {
-      for (let c = 0; c < maze.cols; c++) {
-        const x = m.originX + c * cs;
-        const y = m.originY + r * cs;
-        if ((c + r) % 2 === 1) {
-          ctx.fillStyle = theme.palette.floorAlt;
-          ctx.fillRect(x, y, cs, cs);
-        }
-        // Visited dead-end soft dimming!
-        if (state.dimmedDeadEnds.has(cellKey(c, r))) {
-          ctx.fillStyle = theme.palette.dimColor;
-          ctx.fillRect(x, y, cs, cs);
-        }
-      }
+    for (const fp of state.footprints) {
+      ctx.globalAlpha = alpha * fp.alpha * 0.8;
+      sprites.thing(ctx, 'paw', k * 0.62, () => pawShapes(night ? '#D9CBF2' : mix(theme.palette.wallBorder, '#FFFFFF', 0.2)), ox + fp.x * cs, oy + (fp.y + 0.2) * cs);
     }
+    ctx.globalAlpha = alpha;
 
-    // 2. Special Floor Tiles: Ice Strips, Syrup Puddles, Boost Pads
-    for (const ic of maze.iceCells) {
-      const x = m.originX + ic.c * cs;
-      const y = m.originY + ic.r * cs;
-      ctx.fillStyle = 'rgba(128, 216, 255, 0.62)';
-      ctx.beginPath();
-      ctx.roundRect(x + cs * 0.08, y + cs * 0.08, cs * 0.84, cs * 0.84, cs * 0.18);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = Math.max(1.5, cs * 0.05);
-      ctx.beginPath();
-      ctx.moveTo(x + cs * 0.24, y + cs * 0.34);
-      ctx.lineTo(x + cs * 0.44, y + cs * 0.18);
-      ctx.moveTo(x + cs * 0.52, y + cs * 0.78);
-      ctx.lineTo(x + cs * 0.76, y + cs * 0.56);
-      ctx.stroke();
-    }
-
-    for (const sc of maze.syrupCells) {
-      const cx = m.originX + (sc.c + 0.5) * cs;
-      const cy = m.originY + (sc.r + 0.5) * cs;
-      ctx.fillStyle = state.theme.id === 2 ? 'rgba(245, 166, 35, 0.58)' : 'rgba(255, 118, 178, 0.55)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, cs * 0.36, cs * 0.3, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-      ctx.beginPath();
-      ctx.ellipse(cx - cs * 0.1, cy - cs * 0.1, cs * 0.1, cs * 0.06, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    for (const bc of maze.boostCells) {
-      const cx = m.originX + (bc.c + 0.5) * cs;
-      const cy = m.originY + (bc.r + 0.5) * cs;
-      const pulse = 0.86 + 0.14 * Math.sin(state.elapsed * 6);
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, cs * 0.36 * pulse, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#16A34A';
-      ctx.lineWidth = Math.max(2, cs * 0.075);
+    if (state.tapQueue.length > 0) {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx - cs * 0.14, cy + cs * 0.12);
-      ctx.lineTo(cx, cy - cs * 0.12);
-      ctx.lineTo(cx + cs * 0.14, cy + cs * 0.12);
+      ctx.moveTo(ox + state.playerX * cs, oy + state.playerY * cs);
+      for (const wp of state.tapQueue) ctx.lineTo(ox + (wp.c + 0.5) * cs, oy + (wp.r + 0.5) * cs);
+      ctx.strokeStyle = '#855000';
+      ctx.lineWidth = Math.max(5, cs * 0.17);
+      ctx.setLineDash([0.1, cs * 0.3]);
       ctx.stroke();
-    }
-
-    // 3. Soft Breadcrumb Footprints
-    for (const fp of state.footprints) {
-      const px = m.originX + fp.x * cs;
-      const py = m.originY + fp.y * cs;
-      ctx.fillStyle = theme.palette.pathDot;
-      ctx.globalAlpha = fp.alpha * 0.65;
-      ctx.beginPath();
-      ctx.arc(px, py, Math.max(2.5, cs * 0.1), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // 4. Tap-to-go / Drag visual ribbon (soft glowing dots!)
-    if (state.tapQueue.length > 0) {
-      ctx.strokeStyle = 'rgba(255, 217, 61, 0.72)';
-      ctx.lineWidth = Math.max(3, cs * 0.12);
-      ctx.setLineDash([cs * 0.14, cs * 0.14]);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(m.originX + state.playerX * cs, m.originY + state.playerY * cs);
-      for (const wp of state.tapQueue) {
-        ctx.lineTo(m.originX + (wp.c + 0.5) * cs, m.originY + (wp.r + 0.5) * cs);
-      }
+      ctx.strokeStyle = '#FFD75A';
+      ctx.lineWidth = Math.max(3, cs * 0.11);
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (dragTarget && state.phase === 'playing') {
-      const dx = m.originX + Math.max(0.2, Math.min(maze.cols - 0.2, dragTarget.x)) * cs;
-      const dy = m.originY + Math.max(0.2, Math.min(maze.rows - 0.2, dragTarget.y)) * cs;
-      ctx.fillStyle = 'rgba(255, 217, 61, 0.35)';
-      ctx.beginPath();
-      ctx.arc(dx, dy, cs * 0.26, 0, Math.PI * 2);
-      ctx.fill();
+      const x = ox + Math.max(0.2, Math.min(maze.cols - 0.2, dragTarget.x)) * cs;
+      const y = oy + Math.max(0.2, Math.min(maze.rows - 0.2, dragTarget.y)) * cs;
+      sprites.thing(ctx, 'spark', k * 1.1, spark, x, y);
     }
 
-    // 5. Color Portals (swirling twin magic rings)
     for (const portal of maze.portals) {
-      const pal = GATE_COLORS[portal.color];
       for (const end of [portal.a, portal.b]) {
-        const cx = m.originX + (end.c + 0.5) * cs;
-        const cy = m.originY + (end.r + 0.5) * cs;
+        const x = ox + (end.c + 0.5) * cs;
+        const y = oy + (end.r + 0.5) * cs;
+        sprites.thing(ctx, `ring ${portal.color}`, k * 0.84, () => portalRing(portal.color), x, y);
         ctx.save();
-        ctx.translate(cx, cy);
-        ctx.fillStyle = pal.glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, cs * 0.38, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.rotate(state.elapsed * 3.2);
-        ctx.strokeStyle = pal.main;
-        ctx.lineWidth = Math.max(2.5, cs * 0.09);
-        ctx.beginPath();
-        ctx.arc(0, 0, cs * 0.27, 0, Math.PI * 1.45);
-        ctx.stroke();
-
-        ctx.rotate(-state.elapsed * 5.2);
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = Math.max(1.8, cs * 0.06);
-        ctx.beginPath();
-        ctx.arc(0, 0, cs * 0.16, 0, Math.PI * 1.25);
-        ctx.stroke();
+        ctx.translate(x, y);
+        ctx.rotate(time * 2.4);
+        sprites.thing(ctx, `swirl ${portal.color}`, k * 0.84, () => portalSwirl(portal.color), 0, 0);
         ctx.restore();
       }
     }
 
-    // 6. Start Home Pad & Goal Friend + Story Target
-    const startX = m.originX + (maze.start.c + 0.5) * cs;
-    const startY = m.originY + (maze.start.r + 0.5) * cs;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.beginPath();
-    ctx.arc(startX, startY, cs * 0.32, 0, Math.PI * 2);
-    ctx.fill();
+    this.paintGoal(ctx, state, sprites, time);
 
-    // Goal pedestal
-    const goalX = m.originX + (maze.goal.c + 0.5) * cs;
-    const goalY = m.originY + (maze.goal.r + 0.5) * cs;
-    const reqPending = maze.requiredItem !== null && !maze.requiredItem.collected;
-    const goalPulse = 1 + 0.08 * Math.sin(state.elapsed * 4.5);
-
-    ctx.fillStyle = reqPending ? 'rgba(203, 213, 225, 0.45)' : 'rgba(255, 232, 102, 0.55)';
-    ctx.beginPath();
-    ctx.arc(goalX, goalY, cs * 0.44 * goalPulse, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Draw Friend next to Goal Prop on Finale (Ep 5) or Goal Prop with cheerful sparkle!
-    if (state.episode.episodeNum === 5) {
-      drawFriendOnCanvas(
-        ctx,
-        theme.friendId,
-        goalX - cs * 0.14,
-        goalY + cs * 0.02,
-        cs * 0.34,
-        state.elapsed,
-        reqPending ? 'curious' : 'happy'
-      );
-      drawPropOnCanvas(
-        ctx,
-        state.episode.goalProp,
-        goalX + cs * 0.2,
-        goalY + cs * 0.08,
-        cs * 0.46,
-        state.elapsed
-      );
-    } else {
-      drawPropOnCanvas(
-        ctx,
-        state.episode.goalProp,
-        goalX,
-        goalY - Math.sin(state.elapsed * 4) * cs * 0.04,
-        cs * 0.72 * goalPulse,
-        state.elapsed
-      );
-    }
-
-    // If required item not yet collected, show tiny visual thought-bubble reminder on goal!
-    if (reqPending && maze.requiredItem) {
-      const nudgeScale = state.goalNudgeTimer > 0 ? 1.25 : 1;
-      ctx.save();
-      ctx.translate(goalX + cs * 0.22, goalY - cs * 0.32);
-      ctx.scale(nudgeScale, nudgeScale);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = '#FF9F1C';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, cs * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      drawPropOnCanvas(ctx, maze.requiredItem.prop, 0, 0, cs * 0.3, state.elapsed);
-      ctx.restore();
-    }
-
-    // 7. Required Story Item Pickup
-    if (maze.requiredItem && !maze.requiredItem.collected) {
-      const rx = m.originX + (maze.requiredItem.cell.c + 0.5) * cs;
-      const ry = m.originY + (maze.requiredItem.cell.r + 0.5) * cs;
-      ctx.fillStyle = 'rgba(255, 224, 102, 0.55)';
-      ctx.beginPath();
-      ctx.arc(rx, ry, cs * 0.38 * (0.9 + 0.1 * Math.sin(state.elapsed * 6)), 0, Math.PI * 2);
-      ctx.fill();
-      drawPropOnCanvas(
-        ctx,
-        maze.requiredItem.prop,
-        rx,
-        ry - Math.sin(state.elapsed * 5) * cs * 0.05,
-        cs * 0.64,
-        state.elapsed
-      );
-    }
-
-    // 8. Bonus Collectibles (2-3 stars/treats)
     for (const b of maze.bonuses) {
       if (b.collected) continue;
-      const bx = m.originX + (b.cell.c + 0.5) * cs;
-      const by = m.originY + (b.cell.r + 0.5) * cs;
-      const bob = Math.sin(state.elapsed * 4.5 + b.id * 1.4) * cs * 0.05;
-      drawPropOnCanvas(ctx, b.prop, bx, by + bob, cs * 0.52, state.elapsed);
+      const bob = Math.sin(time * 4.5 + b.id * 1.4) * cs * 0.045;
+      sprites.prop(ctx, b.prop, k * 0.56, ox + (b.cell.c + 0.5) * cs, oy + (b.cell.r + 0.5) * cs + bob);
     }
-
-    // 9. Firefly Pickups (Chapter 6)
     for (const ff of maze.fireflies) {
       if (ff.collected) continue;
-      const fx = m.originX + (ff.cell.c + 0.5) * cs;
-      const fy = m.originY + (ff.cell.r + 0.5) * cs;
-      drawPropOnCanvas(
-        ctx,
-        'firefly',
-        fx + Math.cos(state.elapsed * 3 + ff.id) * cs * 0.08,
-        fy + Math.sin(state.elapsed * 4 + ff.id) * cs * 0.08,
-        cs * 0.54,
-        state.elapsed
-      );
+      const x = ox + (ff.cell.c + 0.5) * cs + Math.cos(time * 3 + ff.id) * cs * 0.07;
+      sprites.prop(ctx, 'firefly', k * 0.64, x, oy + (ff.cell.r + 0.5) * cs + Math.sin(time * 4 + ff.id) * cs * 0.07);
     }
-
-    // 9b. Rainbow Power Stars (Pac-Man Turn-the-Tables Pickups!)
     for (const ps of maze.powerStars) {
       if (ps.collected) continue;
-      const px = m.originX + (ps.cell.c + 0.5) * cs;
-      const py = m.originY + (ps.cell.r + 0.5) * cs;
-      this.renderRainbowPowerStar(ctx, px, py, cs * 0.34, state.elapsed + ps.id);
-    }
-
-    // 9c. Subtle Chaser Home Nests (so napping critters clearly snooze at home)
-    for (const ch of maze.chasers) {
-      const hx = m.originX + (ch.homeCell.c + 0.5) * cs;
-      const hy = m.originY + (ch.homeCell.r + 0.5) * cs;
+      const x = ox + (ps.cell.c + 0.5) * cs;
+      const y = oy + (ps.cell.r + 0.5) * cs;
       ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = Math.max(1.5, cs * 0.04);
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(hx, hy, cs * 0.3, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.translate(x, y);
+      ctx.rotate(time * 1.6 + ps.id);
+      sprites.thing(ctx, 'aura', k * 0.78, powerAura, 0, 0, still ? 1 : 0.95 + 0.07 * Math.sin(time * 6));
       ctx.restore();
+      sprites.thing(ctx, 'power', k * 0.78, powerStar, x, y);
     }
-
-    // 10. Color Keys & Floor Switches
     for (const kg of maze.keyGates) {
       if (kg.unlocked) continue;
-      const kx = m.originX + (kg.keyCell.c + 0.5) * cs;
-      const ky = m.originY + (kg.keyCell.r + 0.5) * cs;
-      const pal = GATE_COLORS[kg.color];
-      ctx.save();
-      ctx.translate(kx, ky - Math.sin(state.elapsed * 5) * cs * 0.05);
-      ctx.fillStyle = pal.glow;
-      ctx.beginPath();
-      ctx.arc(0, 0, cs * 0.34, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = pal.main;
-      ctx.strokeStyle = pal.stroke;
-      ctx.lineWidth = Math.max(1.8, cs * 0.055);
-      ctx.beginPath();
-      ctx.arc(-cs * 0.1, 0, cs * 0.13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillRect(0, -cs * 0.045, cs * 0.24, cs * 0.09);
-      ctx.strokeRect(0, -cs * 0.045, cs * 0.24, cs * 0.09);
-      ctx.fillRect(cs * 0.14, cs * 0.045, cs * 0.06, cs * 0.09);
-      ctx.restore();
+      sprites.thing(ctx, `key ${kg.color}`, k * 0.74, () => keyShapes(kg.color), ox + (kg.keyCell.c + 0.5) * cs, oy + (kg.keyCell.r + 0.5) * cs - Math.sin(time * 4) * cs * 0.05);
+      const upright = kg.gateFrom.c !== kg.gateTo.c;
+      sprites.thing(ctx, `gate ${kg.color} ${upright}`, k * 0.98, () => gateShapes(kg.color, upright), ox + ((kg.gateFrom.c + kg.gateTo.c) / 2 + 0.5) * cs, oy + ((kg.gateFrom.r + kg.gateTo.r) / 2 + 0.5) * cs);
     }
-
     for (const sb of maze.switchBridges) {
-      const sx = m.originX + (sb.switchCell.c + 0.5) * cs;
-      const sy = m.originY + (sb.switchCell.r + 0.5) * cs;
-      const pal = GATE_COLORS[sb.color];
-      ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = pal.stroke;
-      ctx.lineWidth = Math.max(1.8, cs * 0.05);
-      ctx.beginPath();
-      ctx.arc(sx, sy, cs * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = sb.activated ? '#4ADE80' : pal.main;
-      ctx.beginPath();
-      ctx.arc(sx, sy, cs * (sb.activated ? 0.15 : 0.2), 0, Math.PI * 2);
-      ctx.fill();
+      const upright = sb.bridgeFrom.c !== sb.bridgeTo.c;
+      sprites.thing(ctx, `switch ${sb.color} ${sb.activated}`, k * 0.8, () => switchShapes(sb.color, sb.activated), ox + (sb.switchCell.c + 0.5) * cs, oy + (sb.switchCell.r + 0.5) * cs);
+      // The plank bridge lies along the way through, across the gap it closes.
+      sprites.thing(ctx, `bridge ${sb.color} ${upright} ${sb.activated}`, k * (sb.activated ? 0.9 : 0.98), () => bridgeShapes(sb.color, sb.activated ? !upright : upright, sb.activated), ox + ((sb.bridgeFrom.c + sb.bridgeTo.c) / 2 + 0.5) * cs, oy + ((sb.bridgeFrom.r + sb.bridgeTo.r) / 2 + 0.5) * cs);
     }
 
-    // 11. 2.5D Illustrated Maze Walls!
-    this.renderThemedWalls(ctx, state, m);
+    const warn = state.rainbowTimer > 0 && state.rainbowTimer < 1.5 && Math.floor(state.elapsed * 5) % 2 === 0;
+    for (const chaser of maze.chasers) this.paintCritter(ctx, chaser, sprites, time, warn);
+    this.paintHero(ctx, state, sprites, time, alpha);
 
-    // 12. Locked Gates & Retracted/Active Bridges (drawn crisply over wall seams)
-    for (const kg of maze.keyGates) {
-      if (kg.unlocked) continue;
-      const pal = GATE_COLORS[kg.color];
-      const gx = m.originX + ((kg.gateFrom.c + kg.gateTo.c) * 0.5 + 0.5) * cs;
-      const gy = m.originY + ((kg.gateFrom.r + kg.gateTo.r) * 0.5 + 0.5) * cs;
-      const isVerticalGate = kg.gateFrom.c !== kg.gateTo.c;
+    if (maze.lanternFog) this.paintFog(ctx, state, sprites, alpha);
 
-      ctx.save();
-      ctx.translate(gx, gy);
-      ctx.fillStyle = pal.main;
-      ctx.strokeStyle = pal.stroke;
-      ctx.lineWidth = Math.max(2, cs * 0.05);
-      if (isVerticalGate) {
-        ctx.beginPath();
-        ctx.roundRect(-cs * 0.14, -cs * 0.44, cs * 0.28, cs * 0.88, cs * 0.08);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.roundRect(-cs * 0.44, -cs * 0.14, cs * 0.88, cs * 0.28, cs * 0.08);
-        ctx.fill();
-        ctx.stroke();
-      }
-      // Mini padlock dot
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(0, 0, cs * 0.11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    for (const sb of maze.switchBridges) {
-      const pal = GATE_COLORS[sb.color];
-      const bx = m.originX + ((sb.bridgeFrom.c + sb.bridgeTo.c) * 0.5 + 0.5) * cs;
-      const by = m.originY + ((sb.bridgeFrom.r + sb.bridgeTo.r) * 0.5 + 0.5) * cs;
-      const isVerticalEdge = sb.bridgeFrom.c !== sb.bridgeTo.c;
-
-      ctx.save();
-      ctx.translate(bx, by);
-      if (!sb.activated) {
-        // Dotted water/cloud chasm gap
-        ctx.fillStyle = 'rgba(30, 58, 138, 0.45)';
-        ctx.strokeStyle = pal.main;
-        ctx.lineWidth = Math.max(2, cs * 0.055);
-        ctx.setLineDash([4, 4]);
-        if (isVerticalEdge) {
-          ctx.fillRect(-cs * 0.14, -cs * 0.42, cs * 0.28, cs * 0.84);
-          ctx.strokeRect(-cs * 0.14, -cs * 0.42, cs * 0.28, cs * 0.84);
-        } else {
-          ctx.fillRect(-cs * 0.42, -cs * 0.14, cs * 0.84, cs * 0.28);
-          ctx.strokeRect(-cs * 0.42, -cs * 0.14, cs * 0.84, cs * 0.28);
-        }
-        ctx.setLineDash([]);
-      } else {
-        // Solid cheerful rainbow-wooden bridge!
-        ctx.fillStyle = pal.main;
-        ctx.strokeStyle = pal.stroke;
-        ctx.lineWidth = 2;
-        if (isVerticalEdge) {
-          ctx.beginPath();
-          ctx.roundRect(-cs * 0.2, -cs * 0.34, cs * 0.4, cs * 0.68, 4);
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          ctx.beginPath();
-          ctx.roundRect(-cs * 0.34, -cs * 0.2, cs * 0.68, cs * 0.4, 4);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-
-    // 13. Mischievous Pac-Man Chasers!
-    const fleeEndingFlash = state.rainbowTimer > 0 && state.rainbowTimer < 1.5;
-    for (const ch of maze.chasers) {
-      const gx = m.originX + ch.x * cs;
-      const gy = m.originY + ch.y * cs;
-      drawCritterOnCanvas(ctx, ch.kind, gx, gy, cs * 0.33, {
-        role: ch.role,
-        mode: ch.mode,
-        time: state.elapsed + ch.id * 0.7,
-        alertTimer: ch.alertTimer,
-        confusedTimer: ch.confusedTimer,
-        dashTelegraph: ch.dashTelegraph,
-        fleeEndingFlash,
-      });
-    }
-
-    // 14. Hero Character (+ Rainbow Power Super Aura!)
-    const heroPx = m.originX + state.playerX * cs;
-    const heroPy = m.originY + state.playerY * cs;
-    const boingScale = state.boingTimer > 0 ? 1 + Math.sin(state.boingTimer * 28) * 0.18 : 1;
-    const heroAlpha = state.invulnTimer > 0 && Math.floor(state.elapsed * 14) % 2 === 0 ? 0.65 : 1;
-    ctx.save();
-    ctx.globalAlpha = heroAlpha;
-    if (state.rainbowTimer > 0) {
-      const rainbowCols = ['#FF5E7E', '#FFD93D', '#4ADE80', '#38BDF8', '#C084FC'];
-      const colIdx = Math.floor(state.elapsed * 10) % rainbowCols.length;
-      const pulse = 1 + 0.1 * Math.sin(state.elapsed * 14);
-      const frac = Math.max(0, Math.min(1, state.rainbowTimer / Math.max(1, state.rainbowMaxDuration)));
-      ctx.fillStyle = 'rgba(255, 240, 150, 0.35)';
-      ctx.beginPath();
-      ctx.arc(heroPx, heroPy, cs * 0.48 * pulse, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Remaining Rainbow Power circular ring right around Hero!
-      ctx.strokeStyle = rainbowCols[colIdx];
-      ctx.lineWidth = Math.max(3, cs * 0.085);
+    for (const beam of state.beams) {
+      const fx = ox + beam.fromX * cs;
+      const fy = oy + beam.fromY * cs;
+      const x = ox + (beam.fromX + (beam.toX - beam.fromX) * beam.progress) * cs;
+      const y = oy + (beam.fromY + (beam.toY - beam.fromY) * beam.progress) * cs;
+      ctx.globalAlpha = alpha * (1 - beam.progress * 0.5);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(heroPx, heroPy, cs * 0.44, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(x, y);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = Math.max(5, cs * 0.16);
       ctx.stroke();
-    } else if (state.boostTimer > 0) {
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.38)';
-      ctx.beginPath();
-      ctx.arc(heroPx, heroPy, cs * 0.44, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    drawHeroOnCanvas(ctx, state.profileId, heroPx, heroPy, cs * 0.35, {
-      hatId: state.hatId,
-      facing: state.facing,
-      emotion:
-        state.boingTimer > 0
-          ? 'surprised'
-          : state.rainbowTimer > 0 || state.nearGoal
-            ? 'celebrate'
-            : 'happy',
-      walkCycle: state.isMoving ? state.walkCycle : 0,
-      time: state.elapsed,
-      scale: boingScale,
-    });
-    ctx.restore();
-
-    // 15. Cozy Lantern Fog (Chapter 6 — permanently revealed along explored path, never scary!)
-    if (maze.lanternFog) {
-      this.renderLanternFog(ctx, state, m);
-      // Glowing cute critter eyes faintly visible through fog when nearby (no blind ambushes!)
-      for (const ch of maze.chasers) {
-        if (ch.mode === 'napping') continue;
-        const dHero = Math.hypot(ch.x - state.playerX, ch.y - state.playerY);
-        if (dHero > state.lanternRadius * 0.9 && dHero < 4.8) {
-          const ex = m.originX + ch.x * cs;
-          const ey = m.originY + ch.y * cs - cs * 0.04;
-          const eyeR = Math.max(2.2, cs * 0.065);
-          ctx.save();
-          ctx.fillStyle = ch.mode === 'flee' ? '#93C5FD' : '#FFF380';
-          ctx.beginPath();
-          ctx.arc(ex - eyeR * 1.9, ey, eyeR, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(ex + eyeR * 1.9, ey, eyeR, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-      }
-    }
-
-    // 16. Magic Beams (Key -> Gate / Switch -> Bridge) & Floating Bursts
-    for (const beam of state.beams) {
-      const bx = m.originX + (beam.fromX + (beam.toX - beam.fromX) * beam.progress) * cs;
-      const by = m.originY + (beam.fromY + (beam.toY - beam.fromY) * beam.progress) * cs;
-      ctx.save();
       ctx.strokeStyle = beam.color;
-      ctx.lineWidth = Math.max(3, cs * 0.1);
-      ctx.globalAlpha = 1 - beam.progress * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(m.originX + beam.fromX * cs, m.originY + beam.fromY * cs);
-      ctx.lineTo(bx, by);
+      ctx.lineWidth = Math.max(3, cs * 0.09);
       ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(bx, by, cs * 0.18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      sprites.thing(ctx, 'spark', k * 1.1, spark, x, y);
     }
-
     for (const burst of state.bursts) {
-      const bp = burst.age / burst.maxAge;
-      const bx = m.originX + burst.x * cs;
-      const by = m.originY + burst.y * cs - bp * cs * 0.5;
-      ctx.save();
-      ctx.globalAlpha = 1 - bp;
-      ctx.strokeStyle = burst.color;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(bx, by, cs * (0.2 + bp * 0.45), 0, Math.PI * 2);
-      ctx.stroke();
-      if (burst.prop) {
-        drawPropOnCanvas(ctx, burst.prop, bx, by, cs * 0.45, state.elapsed);
+      const p = burst.age / burst.maxAge;
+      const x = ox + burst.x * cs;
+      const y = oy + burst.y * cs - p * cs * 0.45;
+      ctx.globalAlpha = alpha * (1 - p);
+      const reach = cs * (0.24 + p * 0.5);
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.0472 + 0.3;
+        sprites.thing(ctx, 'dust', k * 0.24, () => starShapes(), x + Math.cos(a) * reach, y + Math.sin(a) * reach);
       }
+      if (burst.prop) sprites.prop(ctx, burst.prop, k * 0.56, x, y);
+    }
+    ctx.globalAlpha = alpha;
+
+    if (state.butterfly.active) this.paintButterfly(ctx, state, sprites, time, alpha);
+  }
+
+  private paintGoal(ctx: CanvasRenderingContext2D, state: MazeRuntimeState, sprites: SpriteCache, time: number): void {
+    const { maze, episode, theme } = state;
+    const { originX: ox, originY: oy, cellSize: cs } = this.metrics;
+    const k = cs / 48;
+    const x = ox + (maze.goal.c + 0.5) * cs;
+    const y = oy + (maze.goal.r + 0.5) * cs;
+    const wanted = maze.requiredItem && !maze.requiredItem.collected ? maze.requiredItem : null;
+    const pulse = 1 + 0.05 * Math.sin(time * 4.5);
+    sprites.thing(ctx, `cushion ${!wanted}`, k * 0.92, () => cushion(!wanted, this.night), x, y, wanted ? 1 : pulse);
+    const lift = Math.sin(time * 4) * cs * 0.03;
+    if (episode.episodeNum === 5) {
+      sprites.friend(ctx, theme.friendId, wanted ? 'curious' : 'happy', k * 0.25, x - cs * 0.18, y + cs * 0.28);
+      sprites.prop(ctx, episode.goalProp, k * 0.52, x + cs * 0.2, y + cs * 0.1 - lift);
+    } else {
+      sprites.prop(ctx, episode.goalProp, k * 0.74, x, y - cs * 0.04 - lift);
+    }
+    if (!wanted) return;
+
+    const bubble = (): Shape[] => [
+      { d: circle(0, 0, 21), fill: '#FFFDF6', stroke: '#5A4030', width: 2.6 },
+      { d: circle(-13, 19, 3.4), fill: '#FFFDF6', stroke: '#5A4030', width: 2.2 },
+      ...placed(propShapes(wanted.prop), 0, 0, 0.66),
+    ];
+    sprites.thing(ctx, `wish ${wanted.prop}`, k * 0.56, bubble, x + cs * 0.28, y - cs * 0.36, state.goalNudgeTimer > 0 ? 1.28 : 1);
+
+    const ix = ox + (wanted.cell.c + 0.5) * cs;
+    const iy = oy + (wanted.cell.r + 0.5) * cs;
+    sprites.thing(ctx, `cushion ${true}`, k * 0.78, () => cushion(true, this.night), ix, iy, pulse);
+    sprites.prop(ctx, wanted.prop, k * 0.68, ix, iy - cs * 0.04 - Math.sin(time * 5) * cs * 0.04);
+  }
+
+  private paintCritter(ctx: CanvasRenderingContext2D, ch: MazeChaser, sprites: SpriteCache, time: number, warn: boolean): void {
+    const { originX: ox, originY: oy, cellSize: cs } = this.metrics;
+    const k = cs / 48;
+    const t = time + ch.id * 0.7;
+    const napping = ch.mode === 'napping';
+    const shiver = ch.dashTelegraph > 0 ? Math.sin(time * 40) * cs * 0.035 : 0;
+    const x = ox + ch.x * cs + shiver;
+    const y = oy + ch.y * cs - (napping ? 0 : Math.abs(Math.sin(t * 6)) * cs * 0.05);
+    const mode = ch.mode === 'flee' && warn ? 'patrol' : ch.mode;
+    const step = napping || this.calm ? 0 : ((Math.floor(t * 6) % 2) as 0 | 1);
+    sprites.critter(ctx, ch.kind, mode, step, ch.role === 'boss', cs * 0.0118, x, y);
+    if (napping) {
+      sprites.thing(ctx, 'nap', k * 0.62, napShapes, x + cs * 0.3, y - cs * 0.34 + Math.sin(t * 2) * cs * 0.04);
+    } else if (ch.alertTimer > 0) {
+      sprites.thing(ctx, 'alert', k * 0.66, alertBadge, x + cs * 0.24, y - cs * 0.42);
+    } else if (ch.confusedTimer > 0) {
+      sprites.thing(ctx, 'puzzled', k * 0.66, puzzledBadge, x + cs * 0.24, y - cs * 0.42);
+    }
+    if (ch.dashTelegraph > 0 && ch.dashDir) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(TURN[ch.dashDir]);
+      sprites.thing(ctx, 'dash', k * 0.7, dashMark, cs * 0.52, 0);
       ctx.restore();
     }
-
-    // 17. Guide Butterfly ✨ (Drawn ABOVE fog so it always guides clearly!)
-    if (state.butterfly.active) {
-      this.renderGuideButterfly(ctx, state, m);
-    }
   }
 
-  private renderThemedWalls(
-    ctx: CanvasRenderingContext2D,
-    state: MazeRuntimeState,
-    m: BoardMetrics
-  ): void {
-    const { maze, theme } = state;
-    const cs = m.cellSize;
-    const thick = Math.max(5.5, cs * 0.18);
-    const depth = Math.max(2.5, thick * 0.42);
-
-    const drawWallSegment = (x1: number, y1: number, x2: number, y2: number, isShadowPass: boolean) => {
+  private paintHero(ctx: CanvasRenderingContext2D, state: MazeRuntimeState, sprites: SpriteCache, time: number, alpha: number): void {
+    const { originX: ox, originY: oy, cellSize: cs } = this.metrics;
+    const x = ox + state.playerX * cs;
+    const y = oy + state.playerY * cs;
+    if (state.rainbowTimer > 0) {
+      const left = Math.max(0, Math.min(1, state.rainbowTimer / Math.max(1, state.rainbowMaxDuration)));
+      const from = -Math.PI / 2;
+      ctx.fillStyle = 'rgba(255,247,190,0.55)';
       ctx.beginPath();
-      ctx.moveTo(x1, y1 + (isShadowPass ? depth : 0));
-      ctx.lineTo(x2, y2 + (isShadowPass ? depth : 0));
+      ctx.arc(x, y, cs * 0.47, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(5, cs * 0.14);
+      ctx.strokeStyle = '#4B2A66';
+      ctx.beginPath();
+      ctx.arc(x, y, cs * 0.47, from, from + Math.PI * 2 * left);
       ctx.stroke();
-    };
-
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // Pass 1: 2.5D Wall Side / Depth Shadow
-    ctx.strokeStyle = theme.palette.wallSide;
-    ctx.lineWidth = thick + 1.5;
-    for (let r = 0; r < maze.rows; r++) {
-      for (let c = 0; c < maze.cols; c++) {
-        const w = maze.cells[r][c].walls;
-        const x0 = m.originX + c * cs;
-        const y0 = m.originY + r * cs;
-        if (w.up) drawWallSegment(x0, y0, x0 + cs, y0, true);
-        if (w.left) drawWallSegment(x0, y0, x0, y0 + cs, true);
-        if (r === maze.rows - 1 && w.down) drawWallSegment(x0, y0 + cs, x0 + cs, y0 + cs, true);
-        if (c === maze.cols - 1 && w.right) drawWallSegment(x0 + cs, y0, x0 + cs, y0 + cs, true);
-      }
-    }
-
-    // Pass 2: Bold Storybook Outline
-    ctx.strokeStyle = theme.palette.wallBorder;
-    ctx.lineWidth = thick + 2;
-    for (let r = 0; r < maze.rows; r++) {
-      for (let c = 0; c < maze.cols; c++) {
-        const w = maze.cells[r][c].walls;
-        const x0 = m.originX + c * cs;
-        const y0 = m.originY + r * cs;
-        if (w.up) drawWallSegment(x0, y0, x0 + cs, y0, false);
-        if (w.left) drawWallSegment(x0, y0, x0, y0 + cs, false);
-        if (r === maze.rows - 1 && w.down) drawWallSegment(x0, y0 + cs, x0 + cs, y0 + cs, false);
-        if (c === maze.cols - 1 && w.right) drawWallSegment(x0 + cs, y0, x0 + cs, y0 + cs, false);
-      }
-    }
-
-    // Pass 3: Main Illustrated Wall Top Surface
-    ctx.strokeStyle = theme.palette.wallTop;
-    ctx.lineWidth = thick - 1.5;
-    for (let r = 0; r < maze.rows; r++) {
-      for (let c = 0; c < maze.cols; c++) {
-        const w = maze.cells[r][c].walls;
-        const x0 = m.originX + c * cs;
-        const y0 = m.originY + r * cs;
-        if (w.up) drawWallSegment(x0, y0, x0 + cs, y0, false);
-        if (w.left) drawWallSegment(x0, y0, x0, y0 + cs, false);
-        if (r === maze.rows - 1 && w.down) drawWallSegment(x0, y0 + cs, x0 + cs, y0 + cs, false);
-        if (c === maze.cols - 1 && w.right) drawWallSegment(x0 + cs, y0, x0 + cs, y0 + cs, false);
-      }
-    }
-
-    // Pass 4: Themed Decorative Accents on Wall Posts (flowers, crystal dots, candy sprinkles, cloud puffs, stars!)
-    const postR = Math.max(2.2, thick * 0.28);
-    for (let r = 0; r <= maze.rows; r++) {
-      for (let c = 0; c <= maze.cols; c++) {
-        if ((c + r * 3) % 3 !== 0) continue;
-        // Only decorate corners that actually touch a wall
-        const hasWall =
-          (r < maze.rows && c < maze.cols && (maze.cells[r][c].walls.up || maze.cells[r][c].walls.left)) ||
-          (r > 0 && c > 0 && (maze.cells[r - 1][c - 1].walls.down || maze.cells[r - 1][c - 1].walls.right));
-        if (!hasWall) continue;
-        const px = m.originX + c * cs;
-        const py = m.originY + r * cs;
-        ctx.fillStyle = theme.palette.wallAccent;
+      ctx.lineWidth = Math.max(3, cs * 0.085);
+      const band = (Math.PI * 2) / RAINBOW.length;
+      for (let i = 0; i < RAINBOW.length && i * band < Math.PI * 2 * left; i++) {
+        ctx.strokeStyle = RAINBOW[i];
         ctx.beginPath();
-        ctx.arc(px, py, postR, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(x, y, cs * 0.47, from + i * band, from + Math.min((i + 1) * band, Math.PI * 2 * left));
+        ctx.stroke();
       }
-    }
-  }
-
-  private renderRainbowPowerStar(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    r: number,
-    t: number
-  ): void {
-    const colors = ['#FF5E7E', '#FFD93D', '#4ADE80', '#38BDF8', '#C084FC'];
-    const pulse = 0.92 + 0.12 * Math.sin(t * 7);
-    ctx.save();
-    ctx.translate(x, y + Math.sin(t * 4.5) * r * 0.14);
-
-    // Spinning rainbow petal aura
-    ctx.save();
-    ctx.rotate(t * 2.4);
-    for (let i = 0; i < 5; i++) {
-      const a = (i * Math.PI * 2) / 5;
-      ctx.fillStyle = colors[i];
-      ctx.globalAlpha = 0.55;
+    } else if (state.boostTimer > 0) {
+      ctx.fillStyle = 'rgba(139,226,122,0.55)';
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * r * 0.55 * pulse, Math.sin(a) * r * 0.55 * pulse, r * 0.42, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Crisp sparkling star core
-    ctx.fillStyle = '#FFFDF5';
-    ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = Math.max(2, r * 0.14);
-    ctx.save();
-    ctx.rotate(Math.sin(t * 3) * 0.2);
-    traceStarPath(ctx, r * 0.92 * pulse, r * 0.42 * pulse);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // Bright center sparkle
-    ctx.fillStyle = '#FFD93D';
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  private renderLanternFog(
-    ctx: CanvasRenderingContext2D,
-    state: MazeRuntimeState,
-    m: BoardMetrics
-  ): void {
-    const cs = m.cellSize;
-    for (let r = 0; r < state.maze.rows; r++) {
-      for (let c = 0; c < state.maze.cols; c++) {
-        const key = cellKey(c, r);
-        const dist = Math.hypot(c + 0.5 - state.playerX, r + 0.5 - state.playerY);
-        const isGoal = sameCell({ c, r }, state.maze.goal);
-        if (dist <= state.lanternRadius) continue;
-
-        // Soft violet twilight fog (permanently lit cells stay clear, goal always gently glows!)
-        let fogAlpha = 0.68;
-        if (state.litCells.has(key)) {
-          fogAlpha = 0.18;
-        } else if (isGoal) {
-          fogAlpha = 0.3;
-        }
-        ctx.fillStyle = `rgba(26, 17, 64, ${fogAlpha})`;
-        ctx.fillRect(m.originX + c * cs, m.originY + r * cs, cs, cs);
-      }
-    }
-
-    // Warm golden lantern aura around Hero!
-    const px = m.originX + state.playerX * cs;
-    const py = m.originY + state.playerY * cs;
-    const rad = cs * state.lanternRadius;
-    const grad = ctx.createRadialGradient(px, py, cs * 0.2, px, py, rad);
-    grad.addColorStop(0, 'rgba(255, 244, 150, 0.25)');
-    grad.addColorStop(1, 'rgba(255, 244, 150, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(px, py, rad, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  private renderGuideButterfly(
-    ctx: CanvasRenderingContext2D,
-    state: MazeRuntimeState,
-    m: BoardMetrics
-  ): void {
-    const bf = state.butterfly;
-    const cs = m.cellSize;
-
-    // Sparkling golden trail dots along suggested path
-    ctx.save();
-    for (let i = 1; i < bf.path.length; i++) {
-      const cell = bf.path[i];
-      const px = m.originX + (cell.c + 0.5) * cs;
-      const py = m.originY + (cell.r + 0.5) * cs;
-      const pulse = 0.65 + 0.35 * Math.sin(state.elapsed * 7 - i * 0.8);
-      ctx.fillStyle = `rgba(255, 232, 102, ${0.85 * pulse})`;
-      ctx.beginPath();
-      ctx.arc(px, py, Math.max(3, cs * 0.11 * pulse), 0, Math.PI * 2);
+      ctx.arc(x, y, cs * 0.45, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Animated fluttering Butterfly!
-    const bx = m.originX + bf.x * cs;
-    const by = m.originY + bf.y * cs + Math.sin(state.elapsed * 12) * cs * 0.08;
-    const wingFlap = 0.45 + 0.55 * Math.abs(Math.sin(state.elapsed * 16));
-    const r = Math.max(10, cs * 0.28);
+    const step = state.isMoving ? STRIDE[Math.floor(state.walkCycle / 1.6) % 4] : 0;
+    let mood: Mood = state.boingTimer > 0 ? 'surprised' : state.rainbowTimer > 0 || state.nearGoal ? 'celebrate' : 'happy';
+    if (mood === 'happy' && !state.isMoving && !this.calm && state.elapsed % 3.4 < 0.14) mood = 'blink';
+    const facing = FACING[state.facing];
+    const stretch = state.boingTimer > 0 && !this.calm ? 1 + Math.sin(state.boingTimer * 28) * 0.14 : 1;
+    const breathe = state.isMoving ? 0 : Math.sin(time * 3) * cs * 0.012;
+    if (state.invulnTimer > 0 && Math.floor(state.elapsed * 6) % 2 === 0) ctx.globalAlpha = alpha * 0.6;
+    ctx.fillStyle = 'rgba(30,14,30,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + cs * 0.36, cs * 0.25, cs * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+    sprites.hero(ctx, state.profileId, state.hatId, facing, facing === 'back' ? 'happy' : mood, step, cs * 0.0063, x, y + cs * 0.4 - breathe, stretch);
+    ctx.globalAlpha = alpha;
+  }
 
-    ctx.translate(bx, by);
-    // Warm aura
-    ctx.fillStyle = 'rgba(255, 242, 128, 0.42)';
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 1.4, 0, Math.PI * 2);
-    ctx.fill();
+  private buildFog(state: MazeRuntimeState): void {
+    const { cols, rows } = state.maze;
+    const w = (cols + 1) * FOG;
+    const h = (rows + 1) * FOG;
+    this.fogFrame ??= canvasOf(w, h);
+    this.fogBase ??= canvasOf(w, h);
+    for (const layer of [this.fogFrame, this.fogBase]) {
+      layer.width = w;
+      layer.height = h;
+    }
+    const soft = (size: number, stops: ReadonlyArray<readonly [number, string]>): HTMLCanvasElement => {
+      const canvas = canvasOf(size * 2, size * 2);
+      const c = canvas.getContext('2d');
+      if (c) {
+        const g = c.createRadialGradient(size, size, 0, size, size, size);
+        for (const [at, color] of stops) g.addColorStop(at, color);
+        c.fillStyle = g;
+        c.fillRect(0, 0, size * 2, size * 2);
+      }
+      return canvas;
+    };
+    this.fogHole ??= soft(48, [[0, '#000'], [0.82, '#000'], [1, 'rgba(0,0,0,0)']]);
+    this.glow ??= soft(64, [[0, 'rgba(255,238,140,0.34)'], [0.5, 'rgba(255,226,120,0.16)'], [1, 'rgba(255,226,120,0)']]);
+  }
 
-    // Left & right golden-pink wings
-    ctx.fillStyle = '#FF9CE3';
-    ctx.strokeStyle = '#C9428B';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.55 * wingFlap, -r * 0.15, r * 0.65 * wingFlap, r * 0.55, -0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(r * 0.55 * wingFlap, -r * 0.15, r * 0.65 * wingFlap, r * 0.55, 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+  /** Twilight over cells the lantern has not reached; walked ground stays readable, the goal glimmers. */
+  private paintFog(ctx: CanvasRenderingContext2D, state: MazeRuntimeState, sprites: SpriteCache, alpha: number): void {
+    const { fogFrame, fogBase, fogHole, glow } = this;
+    const base = fogBase?.getContext('2d');
+    const frame = fogFrame?.getContext('2d');
+    if (!fogFrame || !fogBase || !fogHole || !glow || !base || !frame) return;
+    const { originX: ox, originY: oy, cellSize: cs, boardW, boardH } = this.metrics;
+    const half = FOG / 2;
 
-    ctx.fillStyle = '#FFD93D';
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.4 * wingFlap, r * 0.3, r * 0.45 * wingFlap, r * 0.38, 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(r * 0.4 * wingFlap, r * 0.3, r * 0.45 * wingFlap, r * 0.38, -0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (state.litCells.size !== this.litCount) {
+      this.litCount = state.litCells.size;
+      base.globalCompositeOperation = 'source-over';
+      base.clearRect(0, 0, fogBase.width, fogBase.height);
+      base.fillStyle = 'rgba(17,9,46,0.74)';
+      base.fillRect(half - 1, half - 1, fogBase.width - FOG + 2, fogBase.height - FOG + 2);
+      base.globalCompositeOperation = 'destination-out';
+      const { goal } = state.maze;
+      const goalLit = state.litCells.has(cellKey(goal.c, goal.r));
+      base.fillStyle = 'rgba(0,0,0,0.76)';
+      for (const key of state.litCells) {
+        const comma = key.indexOf(',');
+        base.fillRect(half + Number(key.slice(0, comma)) * FOG, half + Number(key.slice(comma + 1)) * FOG, FOG, FOG);
+      }
+      if (!goalLit) {
+        base.fillStyle = 'rgba(0,0,0,0.6)';
+        base.fillRect(half + goal.c * FOG, half + goal.r * FOG, FOG, FOG);
+      }
+    }
+    frame.globalCompositeOperation = 'source-over';
+    frame.clearRect(0, 0, fogFrame.width, fogFrame.height);
+    frame.drawImage(fogBase, 0, 0);
+    frame.globalCompositeOperation = 'destination-out';
+    // Fireflies widen the lantern, so the hole is scaled to the current radius.
+    const reach = state.lanternRadius * FOG * 1.12;
+    frame.drawImage(fogHole, half + state.playerX * FOG - reach, half + state.playerY * FOG - reach, reach * 2, reach * 2);
+    ctx.drawImage(fogFrame, ox - cs / 2, oy - cs / 2, boardW + cs, boardH + cs);
+    const r = cs * state.lanternRadius;
+    ctx.drawImage(glow, ox + state.playerX * cs - r, oy + state.playerY * cs - r, r * 2, r * 2);
 
-    // Tiny star head
-    ctx.fillStyle = '#FFF9DB';
-    traceStarPath(ctx, r * 0.32, r * 0.15);
-    ctx.fill();
-    ctx.restore();
+    for (const ch of state.maze.chasers) {
+      if (ch.mode === 'napping') continue;
+      const away = Math.hypot(ch.x - state.playerX, ch.y - state.playerY);
+      if (away <= state.lanternRadius * 0.9 || away >= 4.8) continue;
+      const shy = ch.mode === 'flee';
+      sprites.thing(ctx, `glimpse ${shy}`, (cs / 48) * 0.62, () => glimpse(shy), ox + ch.x * cs, oy + ch.y * cs - cs * 0.04);
+    }
+    ctx.globalAlpha = alpha;
+  }
+
+  private paintButterfly(ctx: CanvasRenderingContext2D, state: MazeRuntimeState, sprites: SpriteCache, time: number, alpha: number): void {
+    const { originX: ox, originY: oy, cellSize: cs } = this.metrics;
+    const k = Math.max(0.6, cs / 48);
+    const { path, x, y } = state.butterfly;
+    for (let i = 1; i < path.length; i++) {
+      ctx.globalAlpha = alpha * (this.calm ? 1 : 0.86 + 0.14 * Math.sin(time * 7 - i * 0.8));
+      sprites.thing(ctx, 'spark', k * 0.76, spark, ox + (path[i].c + 0.5) * cs, oy + (path[i].r + 0.5) * cs);
+    }
+    ctx.globalAlpha = alpha;
+    const closed = !this.calm && Math.floor(time * 9) % 2 === 1;
+    sprites.thing(ctx, `butterfly ${closed}`, k * 0.92, () => butterflyShapes(closed), ox + x * cs, oy + y * cs + Math.sin(time * 5) * cs * 0.07);
+  }
+
+  /** Petals, snow or bubbles on the page around the plate; never over the maze, where they look like things to pick up. */
+  private paintDrift(ctx: CanvasRenderingContext2D, state: MazeRuntimeState, sprites: SpriteCache): void {
+    const { width: w, height: h } = this;
+    const { originX, originY, boardW, boardH } = this.metrics;
+    const kind = state.theme.ambient;
+    const up = kind === 'bubbles' ? -1.5 : 1;
+    const t = state.elapsed;
+    for (const p of this.drift) {
+      const x = ((((p.x + p.vx * t) % 1) + 1) % 1) * w + Math.sin(t * 2.2 + p.phase) * 8;
+      const y = ((((p.y + p.vy * up * t) % 1) + 1) % 1) * h;
+      if (x > originX - 26 && x < originX + boardW + 26 && y > originY - 26 && y < originY + boardH + 34) continue;
+      sprites.thing(ctx, `drift ${kind}`, 1, () => DRIFT[kind], x, y, p.k);
+    }
+  }
+
+  private forget(): void {
+    this.sprites?.release();
+    this.sprites = null;
+    this.stage?.release();
+    this.stage = null;
+    drop(this.scene);
+    this.scene = null;
+    this.sceneMaze = null;
+    this.chores = [];
+    this.frozen = false;
+  }
+
+  release(): void {
+    this.forget();
+    for (const layer of [this.fogFrame, this.fogBase, this.fogHole, this.glow, this.canvas]) drop(layer);
+    this.fogFrame = this.fogBase = this.fogHole = this.glow = null;
   }
 }

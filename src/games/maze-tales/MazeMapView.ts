@@ -2,17 +2,13 @@ import { audioManager } from '../../core/audio';
 import { getProfileDef } from '../../core/profiles';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS, renderAvatarSvg } from '../../ui/icons';
-import {
-  CHAPTER_THEMES,
-  TOTAL_MAZE_LEVELS,
-  getChapterEpisodes,
-  getChapterTheme,
-} from './chapters';
-import { MAZE_HATS, renderMazeHatSvg } from './hats';
-import { drawPropOnCanvas, renderFriendMiniSvg } from './illustrations';
+import { getTheme, subscribeTheme } from '../../ui/theme';
+import { CHAPTER_THEMES, getChapterEpisodes, getChapterTheme, TOTAL_MAZE_LEVELS } from './chapters';
+import { hatSvg, MAZE_HATS } from './hats';
+import { CONTROL_ICONS, friendSvg, heroFaceSvg, heroSvg, OBJECT_ICONS, propSvg, starRow } from './icons';
+import { paintScenery } from './scenery';
 import { storyMusic } from './storyMusic';
-import type { ChapterId, PropId } from './types';
+import type { ChapterId } from './types';
 
 export interface MazeMapViewOptions {
   container: HTMLElement;
@@ -25,6 +21,8 @@ export interface MazeMapViewOptions {
   onOpenParentGate: () => void;
 }
 
+type Progress = ReturnType<typeof appStore.getProfile>['mazeTales'];
+
 export function mountMazeMapView({
   container,
   profileId,
@@ -35,270 +33,226 @@ export function mountMazeMapView({
   onExitToHub,
   onOpenParentGate,
 }: MazeMapViewOptions): () => void {
-  let selectedChapter: ChapterId | null = initialChapterId;
+  let openChapter: ChapterId | null = initialChapterId;
+  const profile = getProfileDef(profileId);
+  const progress = () => appStore.getProfile(profileId).mazeTales;
 
-  const syncMusic = () => {
-    const state = appStore.getState();
-    storyMusic.start(selectedChapter ?? 1, 'map', state.mazeTalesStoryMusic);
+  container.innerHTML = `
+    <div class="screen mz-root mz-map">
+      <header class="mz-bar">
+        <button class="mz-btn" type="button" data-act="back"></button>
+        <span class="mz-me" style="--mz-me: ${profile.softBg}; --mz-me-edge: ${profile.borderColor}"></span>
+        <span class="mz-tally"><span class="mz-star">${OBJECT_ICONS.star}</span><span data-count="stars"></span></span>
+        <span class="mz-bar-gap"></span>
+        <button class="mz-btn mz-btn--count" type="button" data-act="album" aria-label="Story Album"><span class="mz-btn-art">${OBJECT_ICONS.book}</span><span data-count="album"></span></button>
+        <button class="mz-btn mz-btn--count" type="button" data-act="closet" aria-label="Hat Closet"><span class="mz-btn-art">${OBJECT_ICONS.hat}</span><span data-count="hats"></span></button>
+        <button class="mz-btn mz-btn--toggle" type="button" data-act="music" aria-label="Toggle Story Music"></button>
+        <button class="mz-btn" type="button" data-act="mute" aria-label="Toggle Sound"></button>
+        <button class="mz-btn" type="button" data-act="gear" aria-label="Parent Settings">${CONTROL_ICONS.gear}</button>
+      </header>
+      <main class="mz-body"></main>
+    </div>
+  `;
+
+  const find = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+  const body = find('.mz-body');
+
+  const paintScenes = () => {
+    const night = getTheme() === 'dark';
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    body.querySelectorAll<HTMLCanvasElement>('.mz-scene').forEach((canvas) => {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) return;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) return;
+      ctx.scale(dpr, dpr);
+      paintScenery(ctx, w, h, Number(canvas.dataset.scene) as ChapterId, night);
+    });
   };
 
-  const render = () => {
-    const state = appStore.getState();
-    const profileDef = getProfileDef(profileId);
-    const prog = state.profiles[profileId].mazeTales;
-    const earnedTotal = Object.values(prog.starsByLevel).reduce((s, n) => s + n, 0);
-    const stickerCount = Object.keys(prog.starsByLevel).length;
-    const unlockedHatSet = new Set(prog.unlockedHatIds);
-
-    container.innerHTML = `
-      <div class="screen mt-map-screen ${selectedChapter ? 'mt-spread-mode' : ''}">
-        <div class="top-bar mt-top-bar">
-          <div class="top-left-group">
-            <button class="icon-btn mt-back-btn" type="button" aria-label="${selectedChapter ? 'Chapters' : 'Home'}">
-              ${selectedChapter ? ICONS.back : ICONS.home}
-            </button>
-            <div
-              class="avatar-pill static-pill"
-              style="--pill-border: ${profileDef.borderColor}; --pill-bg: ${profileDef.softBg};"
-            >
-              <span class="avatar-pill-icon">${renderAvatarSvg(profileId)}</span>
-            </div>
-            <div class="mt-star-counter">
-              <span class="inline-star">${ICONS.starFilled}</span>
-              <span>${earnedTotal}/${TOTAL_MAZE_LEVELS * 3}</span>
-            </div>
-          </div>
-
-          <div class="top-actions">
-            <button class="mt-pill-action mt-album-btn" type="button" aria-label="Story Album">
-              <span>📖</span>
-              <span class="mt-pill-num">${stickerCount}/${TOTAL_MAZE_LEVELS}</span>
-            </button>
-            <button class="mt-pill-action mt-closet-btn" type="button" aria-label="Hat Closet">
-              <span>👑</span>
-              <span class="mt-pill-num">${prog.unlockedHatIds.length}/${MAZE_HATS.length}</span>
-            </button>
-            <button class="icon-btn mt-music-btn ${state.mazeTalesStoryMusic ? 'active' : ''}" type="button" aria-label="Toggle Story Music">
-              ${state.mazeTalesStoryMusic ? '🎵' : '🔇'}
-            </button>
-            <button class="icon-btn mute-btn" type="button" aria-label="Toggle Sound">
-              ${state.audio.muted ? ICONS.soundOff : ICONS.soundOn}
-            </button>
-            <button class="icon-btn gear-btn" type="button" aria-label="Parent Settings">
-              ${ICONS.gear}
-            </button>
-          </div>
-        </div>
-
-        <div class="mt-map-body">
-          ${selectedChapter === null ? renderChapterShelf(prog, unlockedHatSet) : renderChapterSpread(selectedChapter, prog, unlockedHatSet)}
-        </div>
-      </div>
-    `;
-
-    // Draw crisp Canvas prop icons onto Episode buttons in Spread mode
-    container.querySelectorAll<HTMLCanvasElement>('.mt-ep-prop-canvas').forEach((canvas) => {
-      const prop = canvas.dataset.prop as PropId | undefined;
-      const ctx = canvas.getContext('2d');
-      if (prop && ctx) {
-        drawPropOnCanvas(ctx, prop, 28, 28, 38, 0);
-      }
+  const emptyScenes = () => {
+    body.querySelectorAll<HTMLCanvasElement>('.mz-scene').forEach((canvas) => {
+      canvas.width = 0;
     });
+  };
 
-    // Wire top bar buttons
-    container.querySelector('.mt-back-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
+  /** What the pages show. Hats and switches change without turning the page. */
+  const signature = (p: Progress) => JSON.stringify([openChapter, p.starsByLevel, p.unlockedEpisodeByChapter, p.unlockedHatIds]);
+  let shown = '';
+
+  const renderBody = () => {
+    const p = progress();
+    shown = signature(p);
+    const focused = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const back = focused?.level ? `[data-level="${focused.level}"]` : focused?.chapter ? `[data-chapter="${focused.chapter}"]` : null;
+    emptyScenes();
+    body.innerHTML = openChapter === null ? shelf(p) : spread(openChapter, p);
+    body.scrollTop = 0;
+    paintScenes();
+    if (back) body.querySelector<HTMLElement>(back)?.focus({ preventScroll: true });
+  };
+
+  const syncBar = () => {
+    const app = appStore.getState();
+    const p = progress();
+    const backBtn = find('[data-act="back"]');
+    backBtn.innerHTML = openChapter === null ? CONTROL_ICONS.home : CONTROL_ICONS.back;
+    backBtn.setAttribute('aria-label', openChapter === null ? 'Home' : 'Chapters');
+    find('[data-count="stars"]').textContent = `${Object.values(p.starsByLevel).reduce((sum, n) => sum + n, 0)}/${TOTAL_MAZE_LEVELS * 3}`;
+    find('[data-count="album"]').textContent = `${Object.keys(p.starsByLevel).length}/${TOTAL_MAZE_LEVELS}`;
+    find('[data-count="hats"]').textContent = `${p.unlockedHatIds.length}/${MAZE_HATS.length}`;
+    const music = find('[data-act="music"]');
+    music.innerHTML = app.mazeTalesStoryMusic ? CONTROL_ICONS.musicOn : CONTROL_ICONS.musicOff;
+    music.setAttribute('aria-pressed', String(app.mazeTalesStoryMusic));
+    find('[data-act="mute"]').innerHTML = app.audio.muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
+    find('.mz-me').innerHTML = heroFaceSvg(profileId, { hatId: p.selectedHatId });
+    container.querySelectorAll<HTMLElement>('[data-hero]').forEach((el) => {
+      el.innerHTML = heroSvg(profileId, { hatId: p.selectedHatId });
+    });
+  };
+
+  const turnTo = (chapter: ChapterId | null) => {
+    const from = openChapter;
+    openChapter = chapter;
+    storyMusic.setChapterAndMood(chapter ?? 1, 'map');
+    renderBody();
+    syncBar();
+    const next = chapter === null ? body.querySelector<HTMLElement>(`[data-chapter="${from}"]`) : find('[data-act="back"]');
+    next?.focus({ preventScroll: chapter !== null });
+  };
+
+  const onClick = (e: MouseEvent) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+    const act = button?.dataset.act;
+    if (!button || !act) return;
+    audioManager.unlock();
+    if (act === 'music') {
+      appStore.setMazeTalesStoryMusic(!appStore.getState().mazeTalesStoryMusic);
       audioManager.playTap();
-      if (selectedChapter !== null) {
-        selectedChapter = null;
-        storyMusic.setChapterAndMood(1, 'map');
-        render();
-      } else {
-        onExitToHub();
-      }
-    });
-
-    container.querySelector('.mt-album-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenAlbum(selectedChapter ?? 1);
-    });
-
-    container.querySelector('.mt-closet-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenCloset();
-    });
-
-    container.querySelector('.mt-music-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      const next = !appStore.getState().mazeTalesStoryMusic;
-      appStore.setMazeTalesStoryMusic(next);
-      storyMusic.setEnabled(next);
-      audioManager.playTap();
-    });
-
-    container.querySelector('.mute-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
+      return;
+    }
+    if (act === 'mute') {
       const muted = appStore.toggleMute();
       audioManager.applySettings(appStore.getState().audio);
       storyMusic.setEnabled(appStore.getState().mazeTalesStoryMusic);
       if (!muted) audioManager.playTap();
-    });
-
-    container.querySelector('.gear-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenParentGate();
-    });
-
-    // Wire Chapter Cards
-    container.querySelectorAll<HTMLButtonElement>('.mt-chapter-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        audioManager.unlock();
-        audioManager.playTap();
-        const chId = Number(card.dataset.chapter) as ChapterId;
-        selectedChapter = chId;
-        storyMusic.setChapterAndMood(chId, 'map');
-        render();
-      });
-    });
-
-    // Wire Episode Nodes
-    container.querySelectorAll<HTMLButtonElement>('.mt-ep-node.unlocked').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.unlock();
-        audioManager.playTap();
-        const lvl = Number(btn.dataset.level);
-        if (selectedChapter) {
-          onSelectEpisode(lvl, selectedChapter);
-        }
-      });
-    });
-
-    container.querySelector('.mt-spread-album-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      if (selectedChapter) onOpenAlbum(selectedChapter);
-    });
+      return;
+    }
+    audioManager.playTap();
+    switch (act) {
+      case 'back':
+        if (openChapter === null) onExitToHub();
+        else turnTo(null);
+        break;
+      case 'album':
+        onOpenAlbum(openChapter ?? 1);
+        break;
+      case 'closet':
+        onOpenCloset();
+        break;
+      case 'gear':
+        onOpenParentGate();
+        break;
+      case 'chapter':
+        turnTo(Number(button.dataset.chapter) as ChapterId);
+        break;
+      case 'episode':
+        if (openChapter) onSelectEpisode(Number(button.dataset.level), openChapter);
+        break;
+    }
   };
 
-  syncMusic();
-  render();
-  const unsub = appStore.subscribe(() => {
+  // On the screen itself: the click that leaves a level still bubbles through the shared container.
+  find('.mz-map').addEventListener('click', onClick);
+  storyMusic.start(openChapter ?? 1, 'map', appStore.getState().mazeTalesStoryMusic);
+  renderBody();
+  syncBar();
+
+  const resizer = new ResizeObserver(() => {
+    const scene = body.querySelector<HTMLCanvasElement>('.mz-scene');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (scene && Math.abs(scene.width - scene.clientWidth * dpr) > 1) paintScenes();
+  });
+  resizer.observe(body);
+  const unsubTheme = subscribeTheme(paintScenes);
+  const unsubStore = appStore.subscribe(() => {
     storyMusic.setEnabled(appStore.getState().mazeTalesStoryMusic);
-    render();
+    if (signature(progress()) !== shown) renderBody();
+    syncBar();
   });
 
   return () => {
-    unsub();
+    resizer.disconnect();
+    unsubTheme();
+    unsubStore();
+    emptyScenes();
   };
 }
 
-function renderChapterShelf(
-  prog: ReturnType<typeof appStore.getProfile>['mazeTales'],
-  unlockedHatSet: Set<string>
-): string {
-  return `
-    <div class="mt-chapter-grid">
-      ${CHAPTER_THEMES.map((ch) => {
-        const episodes = getChapterEpisodes(ch.id);
-        const chapterStars = episodes.reduce((s, e) => s + (prog.starsByLevel[e.levelId] ?? 0), 0);
-        const hatWon = unlockedHatSet.has(ch.hatId);
-
-        return `
-          <button
-            class="mt-chapter-card"
-            type="button"
-            data-chapter="${ch.id}"
-            style="--ch-grad: ${ch.palette.cardGradient}; --ch-accent: ${ch.palette.accentColor};"
-            aria-label="${ch.title}"
-          >
-            <div class="mt-chapter-num-pill">${ch.id}</div>
-            <div class="mt-chapter-hat-badge ${hatWon ? 'won' : ''}">
-              ${renderMazeHatSvg(ch.hatId)}
-            </div>
-            <div class="mt-chapter-friend">
-              ${renderFriendMiniSvg(ch.friendId)}
-            </div>
-            <div class="mt-chapter-dots">
-              ${episodes
-                .map((ep) => {
-                  const done = (prog.starsByLevel[ep.levelId] ?? 0) >= 1;
-                  return `<span class="mt-ch-dot ${done ? 'done' : ''}"></span>`;
-                })
-                .join('')}
-            </div>
-            <div class="mt-chapter-stars">
-              <span class="inline-star">${ICONS.starFilled}</span>
-              <span>${chapterStars}/15</span>
-            </div>
-          </button>
-        `;
-      }).join('')}
-    </div>
-  `;
+/** The chapter the child is in the middle of, or the first one still open. */
+function currentChapter(p: Progress): ChapterId {
+  const done = (id: ChapterId) => getChapterEpisodes(id).filter((ep) => (p.starsByLevel[ep.levelId] ?? 0) > 0).length;
+  const open = CHAPTER_THEMES.filter((ch) => done(ch.id) < 5);
+  return (open.find((ch) => done(ch.id) > 0) ?? open[0] ?? CHAPTER_THEMES[CHAPTER_THEMES.length - 1]).id;
 }
 
-function renderChapterSpread(
-  chapterId: ChapterId,
-  prog: ReturnType<typeof appStore.getProfile>['mazeTales'],
-  unlockedHatSet: Set<string>
-): string {
+const BOOKMARK = '<svg class="mz-bookmark" viewBox="0 0 24 52" aria-hidden="true"><path d="M1.5-4H22.5V49L12 39.5 1.5 49Z"/></svg>';
+
+function shelf(p: Progress): string {
+  const here = currentChapter(p);
+  const plates = CHAPTER_THEMES.map((ch) => {
+    const episodes = getChapterEpisodes(ch.id);
+    const stars = episodes.reduce((sum, ep) => sum + (p.starsByLevel[ep.levelId] ?? 0), 0);
+    const won = p.unlockedHatIds.includes(ch.hatId);
+    return `
+      <button class="mz-chapter ${ch.id === here ? 'is-here' : ''}" type="button" data-act="chapter" data-chapter="${ch.id}" aria-label="${ch.title}">
+        <span class="mz-plate"><canvas class="mz-scene" data-scene="${ch.id}"></canvas></span>
+        ${ch.id === here ? `${BOOKMARK}<span class="mz-chapter-hero" data-hero></span>` : ''}
+        <span class="mz-chapter-friend">${friendSvg(ch.friendId)}</span>
+        <span class="mz-chapter-num">${ch.id}</span>
+        <span class="mz-chapter-hat ${won ? 'is-won' : ''}">${hatSvg(ch.hatId, !won)}</span>
+        <span class="mz-chapter-foot">
+          <span class="mz-dots">${episodes.map((ep) => `<i class="${(p.starsByLevel[ep.levelId] ?? 0) > 0 ? 'is-done' : ''}"></i>`).join('')}</span>
+          <span class="mz-chapter-stars"><span class="mz-star">${OBJECT_ICONS.star}</span>${stars}/15</span>
+        </span>
+      </button>`;
+  });
+  return `<div class="mz-book mz-atlas">${plates.join('')}</div>`;
+}
+
+function spread(chapterId: ChapterId, p: Progress): string {
   const theme = getChapterTheme(chapterId);
+  const open = p.unlockedEpisodeByChapter[chapterId] ?? 1;
+  const won = p.unlockedHatIds.includes(theme.hatId);
   const episodes = getChapterEpisodes(chapterId);
-  const highestUnlocked = prog.unlockedEpisodeByChapter[chapterId] ?? 1;
-  const hatWon = unlockedHatSet.has(theme.hatId);
-
+  const nextUp = episodes.find((ep) => ep.episodeNum <= open && !(p.starsByLevel[ep.levelId] ?? 0));
+  const nodes = episodes.map((ep) => {
+    const unlocked = ep.episodeNum <= open;
+    const stars = p.starsByLevel[ep.levelId] ?? 0;
+    const isNext = ep === nextUp;
+    return `
+      <button class="mz-episode mz-episode--${ep.episodeNum} ${isNext ? 'is-next' : ''}" type="button" data-act="episode" data-level="${ep.levelId}" ${unlocked ? '' : 'disabled'} aria-label="Chapter ${chapterId} Episode ${ep.episodeNum}">
+        ${unlocked ? `<canvas class="mz-scene" data-scene="${chapterId}"></canvas>` : ''}
+        <span class="mz-episode-num">${ep.episodeNum}</span>
+        <span class="mz-episode-art">${unlocked ? propSvg(ep.goalProp) : CONTROL_ICONS.lock}</span>
+        <span class="mz-episode-stars">${unlocked ? starRow(stars) : ''}</span>
+        ${isNext ? '<span class="mz-episode-hero" data-hero></span>' : ''}
+      </button>`;
+  });
   return `
-    <div class="mt-spread-card" style="--ch-grad: ${theme.palette.cardGradient}; --ch-accent: ${theme.palette.accentColor};">
-      <div class="mt-spread-header">
-        <div class="mt-spread-friend">
-          ${renderFriendMiniSvg(theme.friendId)}
-        </div>
-        <div class="mt-spread-gift ${hatWon ? 'won' : ''}">
-          ${renderMazeHatSvg(theme.hatId)}
-        </div>
-        <button class="mt-spread-album-btn" type="button" aria-label="Chapter Story Album">
-          <span>📖</span>
-          <span>▶️</span>
-        </button>
-      </div>
-
-      <div class="mt-ep-path">
-        ${episodes
-          .map((ep, idx) => {
-            const unlocked = ep.episodeNum <= highestUnlocked;
-            const stars = prog.starsByLevel[ep.levelId] ?? 0;
-            const isNext = unlocked && stars === 0;
-            const isFinale = ep.episodeNum === 5;
-            return `
-              ${idx > 0 ? `<div class="mt-ep-connector ${ep.episodeNum <= highestUnlocked ? 'lit' : ''}"></div>` : ''}
-              <button
-                class="mt-ep-node ${unlocked ? 'unlocked' : 'locked'} ${isNext ? 'pulse' : ''} ${isFinale ? 'finale' : ''}"
-                type="button"
-                data-level="${ep.levelId}"
-                ${unlocked ? '' : 'disabled'}
-                aria-label="Chapter ${chapterId} Episode ${ep.episodeNum}"
-              >
-                <span class="mt-ep-badge">${ep.episodeNum}</span>
-                <div class="mt-ep-art">
-                  ${
-                    unlocked
-                      ? `<canvas class="mt-ep-prop-canvas" data-prop="${ep.goalProp}" width="56" height="56"></canvas>`
-                      : `<span class="mt-ep-lock">${ICONS.lock}</span>`
-                  }
-                </div>
-                <div class="mt-ep-stars">
-                  ${[1, 2, 3]
-                    .map((n) => `<span class="mt-tiny-star">${n <= stars ? ICONS.starFilled : ICONS.starEmpty}</span>`)
-                    .join('')}
-                </div>
-              </button>
-            `;
-          })
-          .join('')}
-      </div>
-    </div>
-  `;
+    <div class="mz-book mz-spread">
+      <section class="mz-page mz-page--scene" aria-label="${theme.title}">
+        <span class="mz-plate"><canvas class="mz-scene" data-scene="${chapterId}"></canvas></span>
+        <span class="mz-spread-friend">${friendSvg(theme.friendId, won ? 'celebrate' : 'happy')}</span>
+        <span class="mz-spread-gift ${won ? 'is-won' : ''}">${hatSvg(theme.hatId, !won)}</span>
+        <button class="mz-btn mz-btn--big mz-btn--main mz-spread-album" type="button" data-act="album" aria-label="Chapter Story Album">${CONTROL_ICONS.story}</button>
+      </section>
+      <section class="mz-page mz-page--trail">
+        <svg class="mz-trail" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true"><path d="M50 50H250C296 50 296 101 240 101H60C6 101 6 150 60 150H220"/></svg>
+        ${nodes.join('')}
+      </section>
+    </div>`;
 }

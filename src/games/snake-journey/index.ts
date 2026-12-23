@@ -1,5 +1,5 @@
 import type { MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderSnakeCardArtSvg } from '../../ui/icons';
+import { renderSnakeCardArtSvg } from './icons';
 import { mountJourneyMap } from './JourneyMapView';
 import { TOTAL_SNAKE_LEVELS } from './levels';
 import { mountSnakePlayView } from './SnakePlayView';
@@ -36,6 +36,7 @@ export const snakeJourneyGame: MiniGameDefinition = {
           closeWardrobe?.();
           closeWardrobe = openWardrobeModal(ctx.profileId, () => {
             closeWardrobe = null;
+            ctx.container.querySelector<HTMLElement>('[data-act="outfits"]')?.focus();
           });
         },
         onExitToHub: ctx.onExitToHub,

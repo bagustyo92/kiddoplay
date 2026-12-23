@@ -1,0 +1,1968 @@
+/* Tiny Turbo: class prefix tt-. Palette from DESIGN.md tiny-turbo row (race paddock motif). */
+.tt-root {
+  --tt-page: #f1f1ec;
+  --tt-surface: #ffffff;
+  --tt-ink: #22262b;
+  --tt-muted: #565d66;
+  --tt-line: #7a818a;
+  --tt-primary: #c62f2f;
+  --tt-primary-edge: #801818;
+  --tt-on-primary: #ffffff;
+  --tt-accent: #ffc72c;
+  --tt-accent-edge: #8f6300;
+  --tt-on-accent: #22262b;
+  --tt-soft: #e0e1d9;
+  --tt-check-a: #22262b;
+  --tt-check-b: #ffffff;
+  --tt-silver: #d9e1ea;
+  --tt-silver-ink: #22262b;
+  --tt-bronze: #f0b37a;
+  --tt-bronze-ink: #22262b;
+  --tt-go-bg: #1d7a3f;
+  --tt-go-ink: #ffffff;
+  --tt-veil: rgba(24, 28, 34, 0.62);
+  color: var(--tt-ink);
+  font-family: var(--kp-font-kids);
+  font-weight: 600;
+}
+
+:root[data-theme='dark'] .tt-root {
+  --tt-page: #1c1f24;
+  --tt-surface: #2a2f36;
+  --tt-ink: #f4f5f2;
+  --tt-muted: #b9bfc7;
+  --tt-line: #808995;
+  --tt-primary: #ff8378;
+  --tt-primary-edge: #b34238;
+  --tt-on-primary: #350b08;
+  --tt-accent: #ffd35c;
+  --tt-accent-edge: #a37a10;
+  --tt-on-accent: #2a2106;
+  --tt-soft: #383e47;
+  --tt-check-a: #16191d;
+  --tt-check-b: #d2d7de;
+  --tt-silver: #c6d2df;
+  --tt-silver-ink: #1c1f24;
+  --tt-bronze: #eaa466;
+  --tt-bronze-ink: #2a1606;
+  --tt-go-bg: #5ee088;
+  --tt-go-ink: #0e2617;
+  --tt-veil: rgba(10, 12, 16, 0.76);
+}
+
+.tt-root svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Solid surface halo keeps --kp-focus at 3:1+ over every track terrain and dark surface. */
+.tt-root :focus-visible {
+  outline: 3px solid var(--kp-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--tt-surface);
+}
+
+.tt-star {
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--tt-muted);
+}
+
+/* Tactile buttons */
+.tt-btn {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 10px;
+  color: var(--tt-ink);
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--tt-line);
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+
+.tt-btn:active {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+.tt-btn:focus-visible {
+  box-shadow: 0 3px 0 var(--tt-line), 0 0 0 3px var(--tt-surface);
+}
+
+.tt-btn-big {
+  width: 72px;
+  height: 64px;
+  padding: 14px;
+}
+
+.tt-btn-main {
+  color: var(--tt-on-primary);
+  background: var(--tt-primary);
+  border-color: var(--tt-primary-edge);
+  box-shadow: 0 3px 0 var(--tt-primary-edge);
+}
+
+.tt-btn-main:focus-visible {
+  box-shadow: 0 3px 0 var(--tt-primary-edge), 0 0 0 3px var(--tt-surface);
+}
+
+.tt-garage-btn {
+  padding: 6px;
+}
+
+.tt-garage-btn.is-affordable {
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  border-color: var(--tt-accent-edge);
+  box-shadow: 0 3px 0 var(--tt-accent-edge);
+}
+
+.tt-garage-ico {
+  width: 100%;
+  height: 100%;
+}
+
+/* Real-state marker: shown only when coinBank can buy a locked car. No glow or endless pulse. */
+.tt-afford-mark {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 14px;
+  height: 14px;
+  background: var(--tt-primary);
+  border: 2px solid var(--tt-surface);
+  border-radius: 50%;
+}
+
+.tt-afford-mark[hidden] {
+  display: none;
+}
+
+@media (hover: hover) {
+  .tt-btn:hover {
+    background: var(--tt-page);
+  }
+
+  .tt-garage-btn.is-affordable:hover {
+    background: color-mix(in srgb, var(--tt-accent) 88%, var(--tt-surface));
+  }
+
+  .tt-btn-main:hover {
+    background: color-mix(in srgb, var(--tt-primary) 86%, var(--tt-ink));
+  }
+}
+
+/* =========================================================================
+   Circuit Map
+   ========================================================================= */
+.tt-map {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--tt-page);
+}
+
+.tt-topbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) 16px calc(16px + var(--safe-left));
+  background: var(--tt-page);
+  border-bottom: 2px solid var(--tt-line);
+}
+
+/* Race paddock motif: crisp checkered flag strip along the bottom edge of the topbar. */
+.tt-topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  background-image: repeating-conic-gradient(var(--tt-check-a) 0% 25%, var(--tt-check-b) 0% 50%);
+  background-size: 16px 16px;
+  border-top: 1px solid var(--tt-line);
+}
+
+.tt-topbar-head {
+  display: contents;
+}
+
+.tt-title {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tt-banks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.tt-topbar-pit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tt-topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Difficulty gear-shift tabs */
+.tt-diff-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: var(--tt-soft);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+}
+
+.tt-diff-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 11px;
+  color: var(--tt-ink);
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.tt-diff-btn:active {
+  transform: translateY(2px);
+}
+
+.tt-diff-ico {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.tt-diff-btn[aria-pressed='true'] {
+  color: var(--tt-on-primary);
+  background: var(--tt-primary);
+  border-color: var(--tt-primary-edge);
+  box-shadow: 0 2px 0 var(--tt-primary-edge);
+}
+
+@media (hover: hover) {
+  .tt-diff-btn[aria-pressed='false']:hover {
+    background: var(--tt-surface);
+  }
+}
+
+/* Star & Coin banks */
+.tt-bank {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 12px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tt-bank-coins {
+  min-width: 72px;
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-bank-coins:active {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+.tt-bank-coins.is-affordable {
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  border-color: var(--tt-accent-edge);
+  box-shadow: 0 3px 0 var(--tt-accent-edge);
+}
+
+.tt-bank-ico {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+/* Circuit scroll area */
+.tt-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tt-circuit {
+  position: relative;
+  overflow: hidden;
+}
+
+.tt-circuit-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.tt-band {
+  position: relative;
+  width: min(100%, 920px);
+  height: 660px;
+  margin: 0 auto;
+}
+
+.tt-band:last-child {
+  height: calc(680px + var(--safe-bottom));
+}
+
+/* World gantry sign */
+.tt-sign {
+  position: absolute;
+  top: 18px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 14px 0 8px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-band:nth-child(even) .tt-sign {
+  right: 16px;
+  left: auto;
+}
+
+.tt-sign-emblem {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+
+.tt-sign-name {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.tt-sign-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  color: var(--tt-muted);
+  font-size: 0.98rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Racing Number Roundel Stage Nodes */
+.tt-node {
+  --roundel: 96px;
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  width: var(--roundel);
+  transform: translate(-50%, -50%);
+}
+
+.tt-node.is-current {
+  --roundel: 118px;
+}
+
+.tt-node:focus-visible {
+  border-radius: 50%;
+}
+
+.tt-node:active {
+  transform: translate(-50%, -50%);
+}
+
+.tt-node:active .tt-roundel-disc {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+.tt-roundel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--roundel);
+  height: var(--roundel);
+}
+
+.tt-roundel-disc {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: var(--tt-surface);
+  border: 5px solid var(--tt-primary);
+  border-radius: 50%;
+  box-shadow: 0 4px 0 var(--tt-primary-edge);
+  transition: transform 0.1s ease;
+}
+
+.tt-node.is-current .tt-roundel-disc {
+  border-width: 6px;
+  border-color: var(--tt-primary);
+  box-shadow: 0 4px 0 var(--tt-primary-edge), 0 0 0 4px var(--tt-accent);
+}
+
+.tt-node.is-boss .tt-roundel-disc {
+  background: var(--tt-accent);
+  border-color: var(--tt-primary);
+}
+
+.tt-node.is-locked .tt-roundel-disc {
+  background: var(--tt-soft);
+  border: 3px dashed var(--tt-line);
+  box-shadow: none;
+}
+
+.tt-roundel-num {
+  color: var(--tt-ink);
+  font-size: calc(var(--roundel) * 0.42);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-node.is-boss:not(.is-locked) .tt-roundel-num {
+  color: var(--tt-on-accent);
+}
+
+.tt-roundel-lock {
+  width: 34px;
+  height: 34px;
+  color: var(--tt-muted);
+  --tt-keyhole: var(--tt-soft);
+}
+
+.tt-boss-crown {
+  position: absolute;
+  top: -28px;
+  left: 50%;
+  width: 38px;
+  height: 38px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.tt-node-car {
+  position: absolute;
+  left: -34%;
+  top: -22%;
+  width: 78%;
+  height: 58%;
+  pointer-events: none;
+  animation: tt-idle-rev 0.72s ease-in-out 0.4s 4;
+}
+
+.tt-node-play {
+  position: absolute;
+  right: -6px;
+  bottom: 2px;
+  width: 44px;
+  height: 44px;
+  padding: 7px 5px 7px 9px;
+  color: var(--tt-on-accent);
+  background: var(--tt-accent);
+  border: 2px solid var(--tt-on-accent);
+  border-radius: 12px;
+  box-shadow: 0 2px 0 var(--tt-accent-edge);
+}
+
+:root[data-theme='dark'] .tt-node-play {
+  border-color: var(--tt-page);
+}
+
+.tt-node-tag {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin-top: -10px;
+  padding: 4px 8px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 10px;
+}
+
+.tt-node-tag-locked {
+  min-width: 34px;
+  color: var(--tt-muted);
+  font-size: 1rem;
+  line-height: 1.15;
+}
+
+.tt-node-stars {
+  display: flex;
+  gap: 2px;
+}
+
+.tt-node-best {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.96rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-node-coin {
+  width: 18px;
+  height: 18px;
+}
+
+@keyframes tt-idle-rev {
+  50% {
+    transform: translateY(-4px) rotate(-4deg);
+  }
+}
+
+/* =========================================================================
+   Gameplay Screen & Non-Reader Race Paddock HUD
+   ========================================================================= */
+.tt-play {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.tt-field {
+  position: absolute;
+  inset: 0;
+}
+
+.tt-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.tt-hud-top {
+  position: absolute;
+  inset: calc(12px + var(--safe-top)) calc(14px + var(--safe-right)) auto calc(14px + var(--safe-left));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.tt-hud-top button {
+  pointer-events: auto;
+}
+
+.tt-hud-left,
+.tt-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* Position Number Roundel */
+.tt-pos-roundel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 74px;
+  height: 52px;
+  padding: 0 12px 0 8px;
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  border: 2px solid var(--tt-accent-edge);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--tt-accent-edge);
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-pos-roundel.is-pos-2 {
+  background: var(--tt-silver);
+  color: var(--tt-silver-ink);
+  border-color: var(--tt-line);
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-pos-roundel.is-pos-3 {
+  background: var(--tt-bronze);
+  color: var(--tt-bronze-ink);
+  border-color: var(--tt-accent-edge);
+  box-shadow: 0 3px 0 var(--tt-accent-edge);
+}
+
+.tt-pos-roundel.is-pos-4 {
+  background: var(--tt-surface);
+  color: var(--tt-ink);
+  border-color: var(--tt-line);
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-pos-roundel.is-overtake {
+  animation: tt-pop 0.42s ease-out;
+}
+
+.tt-pos-icon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.tt-pos-num {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Checkered Race Progress Bar */
+.tt-progress {
+  flex: 1 1 260px;
+  min-width: 100px;
+  max-width: 360px;
+  height: 48px;
+  padding: 0 10px 0 14px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tt-progress-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  background: var(--tt-soft);
+  border: 2px solid var(--tt-line);
+  border-radius: 7px;
+}
+
+.tt-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: var(--tt-primary);
+  border-radius: 5px;
+}
+
+.tt-rival-dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  background: var(--tt-ink);
+  border: 2px solid var(--tt-surface);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+
+.tt-rival-dot.is-surging {
+  background: var(--tt-accent);
+  animation: tt-surge 0.7s ease-out;
+}
+
+.tt-boss-marker {
+  position: absolute;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -62%);
+  z-index: 3;
+}
+
+.tt-boss-marker.is-surging {
+  animation: tt-surge 0.7s ease-out;
+}
+
+.tt-player-marker {
+  position: absolute;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-primary);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.tt-player-avatar {
+  width: 26px;
+  height: 26px;
+}
+
+.tt-progress-flag {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+/* Coin Counter */
+.tt-coin-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tt-coin-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 48px;
+  padding: 0 12px 0 8px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-coin-plate.is-pop {
+  animation: tt-pop 0.25s ease-out;
+}
+
+.tt-coin-plate.is-drop {
+  border-color: var(--tt-primary);
+  animation: tt-shake 0.32s ease-in-out;
+}
+
+.tt-coin-ico {
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.tt-coin-drop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  color: var(--tt-on-primary);
+  background: var(--tt-primary);
+  border: 2px solid var(--tt-primary-edge);
+  border-radius: 10px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  white-space: nowrap;
+  animation: tt-drop-float 1s ease-out forwards;
+}
+
+.tt-coin-drop .tt-coin-ico {
+  width: 18px;
+  height: 18px;
+}
+
+/* Alerts (Cloud rescue / Shield break) */
+.tt-alert-layer {
+  position: absolute;
+  top: calc(74px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.tt-alert {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 56px;
+  padding: 6px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--tt-line);
+  animation: tt-alert-pop 1.2s ease-out forwards;
+}
+
+.tt-alert-ico {
+  width: 40px;
+  height: 40px;
+}
+
+/* Countdown Gantry Lights */
+.tt-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+  z-index: 16;
+  transition: opacity 0.3s ease;
+}
+
+.tt-countdown-overlay.is-hidden {
+  opacity: 0;
+}
+
+.tt-traffic-light {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  background: #22262b;
+  border: 3px solid var(--tt-surface);
+  border-radius: 20px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.tt-lamp {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #3d4450;
+  border: 2px solid #596270;
+}
+
+.tt-lamp-red.is-on {
+  background: #e53935;
+  border-color: #ffb3b3;
+}
+
+.tt-lamp-yellow.is-on {
+  background: #ffc72c;
+  border-color: #fff3b0;
+}
+
+.tt-lamp-green.is-on {
+  background: #24b856;
+  border-color: #b7ffd0;
+}
+
+.tt-countdown-roundel {
+  display: grid;
+  place-items: center;
+  min-width: 96px;
+  height: 96px;
+  padding: 0 18px;
+  border-radius: 50%;
+  border: 4px solid var(--tt-surface);
+  font-size: 2.9rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.tt-countdown-roundel.is-red {
+  background: var(--tt-primary);
+  color: var(--tt-on-primary);
+}
+
+.tt-countdown-roundel.is-yellow {
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+}
+
+.tt-countdown-roundel.is-green,
+.tt-countdown-roundel.is-go {
+  background: var(--tt-go-bg);
+  color: var(--tt-go-ink);
+  border-radius: 20px;
+}
+
+.tt-countdown-roundel.is-pop {
+  animation: tt-pop 0.32s ease-out;
+}
+
+/* Non-reader Gesture Hints */
+.tt-hint {
+  position: absolute;
+  bottom: calc(116px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity 0.3s ease;
+}
+
+.tt-hint.is-hidden {
+  opacity: 0;
+}
+
+.tt-hint-steer {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 180px;
+  height: 54px;
+}
+
+.tt-hint-track {
+  width: 140px;
+  height: 0;
+  border-top: 5px dashed var(--tt-surface);
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
+}
+
+.tt-hint-hand {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  animation: tt-swipe 1.4s ease-in-out infinite;
+}
+
+.tt-hint-pro {
+  padding: 8px 14px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+}
+
+.tt-hint-ico {
+  display: block;
+  width: 44px;
+  height: 44px;
+}
+
+@keyframes tt-swipe {
+  0%,
+  100% {
+    transform: translateX(-46px);
+  }
+  50% {
+    transform: translateX(46px);
+  }
+}
+
+/* Bottom Toddler-Friendly Steering Pad & Turbo Dial */
+.tt-hud-bottom {
+  position: absolute;
+  inset: auto calc(18px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(18px + var(--safe-left));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity 0.22s ease;
+}
+
+.tt-hud-bottom.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tt-steer-pad {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.tt-steer-btn {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  padding: 15px;
+  color: var(--tt-ink);
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--tt-line);
+  touch-action: none;
+}
+
+.tt-steer-btn:active,
+.tt-steer-btn[data-pressed] {
+  transform: translateY(4px);
+  box-shadow: none;
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  border-color: var(--tt-accent-edge);
+}
+
+.tt-steer-btn:focus-visible {
+  box-shadow: 0 4px 0 var(--tt-line), 0 0 0 3px var(--tt-surface);
+}
+
+/* Circular Tachometer Turbo Gauge Button */
+.tt-turbo-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 50%;
+  box-shadow: 0 4px 0 var(--tt-line);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.tt-turbo-btn:active,
+.tt-turbo-btn[data-pressed] {
+  transform: translateY(4px);
+  box-shadow: none;
+}
+
+.tt-turbo-btn:focus-visible {
+  box-shadow: 0 4px 0 var(--tt-line), 0 0 0 3px var(--tt-surface);
+}
+
+.tt-turbo-ring {
+  position: absolute;
+  inset: 0;
+}
+
+.tt-turbo-ring-bg,
+.tt-turbo-ring-fill {
+  fill: none;
+  stroke-width: 8;
+}
+
+.tt-turbo-ring-bg {
+  stroke: var(--tt-soft);
+}
+
+.tt-turbo-ring-fill {
+  stroke: var(--tt-primary);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.08s linear;
+}
+
+.tt-turbo-bolt {
+  width: 44px;
+  height: 44px;
+  opacity: 0.48;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+/* One luminous element on the playfield when turbo gauge hits 100%. */
+.tt-turbo-btn.is-ready {
+  background: var(--tt-accent);
+  border-color: var(--tt-accent-edge);
+  box-shadow: 0 4px 0 var(--tt-accent-edge), 0 0 0 5px color-mix(in srgb, var(--tt-accent) 45%, transparent);
+}
+
+.tt-turbo-btn.is-ready .tt-turbo-bolt,
+.tt-turbo-btn.is-active .tt-turbo-bolt {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.tt-turbo-btn.is-active {
+  background: var(--tt-primary);
+  border-color: var(--tt-primary-edge);
+  box-shadow: 0 4px 0 var(--tt-primary-edge);
+}
+
+.tt-turbo-btn.is-active .tt-turbo-ring-fill {
+  stroke: var(--tt-accent);
+}
+
+/* =========================================================================
+   Modals (Garage & Podium)
+   ========================================================================= */
+.tt-root .tt-scrim,
+.tt-root.tt-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: calc(14px + var(--safe-top)) 14px calc(14px + var(--safe-bottom));
+  background: var(--tt-veil);
+  backdrop-filter: none;
+}
+
+.tt-dialog {
+  width: 100%;
+  max-height: 100%;
+  overflow: hidden auto;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 20px;
+  box-shadow: 0 14px 34px rgba(10, 14, 20, 0.36);
+  animation: tt-rise 0.22s ease-out;
+}
+
+@keyframes tt-rise {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+
+/* Garage Modal */
+.tt-garage {
+  max-width: 520px;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.tt-garage-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tt-garage-head-ico {
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+
+.tt-garage-head h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tt-garage-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.tt-garage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 10px;
+  background: var(--tt-page);
+  border: 2px solid var(--tt-line);
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-garage-pill-ico {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.tt-garage-stage-wrap {
+  position: relative;
+  width: 100%;
+  height: 148px;
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.tt-garage-stage {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tt-stage-driver {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  width: 48px;
+  height: 48px;
+  padding: 2px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.tt-garage-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tt-garage-group-ico {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+
+.tt-car-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tt-car-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 84px;
+  padding: 6px;
+  background: var(--tt-page);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-car-tile:active {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+.tt-car-tile:focus-visible {
+  box-shadow: 0 3px 0 var(--tt-line), 0 0 0 3px var(--tt-surface);
+}
+
+.tt-car-tile.is-selected {
+  outline: 3px solid var(--tt-primary);
+  outline-offset: -3px;
+}
+
+.tt-car-tile.is-selected:focus-visible {
+  outline: 3px solid var(--kp-focus);
+  outline-offset: 3px;
+}
+
+.tt-car-tile.is-affordable {
+  background: color-mix(in srgb, var(--tt-accent) 24%, var(--tt-surface));
+  border-color: var(--tt-accent-edge);
+  box-shadow: 0 3px 0 var(--tt-accent-edge);
+}
+
+.tt-car-tile.is-locked {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.tt-car-tile.is-locked .tt-car-tile-art {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.tt-car-tile.tt-shake {
+  animation: tt-shake 0.34s ease-in-out;
+}
+
+.tt-car-tile-art {
+  width: 78px;
+  height: 54px;
+}
+
+.tt-car-tile-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  background: var(--tt-surface);
+  border: 2px solid var(--tt-line);
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-car-tile.is-affordable .tt-car-tile-price {
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  border-color: var(--tt-accent-edge);
+}
+
+.tt-car-tile-price[hidden],
+.tt-tile-lock[hidden],
+.tt-tile-check[hidden] {
+  display: none;
+}
+
+.tt-price-coin {
+  width: 16px;
+  height: 16px;
+}
+
+.tt-tile-lock {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 22px;
+  height: 22px;
+  color: var(--tt-muted);
+}
+
+.tt-tile-check {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  color: var(--tt-on-primary);
+  background: var(--tt-primary);
+  border-radius: 0 12px 0 12px;
+}
+
+/* Paint roundels */
+.tt-paint-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tt-paint-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  aspect-ratio: 1;
+  padding: 3px;
+  background: var(--tt-page);
+  border: 2px solid var(--tt-line);
+  border-radius: 50%;
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-paint-swatch:active {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+.tt-paint-swatch[aria-pressed='true'] {
+  border-color: var(--tt-primary);
+  outline: 3px solid var(--tt-primary);
+  outline-offset: -3px;
+}
+
+.tt-paint-swatch[aria-pressed='true']:focus-visible {
+  outline: 3px solid var(--kp-focus);
+  outline-offset: 3px;
+}
+
+.tt-paint-art {
+  width: 100%;
+  height: 100%;
+}
+
+/* Trail swatches */
+.tt-trail-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tt-trail-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 52px;
+  padding: 6px;
+  background: var(--tt-page);
+  border: 2px solid var(--tt-line);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-trail-swatch:active {
+  transform: translateY(3px);
+  box-shadow: none;
+}
+
+.tt-trail-swatch[aria-pressed='true'] {
+  outline: 3px solid var(--tt-primary);
+  outline-offset: -3px;
+}
+
+.tt-trail-swatch[aria-pressed='true']:focus-visible {
+  outline: 3px solid var(--kp-focus);
+  outline-offset: 3px;
+}
+
+.tt-trail-art {
+  width: 56px;
+  height: 28px;
+}
+
+.tt-swatch-check {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: none;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  color: var(--tt-on-primary);
+  background: var(--tt-primary);
+  border: 2px solid var(--tt-surface);
+  border-radius: 50%;
+}
+
+.tt-paint-swatch[aria-pressed='true'] .tt-swatch-check,
+.tt-trail-swatch[aria-pressed='true'] .tt-swatch-check {
+  display: block;
+}
+
+.tt-garage-done {
+  justify-self: center;
+  width: 136px;
+  height: 56px;
+  padding: 10px;
+}
+
+.tt-garage-done svg {
+  width: 34px;
+  height: 34px;
+}
+
+/* Podium Dialog */
+.tt-podium {
+  max-width: 420px;
+  display: grid;
+  justify-items: center;
+  padding-bottom: 20px;
+}
+
+.tt-podium-banner {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 18px 22px;
+  background: var(--tt-page);
+  border-bottom: 2px solid var(--tt-line);
+}
+
+.tt-podium-banner::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  background-image: repeating-conic-gradient(var(--tt-check-a) 0% 25%, var(--tt-check-b) 0% 50%);
+  background-size: 16px 16px;
+}
+
+.tt-podium-rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px;
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  border: 2px solid var(--tt-accent-edge);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--tt-accent-edge);
+}
+
+.tt-podium-rank.is-podium-2 {
+  background: var(--tt-silver);
+  color: var(--tt-silver-ink);
+  border-color: var(--tt-line);
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-podium-rank.is-podium-3 {
+  background: var(--tt-bronze);
+  color: var(--tt-bronze-ink);
+}
+
+.tt-podium-rank.is-podium-4,
+.tt-podium-rank.is-retry {
+  background: var(--tt-surface);
+  color: var(--tt-ink);
+  border-color: var(--tt-line);
+  box-shadow: 0 3px 0 var(--tt-line);
+}
+
+.tt-podium-medal {
+  width: 38px;
+  height: 38px;
+}
+
+.tt-podium-ordinal {
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tt-best-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  background: var(--tt-primary);
+  color: var(--tt-on-primary);
+  border-radius: 10px;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.tt-best-star {
+  width: 18px;
+  height: 18px;
+}
+
+.tt-podium-showcase {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 8px 18px;
+}
+
+.tt-podium-avatar {
+  width: 60px;
+  height: 60px;
+}
+
+.tt-podium-car {
+  width: 122px;
+  height: 88px;
+}
+
+.tt-podium-stars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tt-podium-stars .tt-star {
+  width: 56px;
+  height: 56px;
+  animation: tt-star-in 0.38s ease-out both;
+}
+
+.tt-podium-stars .tt-star:nth-child(2) {
+  width: 70px;
+  height: 70px;
+  animation-delay: 0.18s;
+}
+
+.tt-podium-stars .tt-star:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+.tt-podium-coins {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-podium-earned,
+.tt-podium-bank {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.tt-podium-earned {
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  border: 2px solid var(--tt-accent-edge);
+}
+
+.tt-podium-bank {
+  background: var(--tt-page);
+  color: var(--tt-muted);
+  border: 2px solid var(--tt-line);
+}
+
+.tt-podium-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 14px;
+}
+
+/* Keyframes */
+@keyframes tt-pop {
+  45% {
+    transform: scale(1.16);
+  }
+}
+
+@keyframes tt-star-in {
+  from {
+    transform: scale(0.35) rotate(-20deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.12) rotate(4deg);
+    opacity: 1;
+  }
+}
+
+@keyframes tt-shake {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+@keyframes tt-alert-pop {
+  0% {
+    transform: scale(0.5) translateY(8px);
+    opacity: 0;
+  }
+  20%,
+  78% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.9) translateY(-16px);
+    opacity: 0;
+  }
+}
+
+@keyframes tt-drop-float {
+  0% {
+    transform: translateY(-2px);
+    opacity: 0;
+  }
+  20%,
+  75% {
+    transform: translateY(8px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+}
+
+@keyframes tt-surge {
+  45% {
+    transform: translate(-50%, -50%) scale(1.4);
+  }
+}
+
+/* =========================================================================
+   Responsive Breakpoints (Mobile -> Tablet -> Desktop)
+   ========================================================================= */
+@media (min-width: 780px) {
+  .tt-garage {
+    max-width: 680px;
+    padding: 20px;
+    gap: 16px;
+  }
+
+  .tt-garage-stage-wrap {
+    height: 176px;
+  }
+
+  .tt-car-tile {
+    min-height: 94px;
+  }
+}
+
+/* Narrow laptops & tablets: keep topbar crisp in 2 structured rows in exact DOM Tab order */
+@media (max-width: 920px) {
+  .tt-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 15px calc(12px + var(--safe-left));
+  }
+
+  .tt-topbar-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .tt-topbar-pit {
+    justify-content: space-between;
+    gap: 8px;
+  }
+}
+
+/* Phones (390px and below) */
+@media (max-width: 600px) {
+  .tt-btn {
+    width: 48px;
+    height: 48px;
+    padding: 9px;
+  }
+
+  .tt-garage-btn {
+    padding: 5px;
+  }
+
+  .tt-diff-lbl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tt-diff-btn {
+    padding: 0 8px;
+  }
+
+  .tt-bank {
+    height: 44px;
+    padding: 0 9px;
+    font-size: 1rem;
+  }
+
+  .tt-bank-coins {
+    min-width: 62px;
+  }
+
+  .tt-bank-ico {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tt-sign {
+    left: 10px;
+    max-width: calc(100% - 20px);
+  }
+
+  .tt-band:nth-child(even) .tt-sign {
+    right: 10px;
+  }
+
+  .tt-node {
+    --roundel: 88px;
+  }
+
+  .tt-node.is-current {
+    --roundel: 108px;
+  }
+
+  /* Gameplay HUD phone register */
+  .tt-hud-top {
+    inset: calc(8px + var(--safe-top)) calc(10px + var(--safe-right)) auto calc(10px + var(--safe-left));
+    gap: 6px;
+  }
+
+  .tt-hud-left,
+  .tt-hud-right {
+    gap: 6px;
+  }
+
+  .tt-pos-roundel {
+    min-width: 58px;
+    height: 46px;
+    padding: 0 8px 0 6px;
+    gap: 3px;
+  }
+
+  .tt-pos-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tt-pos-num {
+    font-size: 1.25rem;
+  }
+
+  .tt-progress {
+    min-width: 72px;
+    height: 44px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .tt-player-marker {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tt-player-avatar {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tt-progress-flag {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tt-coin-plate {
+    height: 44px;
+    padding: 0 8px 0 6px;
+    font-size: 1.02rem;
+  }
+
+  .tt-coin-ico {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tt-hud-bottom {
+    inset: auto calc(12px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  }
+
+  .tt-steer-pad {
+    gap: 10px;
+  }
+
+  .tt-steer-btn {
+    width: 60px;
+    height: 60px;
+    padding: 13px;
+  }
+
+  .tt-turbo-btn {
+    width: 82px;
+    height: 82px;
+  }
+
+  .tt-turbo-bolt {
+    width: 38px;
+    height: 38px;
+  }
+
+  /* Garage mobile layout */
+  .tt-garage {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .tt-garage-head h2 {
+    font-size: 1.25rem;
+  }
+
+  .tt-garage-pill {
+    height: 34px;
+    padding: 0 7px;
+    font-size: 0.9rem;
+  }
+
+  .tt-garage-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .tt-garage-group-ico {
+    display: none;
+  }
+
+  .tt-paint-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .tt-podium-actions {
+    gap: 10px;
+  }
+
+  .tt-btn-big {
+    width: 64px;
+    height: 58px;
+    padding: 12px;
+  }
+}
+
+@media (max-height: 480px) {
+  .tt-garage-stage-wrap {
+    height: 112px;
+  }
+
+  .tt-podium-showcase {
+    display: none;
+  }
+
+  .tt-podium-stars .tt-star {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tt-podium-stars .tt-star:nth-child(2) {
+    width: 54px;
+    height: 54px;
+  }
+}

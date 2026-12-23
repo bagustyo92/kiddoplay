@@ -1,8 +1,11 @@
 import { audioManager } from '../../core/audio';
 import { appStore, ROLL_CAPSULE_COST } from '../../core/storage';
-import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
+import type { ProfileId, RollProgress } from '../../core/types';
+import { getTheme, subscribeTheme } from '../../ui/theme';
+import { CONTROL_ICONS, marblePictureHtml, marbleSlotSvg, OBJECT_ICONS, worldEmblemSvg } from './icons';
 import { ROLL_LEVELS, ROLL_WORLDS } from './levels';
+import { paintRollMap } from './mapScene';
+import type { RollLevelConfig, RollWorldTheme } from './types';
 
 export interface RollMapOptions {
   container: HTMLElement;
@@ -13,7 +16,104 @@ export interface RollMapOptions {
   onOpenParentGate: () => void;
 }
 
-const FOUR_NODE_POSITIONS = ['pos-left', 'pos-right', 'pos-left', 'pos-center'] as const;
+const STARS = [1, 2, 3] as const;
+
+/** Stage pocket centers (x%, y%) inside a 4-stage world band; even worlds mirror for serpentine flow. */
+const ODD_SPOTS: ReadonlyArray<readonly [x: number, y: number]> = [
+  [28, 22],
+  [72, 43],
+  [28, 65],
+  [68, 86],
+];
+
+const EVEN_SPOTS: ReadonlyArray<readonly [x: number, y: number]> = [
+  [72, 22],
+  [28, 43],
+  [72, 65],
+  [32, 86],
+];
+
+function mapStateKey(prog: RollProgress): string {
+  const { highestUnlockedLevel, starsByLevel, highScoresByLevel, selectedSkinId, coinBank } = prog;
+  return JSON.stringify([highestUnlockedLevel, starsByLevel, highScoresByLevel, selectedSkinId, coinBank]);
+}
+
+function stageAriaLabel(stage: RollLevelConfig, unlocked: boolean, stars: number, best: number): string {
+  if (!unlocked) return `Stage ${stage.id}, locked`;
+  return `Stage ${stage.id}, ${stars} of 3 stars${best > 0 ? `, best ${best} coins` : ''}`;
+}
+
+function nodeHtml(
+  stage: RollLevelConfig,
+  indexInWorld: number,
+  worldNumber: number,
+  prog: RollProgress,
+  current: number
+): string {
+  const unlocked = stage.id <= current;
+  const isCurrent = stage.id === current;
+  const stars = prog.starsByLevel[stage.id] ?? 0;
+  const best = prog.highScoresByLevel[stage.id] ?? 0;
+  const spots = worldNumber % 2 === 1 ? ODD_SPOTS : EVEN_SPOTS;
+  const [x, y] = spots[indexInWorld % spots.length];
+  const stateClass = !unlocked ? 'is-locked' : isCurrent ? 'is-current' : 'is-open';
+
+  return `
+    <button
+      class="br-node ${stateClass}"
+      type="button"
+      data-level-id="${stage.id}"
+      style="left:${x}%;top:${y}%"
+      ${unlocked ? '' : 'disabled'}
+      aria-label="${stageAriaLabel(stage, unlocked, stars, best)}"
+      ${isCurrent ? 'aria-current="step"' : ''}
+    >
+      <span class="br-node-cup">
+        ${marbleSlotSvg(!unlocked)}
+        ${
+          !unlocked
+            ? `<span class="br-node-lock">${CONTROL_ICONS.lock}</span>`
+            : isCurrent
+              ? `<span class="br-node-marble">${marblePictureHtml(prog.selectedSkinId, 68)}</span>
+                 <b class="br-node-badge">${stage.id}</b>
+                 <span class="br-node-play">${CONTROL_ICONS.play}</span>`
+              : `<b class="br-node-num">${stage.id}</b>`
+        }
+      </span>
+      ${
+        unlocked
+          ? `<span class="br-node-tag">
+              <span class="br-node-stars">${STARS.map(
+                (n) => `<span class="br-star">${stars >= n ? OBJECT_ICONS.star : OBJECT_ICONS.starHollow}</span>`
+              ).join('')}</span>
+              ${
+                best > 0
+                  ? `<span class="br-node-best"><span class="br-mini-coin">${OBJECT_ICONS.coin}</span>${best}</span>`
+                  : ''
+              }
+            </span>`
+          : `<span class="br-node-tag br-node-tag-locked">${stage.id}</span>`
+      }
+    </button>`;
+}
+
+function bandHtml(world: RollWorldTheme, prog: RollProgress, current: number): string {
+  const stages = ROLL_LEVELS.filter((l) => l.worldId === world.id);
+  const earned = stages.reduce((sum, l) => sum + (prog.starsByLevel[l.id] ?? 0), 0);
+  const alignClass = world.worldNumber % 2 === 1 ? 'is-right' : 'is-left';
+
+  return `
+    <section class="br-band" data-world="${world.id}" aria-labelledby="br-world-${world.id}">
+      <div class="br-sign ${alignClass}">
+        <span class="br-sign-emblem">${worldEmblemSvg(world.id)}</span>
+        <h2 class="br-sign-name" id="br-world-${world.id}">${world.name}</h2>
+        <span class="br-sign-stars" role="img" aria-label="${earned} of ${stages.length * 3} stars">
+          <span class="br-star">${OBJECT_ICONS.star}</span>${earned}/${stages.length * 3}
+        </span>
+      </div>
+      ${stages.map((stage, idx) => nodeHtml(stage, idx, world.worldNumber, prog, current)).join('')}
+    </section>`;
+}
 
 export function mountRollMap({
   container,
@@ -23,198 +123,151 @@ export function mountRollMap({
   onExitToHub,
   onOpenParentGate,
 }: RollMapOptions): () => void {
-  let didInitialScroll = false;
+  const progress = () => appStore.getState().profiles[profileId].roll;
 
-  const render = () => {
-    const state = appStore.getState();
-    const prog = state.profiles[profileId].roll;
-    const unlockedMax = Math.min(ROLL_LEVELS.length, prog.highestUnlockedLevel);
-    const capsuleReady = prog.coinBank >= ROLL_CAPSULE_COST;
-    const bankPct = Math.min(100, Math.round((prog.coinBank / ROLL_CAPSULE_COST) * 100));
-
-    const prevScroll = container.querySelector<HTMLElement>('.journey-scroll')?.scrollTop ?? 0;
-
-    container.innerHTML = `
-      <div class="screen journey-screen roll-map-screen">
-        <div class="journey-topbar">
-          <button class="icon-btn home-btn" type="button" aria-label="Back to Games">
-            ${ICONS.home}
-          </button>
-
-          <button
-            class="capsule-bank-pill ${capsuleReady ? 'ready' : ''}"
-            type="button"
-            aria-label="Surprise Capsule and Ball Closet"
-          >
-            <span class="capsule-pill-icon">${ICONS.capsule}</span>
-            <div class="capsule-pill-meter">
-              <div class="capsule-pill-track">
-                <div class="capsule-pill-fill" style="width:${bankPct}%"></div>
-              </div>
-              <span class="capsule-pill-count">${prog.coinBank} / ${ROLL_CAPSULE_COST}</span>
-            </div>
-          </button>
-
-          <div class="top-actions">
-            <button class="icon-btn ball-closet-btn" type="button" aria-label="Ball Skins">
-              ${ICONS.ballCloset}
-            </button>
-            <button class="icon-btn mute-btn" type="button" aria-label="Toggle Sound">
-              ${state.audio.muted ? ICONS.soundOff : ICONS.soundOn}
-            </button>
-            <button class="icon-btn gear-btn" type="button" aria-label="Parent Settings">
-              ${ICONS.gear}
-            </button>
-          </div>
+  container.innerHTML = `
+    <div class="br-root br-map">
+      <header class="br-topbar">
+        <button class="br-btn" type="button" data-act="home" aria-label="All games">${CONTROL_ICONS.home}</button>
+        <h1 class="br-title">Bouncy Roll</h1>
+        <div class="br-counters">
+          <span class="br-counter br-star-total" role="img">
+            <span class="br-counter-icon">${OBJECT_ICONS.star}</span>
+            <span class="br-star-num">0</span>
+          </span>
+          <span class="br-counter br-coin-total" role="img">
+            <span class="br-counter-icon">${OBJECT_ICONS.coin}</span>
+            <span class="br-coin-num">0</span>
+          </span>
         </div>
-
-        <div class="journey-scroll">
-          <div class="journey-worlds">
-            ${ROLL_WORLDS.map((world) => {
-              const worldStages = ROLL_LEVELS.filter((l) => l.worldId === world.id);
-              const worldStars = worldStages.reduce(
-                (sum, l) => sum + (prog.starsByLevel[l.id] ?? 0),
-                0
-              );
-
-              return `
-                <section
-                  class="world-banner"
-                  style="--world-bg: ${world.cardBg}; --world-border: ${world.cardBorder}; --world-ink: ${world.cardInk};"
-                >
-                  <div class="world-header">
-                    <div class="world-badge">
-                      <span>${world.worldNumber}</span>
-                      <span>${world.name}</span>
-                    </div>
-                    <div class="world-badge">
-                      <span class="inline-star">${ICONS.starFilled}</span>
-                      <span>${worldStars} / ${worldStages.length * 3}</span>
-                    </div>
-                  </div>
-
-                  <div class="world-path four-stage">
-                    <svg class="world-path-svg" viewBox="0 0 400 420" preserveAspectRatio="none" aria-hidden="true">
-                      <path
-                        d="M 105 56 C 195 95, 225 115, 295 154 C 240 205, 165 215, 105 262 C 135 318, 170 335, 200 368"
-                        fill="none"
-                        stroke="rgba(255, 255, 255, 0.78)"
-                        stroke-width="14"
-                        stroke-linecap="round"
-                        stroke-dasharray="4 24"
-                      />
-                    </svg>
-                    ${worldStages
-                      .map((stage, idx) => {
-                        const unlocked = stage.id <= unlockedMax;
-                        const isCurrent = stage.id === unlockedMax;
-                        const stars = prog.starsByLevel[stage.id] ?? 0;
-                        const best = prog.highScoresByLevel[stage.id] ?? 0;
-                        const posClass = FOUR_NODE_POSITIONS[idx % FOUR_NODE_POSITIONS.length];
-
-                        return `
-                          <div class="level-row ${posClass}">
-                            <div class="stage-node-wrap">
-                              <button
-                                class="level-node ${unlocked ? 'unlocked' : 'locked'} ${isCurrent ? 'current' : ''}"
-                                type="button"
-                                data-level-id="${stage.id}"
-                                ${unlocked ? '' : 'disabled'}
-                                aria-label="Stage ${stage.id}: ${stage.name}"
-                              >
-                                <span class="level-num">${stage.id}</span>
-                                ${unlocked ? '' : `<span class="level-lock-icon">${ICONS.lock}</span>`}
-                                ${
-                                  unlocked
-                                    ? `<div class="level-stars-row">
-                                        ${[1, 2, 3]
-                                          .map(
-                                            (n) =>
-                                              `<span class="level-star">${
-                                                stars >= n ? ICONS.starFilled : ICONS.starEmpty
-                                              }</span>`
-                                          )
-                                          .join('')}
-                                      </div>`
-                                    : ''
-                                }
-                              </button>
-                              ${
-                                unlocked && best > 0
-                                  ? `<div class="stage-best-pill">🪙 ${best}</div>`
-                                  : ''
-                              }
-                            </div>
-                          </div>
-                        `;
-                      })
-                      .join('')}
-                  </div>
-                </section>
-              `;
-            }).join('')}
-          </div>
+        <button class="br-btn br-capsule-btn" type="button" data-act="capsule" aria-label="Marble capsule">
+          ${OBJECT_ICONS.capsule}
+          <span class="br-ready-dot" hidden aria-hidden="true"></span>
+        </button>
+        <button class="br-btn" type="button" data-act="sound" aria-label="Sound"></button>
+        <button class="br-btn" type="button" data-act="parent" aria-label="Parent settings">${CONTROL_ICONS.gear}</button>
+      </header>
+      <main class="br-scroll">
+        <div class="br-journey">
+          <canvas class="br-journey-scene" aria-hidden="true"></canvas>
+          <div class="br-bands"></div>
         </div>
-      </div>
-    `;
+      </main>
+    </div>
+  `;
 
-    container.querySelector('.home-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onExitToHub();
+  const find = <T extends Element>(selector: string): T => container.querySelector<T>(selector)!;
+  const journeyEl = find<HTMLElement>('.br-journey');
+  const bandsEl = find<HTMLElement>('.br-bands');
+  const sceneEl = find<HTMLCanvasElement>('.br-journey-scene');
+  const soundBtn = find<HTMLButtonElement>('[data-act="sound"]');
+  const capsuleBtn = find<HTMLButtonElement>('[data-act="capsule"]');
+  const readyDot = find<HTMLElement>('.br-ready-dot');
+  const starTotalEl = find<HTMLElement>('.br-star-total');
+  const starNumEl = find<HTMLElement>('.br-star-num');
+  const coinTotalEl = find<HTMLElement>('.br-coin-total');
+  const coinNumEl = find<HTMLElement>('.br-coin-num');
+
+  let shownKey = '';
+  let current = 1;
+
+  const paintScene = () => {
+    const bounds = journeyEl.getBoundingClientRect();
+    const bands = Array.from(bandsEl.children, (el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        world: (el as HTMLElement).dataset.world as RollWorldTheme['id'],
+        top: r.top - bounds.top,
+        height: r.height,
+      };
     });
-
-    container.querySelector('.capsule-bank-pill')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenCapsuleModal();
+    const nodes = Array.from(bandsEl.querySelectorAll('.br-node-cup'), (el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        x: r.left - bounds.left + r.width / 2,
+        y: r.top - bounds.top + r.height / 2,
+      };
     });
-
-    container.querySelector('.ball-closet-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenCapsuleModal();
-    });
-
-    container.querySelector('.mute-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      const muted = appStore.toggleMute();
-      audioManager.applySettings(appStore.getState().audio);
-      if (!muted) audioManager.playTap();
-    });
-
-    container.querySelector('.gear-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      audioManager.playTap();
-      onOpenParentGate();
-    });
-
-    container.querySelectorAll<HTMLButtonElement>('.level-node.unlocked').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.unlock();
-        audioManager.playTap();
-        const levelId = Number(btn.dataset.levelId);
-        if (levelId >= 1) onSelectLevel(levelId);
-      });
-    });
-
-    const scrollEl = container.querySelector<HTMLElement>('.journey-scroll');
-    if (scrollEl) {
-      if (!didInitialScroll) {
-        didInitialScroll = true;
-        const currentNode = scrollEl.querySelector<HTMLElement>('.level-node.current');
-        if (currentNode) {
-          requestAnimationFrame(() => {
-            currentNode.scrollIntoView({ behavior: 'auto', block: 'center' });
-          });
-        }
-      } else {
-        scrollEl.scrollTop = prevScroll;
-      }
-    }
+    paintRollMap(sceneEl, { bands, nodes, reached: current, dark: getTheme() === 'dark' });
   };
 
-  render();
-  const unsub = appStore.subscribe(() => render());
-  return () => unsub();
+  const showSound = () => {
+    const { muted } = appStore.getState().audio;
+    soundBtn.innerHTML = muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
+    soundBtn.setAttribute('aria-pressed', String(!muted));
+  };
+
+  const showJourney = () => {
+    const prog = progress();
+    const key = mapStateKey(prog);
+    if (key === shownKey) return;
+    shownKey = key;
+
+    current = Math.min(ROLL_LEVELS.length, prog.highestUnlockedLevel);
+    const totalStars = Object.values(prog.starsByLevel).reduce((sum, n) => sum + n, 0);
+    starNumEl.textContent = String(totalStars);
+    starTotalEl.setAttribute('aria-label', `${totalStars} of ${ROLL_LEVELS.length * 3} stars`);
+
+    coinNumEl.textContent = String(prog.coinBank);
+    coinTotalEl.setAttribute('aria-label', `${prog.coinBank} coins`);
+
+    const canSpin = prog.coinBank >= ROLL_CAPSULE_COST;
+    readyDot.hidden = !canSpin;
+    capsuleBtn.setAttribute('aria-label', canSpin ? 'Marble capsule, ready to spin' : 'Marble capsule');
+
+    bandsEl.innerHTML = ROLL_WORLDS.map((world) => bandHtml(world, prog, current)).join('');
+    paintScene();
+  };
+
+  showSound();
+  showJourney();
+  find('.br-node.is-current')?.scrollIntoView({ behavior: 'auto', block: 'center' });
+
+  const onTap = (selector: string, action: () => void) =>
+    find(selector).addEventListener('click', () => {
+      audioManager.unlock();
+      audioManager.playTap();
+      action();
+    });
+
+  onTap('[data-act="home"]', onExitToHub);
+  onTap('[data-act="capsule"]', onOpenCapsuleModal);
+  onTap('[data-act="parent"]', onOpenParentGate);
+
+  soundBtn.addEventListener('click', () => {
+    audioManager.unlock();
+    const muted = appStore.toggleMute();
+    audioManager.applySettings(appStore.getState().audio);
+    if (!muted) audioManager.playTap();
+  });
+
+  bandsEl.addEventListener('click', (e) => {
+    const node = (e.target as Element).closest<HTMLButtonElement>('.br-node:not(:disabled)');
+    if (!node) return;
+    audioManager.unlock();
+    audioManager.playTap();
+    const levelId = Number(node.dataset.levelId);
+    if (levelId >= 1) onSelectLevel(levelId);
+  });
+
+  const unsubscribeStore = appStore.subscribe(() => {
+    showSound();
+    showJourney();
+  });
+  const unsubscribeTheme = subscribeTheme(paintScene);
+
+  let shownSize = `${journeyEl.clientWidth}x${journeyEl.clientHeight}`;
+  const observer = new ResizeObserver(() => {
+    const size = `${journeyEl.clientWidth}x${journeyEl.clientHeight}`;
+    if (size === shownSize) return;
+    shownSize = size;
+    paintScene();
+  });
+  observer.observe(journeyEl);
+
+  return () => {
+    observer.disconnect();
+    unsubscribeTheme();
+    unsubscribeStore();
+  };
 }

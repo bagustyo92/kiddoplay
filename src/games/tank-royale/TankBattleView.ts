@@ -1,10 +1,17 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
+import { getTheme, subscribeTheme } from '../../ui/theme';
 import { getWeaponDef } from './catalog';
 import { CAMPAIGN_STAGES } from './chapters';
+import { holdFocus } from './dialog';
 import { TankRoyaleEngine, formatElevationDeg } from './engine';
+import {
+  CONTROL_ICONS,
+  EXPEDITION_CARD_ICONS,
+  OBJECT_ICONS,
+  WEAPON_ICONS,
+} from './icons';
 import { tankRoyaleMusic } from './music';
 import { TankRoyaleRenderer } from './renderer';
 import type { BattleStartConfig, ExpeditionCardKind, WeaponId } from './types';
@@ -19,31 +26,18 @@ export interface TankBattleViewOptions {
   onOpenParentGate: () => void;
 }
 
-const FIRE_ICON_SVG = `<svg viewBox="0 0 44 44" aria-hidden="true">
-  <polygon points="22,3 27,13 38,9 32,20 42,27 30,29 31,41 21,33 11,40 13,28 3,25 13,18 9,8 19,13" fill="#FFF2A6" stroke="#8C1D04" stroke-width="2.4" stroke-linejoin="round"/>
-  <circle cx="22" cy="22" r="7" fill="#FF3B30" stroke="#FFF2A6" stroke-width="2"/>
-</svg>`;
-
-const SKIP_SHIELD_SVG = `<svg viewBox="0 0 36 36" aria-hidden="true">
-  <path d="M18 4 L30 9 V18 C30 25.5 24.8 30.5 18 33 C11.2 30.5 6 25.5 6 18 V9 Z" fill="#38BDF8" stroke="#0C4A6E" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M13 13 L20 18 L13 23 Z M21 13 L21 23" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>`;
-
-const FLIP_ICON_SVG = `<svg viewBox="0 0 36 36" aria-hidden="true">
-  <path d="M8 15 H26 M21 10 L27 15 L21 20" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M28 23 H10 M15 18 L9 23 L15 28" fill="none" stroke="#93C5FD" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>`;
+const STARS = [1, 2, 3] as const;
 
 const JOYSTICK_KNOB_SVG = `<svg viewBox="0 0 36 36" aria-hidden="true">
-  <circle cx="18" cy="18" r="14" fill="url(#trKnobG)" stroke="#0F172A" stroke-width="2.4"/>
-  <path d="M11 18 L15 14 V22 Z M25 18 L21 14 V22 Z" fill="#0F172A" opacity="0.72"/>
-  <defs>
-    <radialGradient id="trKnobG" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#FFF4A8"/>
-      <stop offset="55%" stop-color="#FFC83D"/>
-      <stop offset="100%" stop-color="#E5890A"/>
-    </radialGradient>
-  </defs>
+  <circle cx="18" cy="18" r="15" fill="#E07B1F" stroke="#242818" stroke-width="2.6"/>
+  <circle cx="18" cy="18" r="11" fill="#F2B33D" stroke="#9E4E0A" stroke-width="1.6"/>
+  <path d="M11 18 L15.5 14 V22 Z M25 18 L20.5 14 V22 Z" fill="#241503"/>
+</svg>`;
+
+const PAN_ARROWS_SVG = `<svg viewBox="0 0 112 24" aria-hidden="true">
+  <path d="M22 12 H90" stroke="#FFA24D" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round"/>
+  <polygon points="6,12 20,4 20,20" fill="#FFA24D" stroke="#242818" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="106,12 92,4 92,20" fill="#FFA24D" stroke="#242818" stroke-width="2" stroke-linejoin="round"/>
 </svg>`;
 
 type TutorialStepId = 0 | 1 | 2 | 3; // 0: Joystick, 1: Pan, 2: Pinch Zoom, 3: Aim Track + Fire
@@ -53,6 +47,13 @@ function wrapAngleDelta(delta: number): number {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return d;
+}
+
+function starRowHtml(earned: number): string {
+  return STARS.map(
+    (n) =>
+      `<span class="tr-result-star">${earned >= n ? OBJECT_ICONS.star : OBJECT_ICONS.starHollow}</span>`
+  ).join('');
 }
 
 export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
@@ -69,93 +70,116 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
   const engine = new TankRoyaleEngine(config);
   const renderer = new TankRoyaleRenderer();
   const isTutorial = config.mode === 'tutorial';
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   tankRoyaleMusic.start(config.biomeId);
 
   const root = document.createElement('div');
-  root.className = `tr-battle-screen ${isTutorial ? 'is-tutorial-mode' : ''}`;
+  root.className = `tr-root tr-battle ${isTutorial ? 'is-tutorial-mode' : ''}`;
   container.innerHTML = '';
   container.appendChild(root);
 
   root.innerHTML = `
-    <!-- ZONE 1: TOP PROGRESSION & ENVIRONMENT HUD -->
-    <div class="tr-hud-top">
-      <div class="tr-hud-left">
-        <button class="tr-hud-btn" type="button" data-action="exit" aria-label="Back to Map">${ICONS.back}</button>
-        <div class="tr-prog-pill" data-el="alive-pill">🚜 ${engine.state.tanks.length}/${engine.state.tanks.length}</div>
-        <div class="tr-live-pts" data-el="pts-pill">🪙 +0</div>
+    <header class="tr-hud-top">
+      <div class="tr-hud-nav-left">
+        <button class="tr-btn tr-hud-btn" type="button" data-action="exit" aria-label="Back to menu">
+          ${CONTROL_ICONS.back}
+        </button>
       </div>
 
-      <div class="tr-hud-center">
-        <div class="tr-wind-pill" data-el="wind-pill">☀️ 0</div>
-        <div class="tr-turn-pill" data-el="turn-pill">🎯</div>
+      <div class="tr-hud-gauges" aria-label="Battle status">
+        <div class="tr-gauge" data-el="alive-pill"></div>
+        <div class="tr-gauge tr-gauge-coins" data-el="pts-pill"></div>
+        <div class="tr-gauge tr-wind-gauge" data-el="wind-pill"></div>
+        <div class="tr-gauge tr-turn-gauge" data-el="turn-pill"></div>
       </div>
 
-      <div class="tr-hud-right">
-        <button class="tr-hud-btn" type="button" data-action="overview" aria-label="Map Overview">🗺️</button>
-        <button class="tr-hud-btn" type="button" data-action="ff" aria-label="Fast Forward">⏩</button>
-        <button class="tr-hud-btn tr-hud-gear" type="button" data-action="settings" aria-label="Settings">${ICONS.gear}</button>
+      <div class="tr-hud-nav-right">
+        <button class="tr-btn tr-hud-btn" type="button" data-action="overview" aria-label="Map overview" aria-pressed="false">
+          ${CONTROL_ICONS.radar}
+        </button>
+        <button class="tr-btn tr-hud-btn" type="button" data-action="ff" aria-label="Fast forward" aria-pressed="false">
+          ${CONTROL_ICONS.fastForward}
+        </button>
+        <button class="tr-btn tr-hud-btn" type="button" data-action="sound" aria-label="Sound"></button>
+        <button class="tr-btn tr-hud-btn" type="button" data-action="settings" aria-label="Parent settings">
+          ${CONTROL_ICONS.gear}
+        </button>
       </div>
-    </div>
+    </header>
 
-    <!-- BATTLEFIELD CANVAS + SEPARATED WEAPON TRAY -->
     <div class="tr-canvas-wrap">
-      <canvas class="tr-canvas"></canvas>
-      <div class="tr-streak-toast" data-el="streak-toast" hidden>🔥 ×1.5</div>
-      <button class="tr-cam-pill tr-center-btn tr-float-center" type="button" data-action="center-me" aria-label="Center on Tank" hidden>📍</button>
+      <canvas class="tr-canvas" aria-label="Tank battlefield"></canvas>
+      <div class="tr-streak-toast" data-el="streak-toast" hidden></div>
+      <button class="tr-btn tr-center-btn" type="button" data-action="center-me" aria-label="Center on tank" hidden>
+        ${CONTROL_ICONS.center}
+      </button>
 
-      <!-- ZONE 2: SEPARATED WEAPON SELECTOR STRIP -->
       <div class="tr-weapon-tray" data-el="weapon-tray">
-        <div class="tr-weapon-dock" data-el="weapon-dock"></div>
+        <div class="tr-weapon-dock" data-el="weapon-dock" role="group" aria-label="Weapons"></div>
       </div>
     </div>
 
-    <!-- ZONE 3: BOTTOM TACTILE CONTROLS (LEFT JOYSTICK + RIGHT ICON ACTIONS) -->
     <div class="tr-controls-dock">
       <div class="tr-controls-row" data-el="controls-row">
         <div class="tr-joystick-zone" data-el="joystick-zone">
-          <div class="tr-joystick-track" data-el="joystick-track" role="slider" aria-label="Move Tank">
-            <span class="tr-joy-chev left" aria-hidden="true">◀</span>
-            <span class="tr-joy-chev right" aria-hidden="true">▶</span>
+          <div
+            class="tr-joystick-track"
+            data-el="joystick-track"
+            role="slider"
+            tabindex="0"
+            aria-label="Move tank"
+            aria-valuemin="-1"
+            aria-valuemax="1"
+            aria-valuenow="0"
+          >
+            <span class="tr-joy-chev left" aria-hidden="true">${CONTROL_ICONS.chevronLeft}</span>
+            <span class="tr-joy-chev right" aria-hidden="true">${CONTROL_ICONS.chevronRight}</span>
             <div class="tr-joystick-knob" data-el="joystick-knob">${JOYSTICK_KNOB_SVG}</div>
           </div>
           <div class="tr-fuel-strip">
-            <span class="tr-fuel-ico" aria-hidden="true">⛽</span>
-            <div class="tr-fuel-bar"><div class="tr-fuel-fill" data-el="fuel-fill"></div></div>
+            <span class="tr-ico-xs" aria-hidden="true">${OBJECT_ICONS.fuel}</span>
+            <div class="tr-fuel-bar" aria-hidden="true"><div class="tr-fuel-fill" data-el="fuel-fill"></div></div>
           </div>
         </div>
 
         <div class="tr-action-zone" data-el="action-zone">
-          <button class="tr-circle-btn tr-flip-btn" type="button" data-action="flip" aria-label="Flip Direction">
-            ${FLIP_ICON_SVG}
+          <button class="tr-btn tr-ctl-btn tr-flip-btn" type="button" data-action="flip" aria-label="Flip direction">
+            ${CONTROL_ICONS.flip}
           </button>
-          <button class="tr-circle-btn tr-skip-icon-btn" type="button" data-action="skip" aria-label="Guard & Skip Turn">
-            ${SKIP_SHIELD_SVG}
+          <button class="tr-btn tr-ctl-btn tr-skip-btn" type="button" data-action="skip" aria-label="Guard and skip turn">
+            ${OBJECT_ICONS.shield}
           </button>
-          <button class="tr-fire-circle-btn" type="button" data-action="fire" aria-label="Fire">
-            ${FIRE_ICON_SVG}
+          <button class="tr-fire-btn" type="button" data-action="fire" aria-label="Fire">
+            ${OBJECT_ICONS.fireBlast}
           </button>
         </div>
       </div>
 
       <div class="tr-ai-banner" data-el="ai-banner" hidden>
-        <span data-el="ai-banner-text">🤖</span>
-        <button class="tr-ff-inline" type="button" data-action="ff-inline">⏩ 2×</button>
+        <span class="tr-ai-banner-text" data-el="ai-banner-text"></span>
+        <button class="tr-btn tr-btn-label tr-ff-inline" type="button" data-action="ff-inline" aria-label="Toggle fast forward">
+          <span class="tr-ico-xs">${CONTROL_ICONS.fastForward}</span>
+          <span data-el="ff-inline-label">2x</span>
+        </button>
       </div>
     </div>
 
-    <!-- ZERO-TEXT SPOTLIGHT MINI-JOURNEY TUTORIAL LAYER (Mounted ONLY in tutorial mode!) -->
     ${
       isTutorial
         ? `<div class="tr-spot-layer" data-el="spot-layer">
             <svg class="tr-spot-svg" data-el="spot-svg" aria-hidden="true"></svg>
             <div class="tr-ghost-stage" data-el="ghost-stage" aria-hidden="true"></div>
             <div class="tr-spot-bar">
-              <div class="tr-spot-dots" data-el="spot-dots">
+              <div class="tr-spot-dots" data-el="spot-dots" aria-hidden="true">
                 <span class="is-active"></span><span></span><span></span><span></span>
               </div>
-              <button type="button" class="tr-spot-btn tr-spot-next" data-action="tut-next" aria-label="Next">▶</button>
-              <button type="button" class="tr-spot-btn tr-spot-skip" data-action="tut-skip" aria-label="Skip Tutorial">⏭️</button>
+              <button type="button" class="tr-btn tr-spot-btn tr-btn-main" data-action="tut-next" aria-label="Next step">
+                ${CONTROL_ICONS.next}
+              </button>
+              <button type="button" class="tr-btn tr-spot-btn" data-action="tut-skip" aria-label="Skip tutorial">
+                ${CONTROL_ICONS.skip}
+              </button>
             </div>
           </div>`
         : ''
@@ -187,6 +211,8 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
   const overviewBtn = root.querySelector<HTMLButtonElement>('[data-action="overview"]')!;
   const ffBtn = root.querySelector<HTMLButtonElement>('[data-action="ff"]')!;
   const ffInlineBtn = root.querySelector<HTMLButtonElement>('[data-action="ff-inline"]')!;
+  const ffInlineLabel = root.querySelector<HTMLElement>('[data-el="ff-inline-label"]')!;
+  const soundBtn = root.querySelector<HTMLButtonElement>('[data-action="sound"]')!;
   const fireBtn = root.querySelector<HTMLButtonElement>('[data-action="fire"]')!;
   const skipBtn = root.querySelector<HTMLButtonElement>('[data-action="skip"]')!;
   const centerBtn = root.querySelector<HTMLButtonElement>('[data-action="center-me"]')!;
@@ -201,18 +227,31 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
   let keyMoveDir: -1 | 0 | 1 = 0;
   let resultRecorded = false;
   let overlayShown: 'none' | 'draft' | 'end' = 'none';
+  let releaseDialog: (() => void) | null = null;
   let lastHudKey = '';
   let lastWeaponKey = '';
   let rafId = 0;
   let lastTime = performance.now();
   let disposed = false;
 
-  // Zero-Text 4-Step Spotlight Mini-Journey state
+  // Zero-Text 4-Step Spotlight Tutorial state
   let tutStep: TutorialStepId = 0;
   let tutMovedDist = 0;
   let tutPannedDist = 0;
   let tutZoomed = false;
   let tutAimed = false;
+
+  renderer.setDark(getTheme() === 'dark');
+  const unsubTheme = subscribeTheme((mode) => {
+    renderer.setDark(mode === 'dark');
+  });
+
+  const syncSound = () => {
+    const { muted } = appStore.getState().audio;
+    soundBtn.innerHTML = muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
+    soundBtn.setAttribute('aria-pressed', String(!muted));
+  };
+  syncSound();
 
   const syncTutorialDots = () => {
     if (!spotDots) return;
@@ -266,12 +305,10 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     root.querySelector('[data-action="tut-skip"]')?.addEventListener('click', skipTutorialToStage1);
   }
 
-  /** Renders live SVG dark-mask spotlight cutouts + animated cartoon hand demo (ZERO text!) */
+  /** Renders live SVG mask spotlight cutouts + custom SVG ghost hand (zero text, zero emojis). */
   const renderTutorialSpotlight = () => {
     if (!isTutorial || !spotLayer || !spotSvg || !ghostStage) return;
-    // Hide dimmer while projectile is flying so kids enjoy the shot & explosion in full brightness!
-    const hideSpot =
-      overlayShown !== 'none' || engine.state.turnPhase !== 'player_aim';
+    const hideSpot = overlayShown !== 'none' || engine.state.turnPhase !== 'player_aim';
     spotLayer.hidden = hideSpot;
     if (hideSpot) return;
 
@@ -279,12 +316,13 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     const cwRect = canvasWrap.getBoundingClientRect();
     const W = Math.max(1, Math.round(rootRect.width));
     const H = Math.max(1, Math.round(rootRect.height));
-    const t = engine.state.time;
+    const calm = motionQuery.matches;
+    const t = calm ? 0 : engine.state.time;
 
     const holes: Array<{ x: number; y: number; w: number; h: number; rx: number }> = [];
     let handHtml = '';
 
-    const toRootRect = (domRect: DOMRect, pad = 10, rx = 24) => ({
+    const toRootRect = (domRect: DOMRect, pad = 10, rx = 18) => ({
       x: domRect.left - rootRect.left - pad,
       y: domRect.top - rootRect.top - pad,
       w: domRect.width + pad * 2,
@@ -293,18 +331,16 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     });
 
     if (tutStep === 0) {
-      // Step 0: Illuminate ONLY the Joystick + Fuel zone + show hand sliding yellow knob left/right!
-      const jr = toRootRect(joystickZone.getBoundingClientRect(), 10, 26);
+      const jr = toRootRect(joystickZone.getBoundingClientRect(), 10, 20);
       holes.push(jr);
-      const slide = Math.sin(t * 3.4) * 34;
+      const slide = calm ? 22 : Math.sin(t * 3.4) * 34;
       const hx = jr.x + jr.w * 0.5 + slide;
       const hy = jr.y + 34;
       handHtml = `
         <div class="tr-ghost-trail" style="left:${jr.x + jr.w * 0.5 - 38}px; top:${hy - 2}px; width:76px;"></div>
-        <div class="tr-ghost-hand" style="left:${hx}px; top:${hy}px;">👆</div>
+        <div class="tr-ghost-hand" style="left:${hx}px; top:${hy}px;">${OBJECT_ICONS.hand}</div>
       `;
     } else if (tutStep === 1) {
-      // Step 1: Illuminate upper battlefield + Mini-Radar + animate 1-finger swipe left-right!
       const radar = renderer.getMiniRadarRect();
       if (radar) {
         holes.push({
@@ -312,42 +348,40 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
           y: cwRect.top - rootRect.top + radar.y - 6,
           w: radar.w + 20,
           h: radar.h + 12,
-          rx: 16,
+          rx: 14,
         });
       }
       const panBoxW = Math.min(W * 0.82, 340);
       const panBoxH = Math.min(cwRect.height * 0.42, 160);
       const panX = (W - panBoxW) * 0.5;
       const panY = cwRect.top - rootRect.top + 52;
-      holes.push({ x: panX, y: panY, w: panBoxW, h: panBoxH, rx: 28 });
+      holes.push({ x: panX, y: panY, w: panBoxW, h: panBoxH, rx: 22 });
 
-      const slide = Math.sin(t * 2.8) * (panBoxW * 0.28);
+      const slide = calm ? 0 : Math.sin(t * 2.8) * (panBoxW * 0.28);
       const cx = panX + panBoxW * 0.5;
       const cy = panY + panBoxH * 0.54;
       handHtml = `
-        <div class="tr-ghost-arrows" style="left:${cx}px; top:${cy - 28}px;">◀ ━━━ ▶</div>
-        <div class="tr-ghost-hand" style="left:${cx + slide}px; top:${cy}px;">👆</div>
+        <div class="tr-ghost-arrows" style="left:${cx}px; top:${cy - 28}px;">${PAN_ARROWS_SVG}</div>
+        <div class="tr-ghost-hand" style="left:${cx + slide}px; top:${cy}px;">${OBJECT_ICONS.hand}</div>
       `;
     } else if (tutStep === 2) {
-      // Step 2: Illuminate center battlefield + 🗺️ Overview button + animate TWO fingers pinching!
       const ov = toRootRect(overviewBtn.getBoundingClientRect(), 6, 14);
       holes.push(ov);
       const boxW = Math.min(W * 0.78, 320);
       const boxH = Math.min(cwRect.height * 0.48, 200);
       const bx = (W - boxW) * 0.5;
       const by = cwRect.top - rootRect.top + (cwRect.height - boxH) * 0.46;
-      holes.push({ x: bx, y: by, w: boxW, h: boxH, rx: 30 });
+      holes.push({ x: bx, y: by, w: boxW, h: boxH, rx: 22 });
 
-      const spread = 24 + (0.5 + 0.5 * Math.sin(t * 3.0)) * 38;
+      const spread = calm ? 42 : 24 + (0.5 + 0.5 * Math.sin(t * 3.0)) * 38;
       const cx = bx + boxW * 0.5;
       const cy = by + boxH * 0.5;
       handHtml = `
         <div class="tr-pinch-ring" style="left:${cx}px; top:${cy}px; width:${spread * 2}px; height:${spread * 2}px;"></div>
-        <div class="tr-ghost-hand tr-pinch-f1" style="left:${cx - spread * 0.72}px; top:${cy + spread * 0.52}px;">👆</div>
-        <div class="tr-ghost-hand tr-pinch-f2" style="left:${cx + spread * 0.72}px; top:${cy - spread * 0.52}px;">👆</div>
+        <div class="tr-ghost-hand tr-pinch-f1" style="left:${cx - spread * 0.72}px; top:${cy + spread * 0.52}px;">${OBJECT_ICONS.hand}</div>
+        <div class="tr-ghost-hand tr-pinch-f2" style="left:${cx + spread * 0.72}px; top:${cy - spread * 0.52}px;">${OBJECT_ICONS.hand}</div>
       `;
     } else {
-      // Step 3: Illuminate Tank + Aim Trajectory Arc + Target + Big Fire Button!
       const p1 = engine.getPlayerTank();
       const zone = renderer.getAimZoneScreen(p1);
       const arcPts = renderer.getAimArcScreenPoints();
@@ -364,7 +398,6 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
         minY = Math.min(minY, pt.y - 28);
         maxY = Math.max(maxY, pt.y + 28);
       }
-      // Include practice target if visible on screen
       const target = engine.state.tanks[1];
       if (target && target.alive) {
         const tsp = renderer.worldToScreen(target.x, target.y - 16);
@@ -384,28 +417,26 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
         y: clampedMinY,
         w: Math.max(96, clampedMaxX - clampedMinX),
         h: Math.max(96, clampedMaxY - clampedMinY),
-        rx: 28,
+        rx: 22,
       });
 
       const fr = toRootRect(fireBtn.getBoundingClientRect(), 10, 44);
       holes.push(fr);
 
       if (!tutAimed) {
-        // Animate hand pulling up & down on the trajectory track!
         const midPt = arcPts[Math.min(arcPts.length - 1, 5)] ?? {
           x: zone.handleX,
           y: zone.handleY,
         };
-        const swayY = Math.sin(t * 3.2) * 26;
-        const swayX = Math.cos(t * 3.2) * 16;
+        const swayY = calm ? 0 : Math.sin(t * 3.2) * 26;
+        const swayX = calm ? 0 : Math.cos(t * 3.2) * 16;
         handHtml = `
-          <div class="tr-ghost-hand" style="left:${canvasOffX + midPt.x + swayX}px; top:${canvasOffY + midPt.y + swayY}px;">👆</div>
+          <div class="tr-ghost-hand" style="left:${canvasOffX + midPt.x + swayX}px; top:${canvasOffY + midPt.y + swayY}px;">${OBJECT_ICONS.hand}</div>
         `;
       } else {
-        // Once aimed -> bounce hand directly over the big red Fire 💥 button!
-        const tapBounce = Math.abs(Math.sin(t * 6.0)) * -12;
+        const tapBounce = calm ? 0 : Math.abs(Math.sin(t * 6.0)) * -12;
         handHtml = `
-          <div class="tr-ghost-hand" style="left:${fr.x + fr.w * 0.5}px; top:${fr.y + fr.h * 0.55 + tapBounce}px;">👆</div>
+          <div class="tr-ghost-hand" style="left:${fr.x + fr.w * 0.5}px; top:${fr.y + fr.h * 0.55 + tapBounce}px;">${OBJECT_ICONS.hand}</div>
         `;
       }
     }
@@ -423,11 +454,11 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
             .join('')}
         </mask>
       </defs>
-      <rect x="0" y="0" width="${W}" height="${H}" fill="rgba(6, 12, 26, 0.72)" mask="url(#tr-spot-mask)"/>
+      <rect x="0" y="0" width="${W}" height="${H}" fill="rgba(22, 25, 16, 0.72)" mask="url(#tr-spot-mask)"/>
       ${holes
         .map(
           (h) =>
-            `<rect x="${h.x.toFixed(1)}" y="${h.y.toFixed(1)}" width="${h.w.toFixed(1)}" height="${h.h.toFixed(1)}" rx="${h.rx}" fill="none" stroke="#FFE066" stroke-width="3.5" stroke-dasharray="10 7"/>`
+            `<rect x="${h.x.toFixed(1)}" y="${h.y.toFixed(1)}" width="${h.w.toFixed(1)}" height="${h.h.toFixed(1)}" rx="${h.rx}" fill="none" stroke="#FFA24D" stroke-width="3.5" stroke-dasharray="10 7"/>`
         )
         .join('')}
     `;
@@ -438,11 +469,12 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
   const updateJoystickFromClientX = (clientX: number) => {
     const rect = joystickTrack.getBoundingClientRect();
     const centerX = rect.left + rect.width * 0.5;
-    const maxOffset = Math.max(18, rect.width * 0.5 - 22);
+    const maxOffset = Math.max(18, rect.width * 0.5 - 24);
     const raw = (clientX - centerX) / maxOffset;
     const clamped = Math.max(-1, Math.min(1, raw));
     joyThrottle = Math.abs(clamped) < 0.12 ? 0 : clamped;
     joystickKnob.style.transform = `translate(${clamped * maxOffset}px, 0)`;
+    joystickTrack.setAttribute('aria-valuenow', joyThrottle.toFixed(2));
     joystickTrack.classList.add('is-active');
   };
 
@@ -450,6 +482,7 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     joyPointerId = null;
     joyThrottle = 0;
     joystickKnob.style.transform = 'translate(0px, 0px)';
+    joystickTrack.setAttribute('aria-valuenow', '0');
     joystickTrack.classList.remove('is-active');
   };
 
@@ -471,7 +504,7 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     if (e.pointerId === joyPointerId) resetJoystick();
   });
 
-  // ---- Multi-Touch Canvas Gestures (Tank Aim + Aim-Track Relative Drag + Pan + Pinch Zoom) ----
+  // ---- Multi-Touch Canvas Gestures ----
   const activePointers = new Map<number, { x: number; y: number }>();
   let gestureMode: 'none' | 'aim' | 'aim_track' | 'pan' | 'radar' | 'pinch' = 'none';
   let primaryPointerId: number | null = null;
@@ -483,7 +516,6 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
   let aimStartMs = 0;
   let preAimAngle = 0;
   let preAimPower = 0.56;
-  // Relative aim-track anchor (so grabbing anywhere along the dotted line never jumps!)
   let trackAnchorAngle = 0;
   let trackAnchorPower = 0.56;
   let trackStartVecAngle = 0;
@@ -548,7 +580,10 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     const pts = Array.from(activePointers.values());
     if (pts.length < 2) return;
 
-    if ((gestureMode === 'aim' || gestureMode === 'aim_track') && performance.now() - aimStartMs < 180) {
+    if (
+      (gestureMode === 'aim' || gestureMode === 'aim_track') &&
+      performance.now() - aimStartMs < 180
+    ) {
       engine.setAim(preAimAngle, preAimPower);
     }
 
@@ -598,7 +633,6 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
       }
     }
 
-    // Check Aim zones: (1) near tank / aim knob -> direct aim; (2) anywhere along dotted aim trajectory -> smooth relative drag!
     const active = engine.getActiveTank();
     if (engine.state.turnPhase === 'player_aim' && active.controller !== 'ai' && active.alive) {
       const zone = renderer.getAimZoneScreen(active);
@@ -753,6 +787,15 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     onBackToMenu();
   });
 
+  soundBtn.addEventListener('click', () => {
+    audioManager.unlock();
+    const muted = appStore.toggleMute();
+    audioManager.applySettings(appStore.getState().audio);
+    tankRoyaleMusic.sync();
+    syncSound();
+    if (!muted) audioManager.playTap();
+  });
+
   root.querySelector('[data-action="settings"]')?.addEventListener('click', () => {
     audioManager.playTap();
     onOpenParentGate();
@@ -762,6 +805,7 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     audioManager.playTap();
     engine.setCameraOverview(!engine.state.camera.overview);
     overviewBtn.classList.toggle('is-active', engine.state.camera.overview);
+    overviewBtn.setAttribute('aria-pressed', String(engine.state.camera.overview));
     if (isTutorial && tutStep === 2 && !tutZoomed) {
       tutZoomed = true;
       advanceTutorialStep(3);
@@ -778,8 +822,9 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     audioManager.playTap();
     engine.setFastForward(!engine.state.fastForward);
     ffBtn.classList.toggle('is-active', engine.state.fastForward);
+    ffBtn.setAttribute('aria-pressed', String(engine.state.fastForward));
     ffInlineBtn.classList.toggle('is-active', engine.state.fastForward);
-    ffInlineBtn.textContent = engine.state.fastForward ? '⏩ 2×' : '⏩ 1×';
+    ffInlineLabel.textContent = engine.state.fastForward ? '2x' : '1x';
   };
   ffBtn.addEventListener('click', toggleFastForward);
   ffInlineBtn.addEventListener('click', toggleFastForward);
@@ -798,8 +843,9 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     engine.fireActiveTank();
   });
 
-  // Desktop Keyboard Controls
+  // Desktop Keyboard Controls (disabled while modal dialog is open)
   const onKeyDown = (e: KeyboardEvent) => {
+    if (document.querySelector('.modal-backdrop')) return;
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keyMoveDir = -1;
     else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keyMoveDir = 1;
     else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') engine.nudgeAim(2, 0);
@@ -810,6 +856,7 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     else if (e.key === 'f' || e.key === 'F') engine.flipFacing();
     else if (e.key === 'm' || e.key === 'M') toggleOverview();
     else if (e.key === ' ') {
+      if (e.target instanceof HTMLButtonElement && e.target !== fireBtn) return;
       e.preventDefault();
       if (engine.state.turnPhase === 'projectiles_active') {
         engine.triggerMidAirAction();
@@ -819,8 +866,10 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     }
   };
   const onKeyUp = (e: KeyboardEvent) => {
-    if ((e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') && keyMoveDir === -1) keyMoveDir = 0;
-    if ((e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') && keyMoveDir === 1) keyMoveDir = 0;
+    if ((e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') && keyMoveDir === -1)
+      keyMoveDir = 0;
+    if ((e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') && keyMoveDir === 1)
+      keyMoveDir = 0;
   };
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
@@ -828,6 +877,7 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
   const unsubStore = appStore.subscribe((st) => {
     engine.setEasyAim(st.tankRoyaleSettings.easyAim || isTutorial);
     tankRoyaleMusic.sync();
+    syncSound();
   });
 
   // ---- Separated Icon-First Weapon Tray Sync ----
@@ -851,11 +901,18 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
             class="tr-weapon-chip ${selected ? 'is-selected' : ''} ${w.isSpecial ? 'is-special' : ''} ${cd > 0 ? 'is-cd' : ''}"
             data-weapon="${wId}"
             ${disabled ? 'disabled' : ''}
-            aria-label="${w.name}"
+            aria-label="${w.name}${cd > 0 ? `, ready in ${cd} turns` : ''}"
+            aria-pressed="${selected}"
             title="${w.name}: ${w.description}"
           >
-            <span class="tr-w-emoji">${w.icon}</span>
-            ${cd > 0 ? `<span class="tr-w-cd">${cd}</span>` : w.windImmune ? '<span class="tr-w-windproof">⚡</span>' : ''}
+            <span class="tr-w-art">${WEAPON_ICONS[wId]}</span>
+            ${
+              cd > 0
+                ? `<span class="tr-w-cd">${cd}</span>`
+                : w.windImmune
+                  ? `<span class="tr-w-windproof">${OBJECT_ICONS.windProof}</span>`
+                  : ''
+            }
           </button>
         `;
       })
@@ -892,34 +949,44 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     if (hudKey === lastHudKey) return;
     lastHudKey = hudKey;
 
-    alivePill.textContent = isTutorial ? '🎓' : `🚜 ${aliveCount}/${st.tanks.length}`;
+    if (isTutorial) {
+      alivePill.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.tutorial}</span><span>Drill</span>`;
+    } else {
+      alivePill.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.tank}</span><span>${aliveCount}/${st.tanks.length}</span>`;
+    }
 
     if (st.wind === 0) {
-      windPill.textContent = '☀️ 0';
-      windPill.className = 'tr-wind-pill is-calm';
+      windPill.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.windCalm}</span><span>0</span>`;
+      windPill.className = 'tr-gauge tr-wind-gauge is-calm';
+      windPill.setAttribute('aria-label', 'Calm wind');
     } else {
-      const dirArrow = st.wind > 0 ? '▶' : '◀';
-      windPill.textContent = `💨 ${dirArrow} ${Math.abs(st.wind)}`;
-      windPill.className = `tr-wind-pill ${Math.abs(st.wind) >= 16 ? 'is-strong' : ''}`;
+      const dirIcon = st.wind > 0 ? CONTROL_ICONS.chevronRight : CONTROL_ICONS.chevronLeft;
+      const dirWord = st.wind > 0 ? 'right' : 'left';
+      windPill.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.windVane}</span><span class="tr-ico-tiny">${dirIcon}</span><span>${Math.abs(st.wind)}</span>`;
+      windPill.className = `tr-gauge tr-wind-gauge ${Math.abs(st.wind) >= 16 ? 'is-strong' : ''}`;
+      windPill.setAttribute('aria-label', `Wind ${Math.abs(st.wind)} ${dirWord}`);
     }
 
     if (isHumanTurn) {
-      turnPill.textContent = st.mode === 'passplay' ? (active.controller === 'player1' ? 'P1' : 'P2') : '🎯';
-      turnPill.className = 'tr-turn-pill is-player';
+      turnPill.innerHTML =
+        st.mode === 'passplay'
+          ? `<span>${active.controller === 'player1' ? 'P1' : 'P2'}</span>`
+          : `<span class="tr-ico-xs">${OBJECT_ICONS.target}</span>`;
+      turnPill.className = 'tr-gauge tr-turn-gauge is-player';
     } else if (active.controller === 'ai') {
-      turnPill.textContent = `🤖 ${active.name}`;
-      turnPill.className = 'tr-turn-pill is-ai';
+      turnPill.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.bot}</span><span>${active.name}</span>`;
+      turnPill.className = 'tr-gauge tr-turn-gauge is-ai';
     } else {
-      turnPill.textContent = '💥';
-      turnPill.className = 'tr-turn-pill is-action';
+      turnPill.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.skirmish}</span>`;
+      turnPill.className = 'tr-gauge tr-turn-gauge is-action';
     }
 
-    ptsPill.textContent = isTutorial ? '🪙 +100' : `🪙 +${livePts}`;
+    ptsPill.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.coin}</span><span>${isTutorial ? '+100' : `+${livePts}`}</span>`;
 
     if (st.playerStreak >= 2 && st.mode !== 'passplay' && !isTutorial) {
       const mult = Math.min(3.0, 1 + (st.playerStreak - 1) * 0.5);
       streakToast.hidden = false;
-      streakToast.textContent = `🔥 ×${mult.toFixed(1)}`;
+      streakToast.innerHTML = `<span class="tr-ico-xs">${OBJECT_ICONS.expedition}</span><span>x${mult.toFixed(1)}</span>`;
     } else {
       streakToast.hidden = true;
     }
@@ -928,6 +995,7 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     fuelFill.style.width = `${fuelPct}%`;
 
     overviewBtn.classList.toggle('is-active', st.camera.overview);
+    overviewBtn.setAttribute('aria-pressed', String(st.camera.overview));
 
     controlsRow.hidden = !isHumanTurn;
     aiBanner.hidden =
@@ -936,12 +1004,13 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
       st.turnPhase === 'defeat' ||
       st.turnPhase === 'expedition_draft';
     if (!aiBanner.hidden) {
-      aiBannerText.textContent =
-        active.controller === 'ai'
-          ? `🤖 ${active.name}`
-          : st.projectiles.some((p) => p.canTapMidAir && !p.hasSplit)
-            ? '💥 TAP!'
-            : '💥';
+      if (active.controller === 'ai') {
+        aiBannerText.innerHTML = `<span class="tr-ico-sm">${OBJECT_ICONS.bot}</span><span>${active.name}</span>`;
+      } else if (st.projectiles.some((p) => p.canTapMidAir && !p.hasSplit)) {
+        aiBannerText.innerHTML = `<span class="tr-ico-sm">${OBJECT_ICONS.skirmish}</span><span>Tap to split</span>`;
+      } else {
+        aiBannerText.innerHTML = `<span class="tr-ico-sm">${OBJECT_ICONS.skirmish}</span>`;
+      }
     }
 
     actionZone.classList.toggle('is-tut-mode', isTutorial);
@@ -966,45 +1035,22 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     }
   };
 
-  // ---- Expedition 3-Card Draft & Match Result Overlays ----
+  const mountDialogFocus = (onEscape: () => void) => {
+    releaseDialog?.();
+    const dlg = overlaySlot.querySelector<HTMLElement>('.tr-dialog');
+    if (dlg) {
+      releaseDialog = holdFocus(dlg, onEscape);
+    }
+  };
+
+  // ---- Expedition 3-Card Draft Overlay ----
   const showExpeditionDraftOverlay = () => {
     overlayShown = 'draft';
     const sb = engine.state.scoreBreakdown!;
     const wave = engine.state.expeditionBuffs?.wave ?? 1;
     const totalRunPts = (engine.state.expeditionBuffs?.accumulatedPoints ?? 0) + sb.totalPoints;
 
-    overlaySlot.innerHTML = `
-      <div class="tr-result-backdrop">
-        <div class="tr-result-card tr-draft-card">
-          <div class="tr-result-badge">🔥 WAVE ${wave} ✓</div>
-          <div class="tr-draft-sub">🪙 +${sb.totalPoints} · Total <strong>${totalRunPts}</strong></div>
-          <div class="tr-draft-grid">
-            ${engine.state.draftCards
-              .map(
-                (card) => `
-              <button type="button" class="tr-draft-btn" data-card="${card.id}" style="--card-accent: ${card.accent}">
-                <span class="tr-draft-icon">${card.icon}</span>
-                <span class="tr-draft-name">${card.name}</span>
-                <span class="tr-draft-desc">${card.description}</span>
-              </button>
-            `
-              )
-              .join('')}
-          </div>
-          <button type="button" class="tr-secondary-btn" data-action="bank-quit">🪙 Save & Map</button>
-        </div>
-      </div>
-    `;
-
-    overlaySlot.querySelectorAll<HTMLButtonElement>('[data-card]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.playStar(1);
-        const cardId = btn.dataset.card as ExpeditionCardKind;
-        onStartNextBattle(engine.buildNextExpeditionWaveConfig(cardId));
-      });
-    });
-
-    overlaySlot.querySelector('[data-action="bank-quit"]')?.addEventListener('click', () => {
+    const bankAndQuit = () => {
       audioManager.playTap();
       if (!resultRecorded) {
         resultRecorded = true;
@@ -1017,9 +1063,55 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
         );
       }
       onBackToMenu();
+    };
+
+    overlaySlot.innerHTML = `
+      <div class="modal-backdrop tr-root tr-scrim">
+        <div class="tr-dialog tr-result-card tr-draft-card" role="dialog" aria-modal="true" aria-labelledby="tr-draft-title" tabindex="-1">
+          <div class="tr-result-head">
+            <span class="tr-ico-lg">${OBJECT_ICONS.expedition}</span>
+            <h2 id="tr-draft-title">Wave ${wave} Clear</h2>
+          </div>
+          <div class="tr-draft-sub">
+            <span class="tr-ico-xs">${OBJECT_ICONS.coin}</span>
+            <span>+${sb.totalPoints}</span>
+            <span class="tr-dot-sep">·</span>
+            <strong>${totalRunPts}</strong>
+          </div>
+          <div class="tr-draft-grid">
+            ${engine.state.draftCards
+              .map(
+                (card) => `
+                  <button type="button" class="tr-draft-btn" data-card="${card.id}">
+                    <span class="tr-draft-icon">${EXPEDITION_CARD_ICONS[card.id]}</span>
+                    <span class="tr-draft-name">${card.name}</span>
+                    <span class="tr-draft-desc">${card.description}</span>
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+          <button type="button" class="tr-btn tr-btn-label tr-draft-quit" data-action="bank-quit">
+            <span class="tr-ico-xs">${OBJECT_ICONS.coin}</span>
+            <span>Save & Map</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    overlaySlot.querySelectorAll<HTMLButtonElement>('[data-card]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audioManager.playStar(1);
+        const cardId = btn.dataset.card as ExpeditionCardKind;
+        onStartNextBattle(engine.buildNextExpeditionWaveConfig(cardId));
+      });
     });
+
+    overlaySlot.querySelector('[data-action="bank-quit"]')?.addEventListener('click', bankAndQuit);
+    mountDialogFocus(bankAndQuit);
   };
 
+  // ---- Victory / Defeat Summary Overlay ----
   const showMatchResultOverlay = () => {
     overlayShown = 'end';
     if (spotLayer) spotLayer.hidden = true;
@@ -1034,25 +1126,43 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
         rewarded = appStore.completeTankRoyaleTutorial(profileId, 100).rewarded;
       }
       overlaySlot.innerHTML = `
-        <div class="tr-result-backdrop">
-          <div class="tr-result-card is-win">
-            <div class="tr-result-badge">🎓 🎉</div>
-            <div class="tr-result-stars">★★★</div>
-            <div class="tr-tut-reward-pill">🪙 ${rewarded ? '+100' : '✓'}</div>
+        <div class="modal-backdrop tr-root tr-scrim">
+          <div class="tr-dialog tr-result-card is-win" role="dialog" aria-modal="true" aria-labelledby="tr-res-title" tabindex="-1">
+            <div class="tr-result-head">
+              <span class="tr-ico-lg">${OBJECT_ICONS.tutorial}</span>
+              <h2 id="tr-res-title">Ready</h2>
+            </div>
+            <div class="tr-result-stars" aria-hidden="true">${starRowHtml(3)}</div>
+            <div class="tr-reward-plate">
+              <span class="tr-ico-sm">${OBJECT_ICONS.coin}</span>
+              <strong>${rewarded ? '+100' : 'Done'}</strong>
+            </div>
             <div class="tr-result-actions">
-              <button type="button" class="tr-primary-btn" data-action="go-stage1">▶ 1</button>
-              <button type="button" class="tr-secondary-btn" data-action="garage">🚜</button>
-              <button type="button" class="tr-secondary-btn" data-action="menu">🗺️</button>
+              <button type="button" class="tr-btn tr-btn-big" data-action="menu" aria-label="Menu">
+                ${CONTROL_ICONS.map}
+              </button>
+              <button type="button" class="tr-btn tr-btn-big" data-action="garage" aria-label="Garage">
+                ${OBJECT_ICONS.tank}
+              </button>
+              <button type="button" class="tr-btn tr-btn-big tr-btn-main" data-action="go-stage1" aria-label="Play Stage 1">
+                ${CONTROL_ICONS.play}
+              </button>
             </div>
           </div>
         </div>
       `;
-      overlaySlot.querySelector('[data-action="go-stage1"]')?.addEventListener('click', skipTutorialToStage1);
+      overlaySlot
+        .querySelector('[data-action="go-stage1"]')
+        ?.addEventListener('click', skipTutorialToStage1);
       overlaySlot.querySelector('[data-action="garage"]')?.addEventListener('click', () => {
         audioManager.playTap();
         onOpenGarage();
       });
       overlaySlot.querySelector('[data-action="menu"]')?.addEventListener('click', () => {
+        audioManager.playTap();
+        onBackToMenu();
+      });
+      mountDialogFocus(() => {
         audioManager.playTap();
         onBackToMenu();
       });
@@ -1083,18 +1193,25 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
 
     const nextStage =
       won && st.mode === 'campaign' && st.stageId && st.stageId < CAMPAIGN_STAGES.length
-        ? CAMPAIGN_STAGES.find((s) => s.id === st.stageId! + 1) ?? null
+        ? (CAMPAIGN_STAGES.find((s) => s.id === st.stageId! + 1) ?? null)
         : null;
 
     if (st.mode === 'passplay') {
-      const winnerLabel = st.winnerController === 'player1' ? '🏆 P1' : '🏆 P2';
+      const winnerLabel = st.winnerController === 'player1' ? 'P1 Wins' : 'P2 Wins';
       overlaySlot.innerHTML = `
-        <div class="tr-result-backdrop">
-          <div class="tr-result-card is-win">
-            <div class="tr-result-badge">${winnerLabel}</div>
+        <div class="modal-backdrop tr-root tr-scrim">
+          <div class="tr-dialog tr-result-card is-win" role="dialog" aria-modal="true" aria-labelledby="tr-res-title" tabindex="-1">
+            <div class="tr-result-head">
+              <span class="tr-ico-lg">${OBJECT_ICONS.trophy}</span>
+              <h2 id="tr-res-title">${winnerLabel}</h2>
+            </div>
             <div class="tr-result-actions">
-              <button type="button" class="tr-primary-btn" data-action="rematch">🔄</button>
-              <button type="button" class="tr-secondary-btn" data-action="menu">🗺️</button>
+              <button type="button" class="tr-btn tr-btn-big" data-action="menu" aria-label="Menu">
+                ${CONTROL_ICONS.map}
+              </button>
+              <button type="button" class="tr-btn tr-btn-big tr-btn-main" data-action="rematch" aria-label="Play again">
+                ${CONTROL_ICONS.replay}
+              </button>
             </div>
           </div>
         </div>
@@ -1104,6 +1221,10 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
         onStartNextBattle({ ...config, seed: config.seed + 13 });
       });
       overlaySlot.querySelector('[data-action="menu"]')?.addEventListener('click', () => {
+        audioManager.playTap();
+        onBackToMenu();
+      });
+      mountDialogFocus(() => {
         audioManager.playTap();
         onBackToMenu();
       });
@@ -1118,32 +1239,79 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
     const winBonusSum =
       sb.chapterWinBonus + sb.crowdWinBonus + sb.starWinBonus + sb.sharpshooterBonus;
 
+    const heading = won
+      ? 'Victory'
+      : st.mode === 'expedition'
+        ? `Wave ${st.expeditionBuffs?.wave ?? 1}`
+        : 'Try Again';
+    const headingIcon = won
+      ? OBJECT_ICONS.trophy
+      : st.mode === 'expedition'
+        ? OBJECT_ICONS.expedition
+        : OBJECT_ICONS.skirmish;
+
     overlaySlot.innerHTML = `
-      <div class="tr-result-backdrop">
-        <div class="tr-result-card ${won ? 'is-win' : 'is-loss'}">
-          <div class="tr-result-badge">
-            ${won ? '🏆 VICTORY!' : st.mode === 'expedition' ? `🔥 WAVE ${st.expeditionBuffs?.wave ?? 1}` : '💥 TRY AGAIN!'}
+      <div class="modal-backdrop tr-root tr-scrim">
+        <div class="tr-dialog tr-result-card ${won ? 'is-win' : 'is-loss'}" role="dialog" aria-modal="true" aria-labelledby="tr-res-title" tabindex="-1">
+          <div class="tr-result-head">
+            <span class="tr-ico-lg">${headingIcon}</span>
+            <h2 id="tr-res-title">${heading}</h2>
           </div>
+
           ${
             won && st.mode === 'campaign'
-              ? `<div class="tr-result-stars">${'★'.repeat(sb.starsEarned)}${'☆'.repeat(3 - sb.starsEarned)}</div>`
+              ? `<div class="tr-result-stars" role="img" aria-label="${sb.starsEarned} of 3 stars">${starRowHtml(sb.starsEarned)}</div>`
               : ''
           }
 
           <div class="tr-score-table">
-            <div class="tr-score-row"><span>🎯 Hits (${sb.directHits} Direct · ×${Math.min(3, 1 + Math.max(0, sb.maxStreak - 1) * 0.5).toFixed(1)})</span><strong>+${sb.hitPoints}</strong></div>
-            ${sb.multiHitBonus > 0 ? `<div class="tr-score-row"><span>🔥 Multi-Hit</span><strong>+${sb.multiHitBonus}</strong></div>` : ''}
-            ${sb.koPoints > 0 ? `<div class="tr-score-row"><span>💥 KO ×${sb.enemiesEliminated}</span><strong>+${sb.koPoints}</strong></div>` : ''}
-            ${sb.cratePoints > 0 ? `<div class="tr-score-row"><span>📦 Crates</span><strong>+${sb.cratePoints}</strong></div>` : ''}
-            ${winBonusSum > 0 ? `<div class="tr-score-row is-highlight"><span>🏆 Win Bonus</span><strong>+${winBonusSum}</strong></div>` : ''}
-            <div class="tr-score-total"><span>🪙 TOTAL</span><strong>+${displayTotal}</strong></div>
+            <div class="tr-score-row">
+              <span class="tr-score-label"><span class="tr-ico-xs">${OBJECT_ICONS.target}</span>Hits (${sb.directHits} · x${Math.min(3, 1 + Math.max(0, sb.maxStreak - 1) * 0.5).toFixed(1)})</span>
+              <strong>+${sb.hitPoints}</strong>
+            </div>
+            ${
+              sb.multiHitBonus > 0
+                ? `<div class="tr-score-row"><span class="tr-score-label"><span class="tr-ico-xs">${OBJECT_ICONS.expedition}</span>Multi-Hit</span><strong>+${sb.multiHitBonus}</strong></div>`
+                : ''
+            }
+            ${
+              sb.koPoints > 0
+                ? `<div class="tr-score-row"><span class="tr-score-label"><span class="tr-ico-xs">${OBJECT_ICONS.skirmish}</span>KO x${sb.enemiesEliminated}</span><strong>+${sb.koPoints}</strong></div>`
+                : ''
+            }
+            ${
+              sb.cratePoints > 0
+                ? `<div class="tr-score-row"><span class="tr-score-label"><span class="tr-ico-xs">${OBJECT_ICONS.crate}</span>Crates</span><strong>+${sb.cratePoints}</strong></div>`
+                : ''
+            }
+            ${
+              winBonusSum > 0
+                ? `<div class="tr-score-row is-highlight"><span class="tr-score-label"><span class="tr-ico-xs">${OBJECT_ICONS.trophy}</span>Win Bonus</span><strong>+${winBonusSum}</strong></div>`
+                : ''
+            }
+            <div class="tr-score-total">
+              <span class="tr-score-label"><span class="tr-ico-sm">${OBJECT_ICONS.coin}</span>Total</span>
+              <strong>+${displayTotal}</strong>
+            </div>
           </div>
 
           <div class="tr-result-actions">
-            ${nextStage ? `<button type="button" class="tr-primary-btn" data-action="next">▶ ${nextStage.id}</button>` : ''}
-            <button type="button" class="${nextStage ? 'tr-secondary-btn' : 'tr-primary-btn'}" data-action="replay">🔄</button>
-            <button type="button" class="tr-secondary-btn" data-action="garage">🚜</button>
-            <button type="button" class="tr-secondary-btn" data-action="menu">🗺️</button>
+            <button type="button" class="tr-btn tr-btn-big" data-action="menu" aria-label="Menu">
+              ${CONTROL_ICONS.map}
+            </button>
+            <button type="button" class="tr-btn tr-btn-big" data-action="garage" aria-label="Garage">
+              ${OBJECT_ICONS.tank}
+            </button>
+            <button type="button" class="tr-btn tr-btn-big ${nextStage ? '' : 'tr-btn-main'}" data-action="replay" aria-label="Play again">
+              ${CONTROL_ICONS.replay}
+            </button>
+            ${
+              nextStage
+                ? `<button type="button" class="tr-btn tr-btn-big tr-btn-main" data-action="next" aria-label="Next stage ${nextStage.id}">
+                    ${CONTROL_ICONS.play}
+                  </button>`
+                : ''
+            }
           </div>
         </div>
       </div>
@@ -1202,6 +1370,11 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
       audioManager.playTap();
       onBackToMenu();
     });
+
+    mountDialogFocus(() => {
+      audioManager.playTap();
+      onBackToMenu();
+    });
   };
 
   // ---- Main RAF Loop ----
@@ -1236,7 +1409,14 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
       showMatchResultOverlay();
     }
 
-    renderer.render(ctx, engine, cssW, cssH, gestureMode === 'aim' || gestureMode === 'aim_track');
+    renderer.render(
+      ctx,
+      engine,
+      cssW,
+      cssH,
+      gestureMode === 'aim' || gestureMode === 'aim_track',
+      motionQuery.matches
+    );
     renderTutorialSpotlight();
     rafId = window.requestAnimationFrame(tick);
   };
@@ -1247,8 +1427,10 @@ export function mountTankBattleView(opts: TankBattleViewOptions): () => void {
   return () => {
     disposed = true;
     window.cancelAnimationFrame(rafId);
+    releaseDialog?.();
     ro.disconnect();
     unsubStore();
+    unsubTheme();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     canvas.removeEventListener('pointerdown', onPointerDown);

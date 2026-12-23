@@ -1,138 +1,82 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { MAZE_HATS, renderMazeHatSvg } from './hats';
-import { drawHeroOnCanvas, renderFriendMiniSvg } from './illustrations';
+import { holdFocus } from './dialog';
+import { getChapterTheme } from './chapters';
+import { hatSvg, MAZE_HATS } from './hats';
+import { CONTROL_ICONS, friendFaceSvg, heroSvg, OBJECT_ICONS } from './icons';
+
+const NO_HAT = 'none';
 
 export function openMazeHatClosetModal(profileId: ProfileId, onClose: () => void): () => void {
-  const overlay = document.createElement('div');
-  overlay.className = 'modal-backdrop mt-modal-backdrop';
-
-  let rafId = 0;
+  const { unlockedHatIds } = appStore.getProfile(profileId).mazeTales;
   let closed = false;
+
+  const tile = (id: string, label: string, art: string, open: boolean) =>
+    `<button class="mz-hat" type="button" data-act="hat" data-hat="${id}" aria-label="${label}" ${open ? '' : 'disabled'}>${art}<span class="mz-hat-check">${CONTROL_ICONS.check}</span></button>`;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-backdrop mz-root mz-scrim';
+  overlay.innerHTML = `
+    <div class="mz-dialog mz-closet" role="dialog" aria-modal="true" aria-label="Hat Closet" tabindex="-1">
+      <div class="mz-dialog-head">
+        <span class="mz-dialog-art">${OBJECT_ICONS.hat}</span>
+        <span class="mz-dialog-count">${unlockedHatIds.length}/${MAZE_HATS.length}</span>
+        <button class="mz-btn" type="button" data-act="close" aria-label="Close">${CONTROL_ICONS.close}</button>
+      </div>
+      <div class="mz-closet-body">
+        <div class="mz-plate mz-mirror"><span class="mz-mirror-hero"></span></div>
+        <div class="mz-hats">
+          ${tile(NO_HAT, 'No Hat', `<span class="mz-hat-art mz-hat-art--none">${CONTROL_ICONS.close}</span>`, true)}
+          ${MAZE_HATS.map((hat) => {
+            const open = unlockedHatIds.includes(hat.id);
+            const { friendId } = getChapterTheme(hat.chapterId);
+            return tile(
+              hat.id,
+              `Chapter ${hat.chapterId} Hat`,
+              `<span class="mz-hat-art">${hatSvg(hat.id, !open)}</span><span class="mz-hat-from">${friendFaceSvg(friendId)}</span>${open ? '' : `<span class="mz-hat-lock">${CONTROL_ICONS.lock}</span>`}`,
+              open
+            );
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+  const hero = overlay.querySelector<HTMLElement>('.mz-mirror-hero')!;
+
+  const sync = () => {
+    const { selectedHatId } = appStore.getProfile(profileId).mazeTales;
+    hero.innerHTML = heroSvg(profileId, { hatId: selectedHatId, mood: 'celebrate' });
+    overlay.querySelectorAll<HTMLElement>('.mz-hat').forEach((el) => {
+      el.setAttribute('aria-pressed', String(el.dataset.hat === selectedHatId));
+    });
+  };
 
   const close = () => {
     if (closed) return;
     closed = true;
-    cancelAnimationFrame(rafId);
     overlay.remove();
+    letGo();
     onClose();
   };
-
-  const render = () => {
-    const progress = appStore.getProfile(profileId).mazeTales;
-    const unlockedSet = new Set(progress.unlockedHatIds);
-
-    overlay.innerHTML = `
-      <div class="modal-card mt-closet-card" role="dialog" aria-modal="true" aria-label="Hat Closet">
-        <div class="modal-header">
-          <div class="mt-modal-title-row">
-            <span class="mt-modal-badge">👑</span>
-            <span class="mt-modal-count">${progress.unlockedHatIds.length} / ${MAZE_HATS.length}</span>
-          </div>
-          <button class="modal-close-btn" type="button" aria-label="Close">✕</button>
-        </div>
-
-        <div class="mt-closet-stage">
-          <canvas class="mt-closet-canvas" width="240" height="170"></canvas>
-        </div>
-
-        <div class="mt-hat-grid">
-          <button
-            class="mt-hat-tile ${progress.selectedHatId === 'none' ? 'selected' : ''}"
-            type="button"
-            data-hat-id="none"
-            aria-label="No Hat"
-          >
-            <div class="mt-hat-svg">${renderMazeHatSvg('none')}</div>
-            ${progress.selectedHatId === 'none' ? '<span class="mt-hat-check">✓</span>' : ''}
-          </button>
-
-          ${MAZE_HATS.map((hat) => {
-            const isUnlocked = unlockedSet.has(hat.id);
-            const isSelected = progress.selectedHatId === hat.id;
-            return `
-              <button
-                class="mt-hat-tile ${isUnlocked ? 'unlocked' : 'locked'} ${isSelected ? 'selected' : ''}"
-                type="button"
-                data-hat-id="${hat.id}"
-                style="--hat-bg: ${hat.softBg}; --hat-accent: ${hat.accentColor};"
-                aria-label="Chapter ${hat.chapterId} Hat"
-                ${isUnlocked ? '' : 'disabled'}
-              >
-                <div class="mt-hat-svg">${renderMazeHatSvg(hat.id)}</div>
-                <span class="mt-hat-giver">${renderFriendMiniSvg(hat.friendId)}</span>
-                ${
-                  isSelected
-                    ? '<span class="mt-hat-check">✓</span>'
-                    : !isUnlocked
-                      ? '<span class="mt-hat-lock">🔒</span>'
-                      : ''
-                }
-              </button>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
-
-    overlay.querySelector('.modal-close-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      close();
-    });
-
-    overlay.querySelectorAll<HTMLButtonElement>('.mt-hat-tile').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const hatId = btn.dataset.hatId;
-        if (!hatId) return;
-        appStore.setMazeTalesHat(profileId, hatId);
-        audioManager.playStickerPop();
-        render();
-      });
-    });
-
-    startPreviewLoop();
-  };
-
-  const startPreviewLoop = () => {
-    cancelAnimationFrame(rafId);
-    const canvas = overlay.querySelector<HTMLCanvasElement>('.mt-closet-canvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const tick = (now: number) => {
-      if (closed) return;
-      const t = now * 0.001;
-      const selectedHat = appStore.getProfile(profileId).mazeTales.selectedHatId;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      // Soft storybook spotlight circle
-      ctx.fillStyle = 'rgba(255, 245, 210, 0.85)';
-      ctx.beginPath();
-      ctx.arc(canvas.width / 2, canvas.height * 0.56, 68, 0, Math.PI * 2);
-      ctx.fill();
-
-      drawHeroOnCanvas(ctx, profileId, canvas.width / 2, canvas.height * 0.62, 42, {
-        hatId: selectedHat,
-        facing: 'right',
-        emotion: 'celebrate',
-        walkCycle: t * 4,
-        time: t,
-      });
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
+  const shut = () => {
+    audioManager.playTap();
+    close();
   };
 
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) {
-      audioManager.playTap();
-      close();
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (e.target === overlay || button?.dataset.act === 'close') {
+      shut();
+    } else if (button?.dataset.hat) {
+      appStore.setMazeTalesHat(profileId, button.dataset.hat);
+      audioManager.playStickerPop();
+      sync();
     }
   });
 
   document.body.appendChild(overlay);
-  render();
+  sync();
+  const letGo = holdFocus(overlay.querySelector<HTMLElement>('.mz-dialog')!, shut);
   return close;
 }

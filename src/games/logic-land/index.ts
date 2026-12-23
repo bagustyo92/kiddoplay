@@ -1,6 +1,7 @@
 import { appStore } from '../../core/storage';
 import type { LogicWorldId, MiniGameContext, MiniGameDefinition, MiniGameHandle } from '../../core/types';
-import { renderLogicLandCardArtSvg } from '../../ui/icons';
+import { openPictureSheet } from './glyphs';
+import { renderLogicLandCardArtSvg } from './icons';
 import { TOTAL_LOGIC_LAND_STAGES } from './catalog';
 import { mountLogicMapView } from './LogicMapView';
 import { mountLogicPlayView } from './LogicPlayView';
@@ -11,8 +12,8 @@ import { openWonderIslandModal } from './WonderIslandModal';
 export const logicLandGame: MiniGameDefinition = {
   id: 'logic-land',
   title: 'Logic Land',
-  accentColor: '#8B5CF6',
-  cardGradient: 'linear-gradient(180deg, #E0F2FE 0%, #EDE9FE 52%, #FEF3C7 100%)',
+  accentColor: '#2F66C8',
+  cardGradient: 'linear-gradient(180deg, #D3EEDF 0%, #BFE3D0 100%)',
   getStarsSummary(profile) {
     const earned = Object.values(profile.logicLand.starsByStage).reduce((sum, s) => sum + s, 0);
     return {
@@ -25,6 +26,8 @@ export const logicLandGame: MiniGameDefinition = {
     let cleanupView: (() => void) | null = null;
     let closeModal: (() => void) | null = null;
     let activeWorldId: LogicWorldId | null = null;
+    let pawnWorldId: LogicWorldId | null = null;
+    const closePictureSheet = openPictureSheet();
 
     const settings0 = appStore.getState().logicLandSettings;
     logicLandMusic.start(null, settings0.bgmEnabled);
@@ -68,8 +71,10 @@ export const logicLandGame: MiniGameDefinition = {
         container: ctx.container,
         profileId: ctx.profileId,
         initialWorldId: activeWorldId,
+        pawnWorldId,
         onSelectWorldChange: (w) => {
           activeWorldId = w;
+          pawnWorldId = w ?? pawnWorldId;
           logicLandMusic.setContext(w, false);
         },
         onPlayStage: (stageId) => showPlay(stageId),
@@ -104,6 +109,7 @@ export const logicLandGame: MiniGameDefinition = {
         unsubMusic();
         logicLandMusic.stop();
         clearCurrent();
+        closePictureSheet();
       },
     };
   },

@@ -22,7 +22,7 @@ export function openBlitzArmoryModal(
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   const backdrop = document.createElement('div');
-  backdrop.className = 'bb-modal-backdrop';
+  backdrop.className = 'modal-backdrop bb-modal-backdrop';
 
   let activeTab: ArmoryTab = 'paddles';
   let rafId: number | null = null;
@@ -41,11 +41,21 @@ export function openBlitzArmoryModal(
     }
   };
 
+  const onReducedMotionChange = () => {
+    if (closed) return;
+    const canvas = backdrop.querySelector<HTMLCanvasElement>('.bb-armory-canvas');
+    if (canvas) {
+      startTimeMs = performance.now();
+      startPreviewLoop(canvas);
+    }
+  };
+
   const close = () => {
     if (closed) return;
     closed = true;
     stopPreviewLoop();
     window.removeEventListener('keydown', onKeyDown);
+    reducedMotionQuery?.removeEventListener('change', onReducedMotionChange);
     unsubscribe();
     backdrop.remove();
     onClose();
@@ -301,6 +311,7 @@ export function openBlitzArmoryModal(
   });
 
   window.addEventListener('keydown', onKeyDown);
+  reducedMotionQuery?.addEventListener('change', onReducedMotionChange);
   document.body.appendChild(backdrop);
   render();
 

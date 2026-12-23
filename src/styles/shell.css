@@ -1,0 +1,1029 @@
+/* Shell: profile picker and hub. Theme colours come from tokens.css; wood, wall and
+   shelf paint live here because only the shell uses them. */
+.kp-screen {
+  --kp-wood-top: #f2cf9a;
+  --kp-wood: #dfa967;
+  --kp-wood-grain: #c98f4c;
+  --kp-wood-line: #7c4f24;
+  --kp-tile-edge: #7c4f24;
+  --kp-wall-shade: #f1dfba;
+  --kp-daylight: #ffe9b4;
+  --kp-floor: #f3d7a3;
+  --kp-hover: #fff3d6;
+  --kp-check: #ffffff;
+  --kp-off: #c43d3d;
+  --kp-coral: #ef5b5b;
+  --kp-sky: #3898ec;
+  --kp-honey: #f5b727;
+  --kp-meadow: #34b368;
+
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  background: var(--kp-page);
+  color: var(--kp-ink);
+  font-family: var(--kp-font-kids);
+  overflow: hidden;
+}
+
+:root[data-theme='dark'] .kp-screen {
+  --kp-wood-top: #94694a;
+  --kp-wood: #735039;
+  --kp-wood-grain: #5f402c;
+  --kp-wood-line: #35231a;
+  --kp-tile-edge: #d6ac80;
+  --kp-wall-shade: #181d2e;
+  --kp-daylight: #2a3352;
+  --kp-floor: #2b2a3a;
+  --kp-hover: #3a4566;
+  --kp-check: #ded6c6;
+  --kp-off: #ff8f86;
+  --kp-coral: #d9534f;
+  --kp-sky: #3385cf;
+  --kp-honey: #e2a521;
+  --kp-meadow: #2f9e5c;
+}
+
+.kp-paint-action {
+  --paint: var(--kp-coral);
+}
+
+.kp-paint-puzzle {
+  --paint: var(--kp-sky);
+}
+
+.kp-paint-art {
+  --paint: var(--kp-honey);
+}
+
+.kp-paint-world {
+  --paint: var(--kp-meadow);
+}
+
+.kp-screen svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.kp-screen [hidden] {
+  display: none;
+}
+
+.kp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Top bar */
+.kp-topbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 13px
+    calc(14px + var(--safe-left));
+}
+
+.kp-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: clamp(1.2rem, 1rem + 1vw, 1.7rem);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.kp-brand-mark {
+  width: clamp(40px, 5vw, 52px);
+  aspect-ratio: 1;
+}
+
+.kp-controls {
+  display: flex;
+  gap: 10px;
+}
+
+.kp-ctl {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 2px solid var(--kp-line);
+  border-radius: 14px;
+  background: var(--kp-surface);
+  color: var(--kp-ink);
+  box-shadow: 0 3px 0 var(--kp-line);
+  transition: background-color 0.14s ease, transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.kp-ctl:active {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--kp-line);
+}
+
+.kp-ctl-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.kp-ctl-icon.is-swapped {
+  animation: kpSwap 0.32s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.kp-player {
+  width: 60px;
+  padding: 3px;
+}
+
+.kp-player svg {
+  width: auto;
+  max-width: 100%;
+}
+
+/* Small shared parts */
+.kp-star {
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+}
+
+.kp-stars,
+.kp-toy-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 2px solid var(--plate-edge, var(--kp-line));
+  border-radius: 10px;
+  background: var(--kp-surface);
+  color: var(--kp-muted);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.kp-stars b,
+.kp-toy-plate {
+  color: var(--kp-ink);
+  font-weight: 700;
+}
+
+.kp-stars {
+  padding: 4px 9px 4px 5px;
+  font-size: 1rem;
+}
+
+.kp-go {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--kp-on-primary);
+  border-radius: 14px;
+  background: var(--kp-primary);
+  color: var(--kp-on-primary);
+}
+
+.kp-go svg {
+  width: 26px;
+  height: 26px;
+}
+
+.kp-gift {
+  position: absolute;
+  z-index: 2;
+  top: -14px;
+  right: -8px;
+  width: 44px;
+  height: 44px;
+  transform: rotate(9deg);
+}
+
+/* A plank under one row of toys. The first cell of a row draws it for the whole row. */
+.kp-cell::after,
+.kp-toy-spot::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  bottom: 0;
+  left: calc(var(--over) * -1);
+  display: none;
+  width: calc(var(--cols) * 100% + var(--over) * 2);
+  height: var(--plank);
+  border: 2px solid var(--kp-wood-line);
+  border-radius: 7px;
+  background:
+    linear-gradient(var(--kp-wood-top) 0 0) top / 100% 34% no-repeat,
+    linear-gradient(var(--kp-wood-grain) 0 0) 9% 62% / 17% 2px no-repeat,
+    linear-gradient(var(--kp-wood-grain) 0 0) 46% 82% / 24% 2px no-repeat,
+    linear-gradient(var(--kp-wood-grain) 0 0) 88% 58% / 13% 2px no-repeat,
+    var(--kp-wood);
+  box-shadow: 0 8px 0 var(--kp-wall-shade);
+}
+
+/* Profile picker: a wall, a floor, and the shelf with the three toys */
+.kp-picker {
+  grid-template-rows: auto 1fr;
+}
+
+.kp-wall {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  padding: 0 calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom))
+    calc(16px + var(--safe-left));
+  overflow: hidden auto;
+}
+
+/* Window light on the wall: sun by day, moon by night. */
+.kp-daylight {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.kp-daylight::before {
+  content: '';
+  position: absolute;
+  top: 2%;
+  left: 50%;
+  width: min(92vw, 760px);
+  height: 62%;
+  transform: translateX(-42%) skewX(-16deg);
+  background:
+    linear-gradient(var(--kp-page) 0 0) center / 18px 100% no-repeat,
+    linear-gradient(var(--kp-page) 0 0) center / 100% 18px no-repeat,
+    var(--kp-daylight);
+}
+
+.kp-daylight::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 13%;
+  border-top: 12px solid var(--kp-wood-top);
+  background: var(--kp-floor);
+}
+
+.kp-toyshelf {
+  --cols: 3;
+  --over: clamp(10px, 3vw, 44px);
+  --plank: 62px;
+  --kp-focus: var(--kp-ink);
+  --toy: min(27vw, 100dvh - 260px, 380px);
+
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-self: center;
+  justify-self: center;
+  width: min(100% - var(--over) * 2, 1040px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kp-toy-spot {
+  position: relative;
+  display: grid;
+  justify-items: center;
+}
+
+.kp-toy-spot:first-child::after {
+  display: block;
+}
+
+/* Two brackets carry the long plank. */
+.kp-toy-spot:first-child::before {
+  content: '';
+  position: absolute;
+  top: calc(100% - 4px);
+  left: 0;
+  width: 300%;
+  height: 50px;
+  background:
+    linear-gradient(var(--kp-wood-grain) 0 0) calc(9% + 2px) 0 / 24px calc(100% - 2px) no-repeat,
+    linear-gradient(var(--kp-wood-grain) 0 0) calc(91% - 2px) 0 / 24px calc(100% - 2px) no-repeat,
+    linear-gradient(var(--kp-wood-line) 0 0) 9% 0 / 28px 100% no-repeat,
+    linear-gradient(var(--kp-wood-line) 0 0) 91% 0 / 28px 100% no-repeat;
+}
+
+.kp-toy {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  border-radius: 20px;
+}
+
+.kp-toy:active {
+  transform: none;
+}
+
+.kp-toy-figure {
+  width: calc(var(--toy) * 200 / 232);
+  height: var(--toy);
+  margin-bottom: -10px;
+  transform-origin: 50% 100%;
+  transition: transform 0.22s cubic-bezier(0.2, 1.6, 0.4, 1);
+  animation: kpSetDown 0.5s cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+}
+
+.kp-toy-spot:nth-child(2) .kp-toy-figure {
+  animation-delay: 0.1s;
+}
+
+.kp-toy-spot:nth-child(3) .kp-toy-figure {
+  animation-delay: 0.2s;
+}
+
+.kp-toy:active .kp-toy-figure {
+  transform: scale(1.06, 0.92);
+}
+
+.kp-toy-plate {
+  z-index: 1;
+  min-width: 78px;
+  height: 36px;
+  margin: 16px 0 10px;
+  justify-content: center;
+  padding: 0 12px 0 8px;
+  border-color: var(--kp-wood-line);
+  font-size: 1.2rem;
+}
+
+.kp-toy .kp-gift {
+  top: 6%;
+  right: 0;
+  width: 60px;
+  height: 60px;
+}
+
+/* Hub frame. Portrait: the dock is the bottom plank, near the thumbs. */
+.kp-hub {
+  grid-template: 'top' auto 'main' minmax(0, 1fr) 'dock' auto / minmax(0, 1fr);
+}
+
+/* Top plank of the bookcase; the dock is its bottom plank or its upright. */
+.kp-hub .kp-topbar {
+  grid-area: top;
+  padding-bottom: 23px;
+  background: linear-gradient(var(--kp-wood) 0 0) bottom / 100% 10px no-repeat;
+}
+
+.kp-hub .kp-topbar::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 10px;
+  border: solid var(--kp-wood-line);
+  border-width: 2px 0;
+}
+
+.kp-hub-scroll {
+  --over: 8px;
+  --gap: 12px;
+  --plank: 24px;
+
+  grid-area: main;
+  position: relative;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kp-hub-inner {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 16px calc(14px + var(--safe-right)) 28px calc(14px + var(--safe-left));
+}
+
+.kp-dock {
+  --kp-focus: var(--kp-ink);
+
+  grid-area: dock;
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  gap: clamp(10px, 3.4vw, 22px);
+  padding: 19px calc(12px + var(--safe-right)) calc(10px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
+  border-top: 2px solid var(--kp-wood-line);
+  background: linear-gradient(var(--kp-wood-top) 0 0) top / 100% 8px no-repeat, var(--kp-wood);
+}
+
+.kp-dock-btn {
+  position: relative;
+  display: grid;
+  flex: 0 1 76px;
+  place-items: center;
+  height: 58px;
+  border: 2px solid var(--kp-tile-edge);
+  border-radius: 14px;
+  background: var(--kp-surface);
+  box-shadow: 0 3px 0 var(--kp-tile-edge);
+  transition: transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1), background-color 0.14s ease;
+}
+
+.kp-dock-btn svg {
+  position: relative;
+  z-index: 1;
+  width: 46px;
+  height: 46px;
+}
+
+.kp-dock-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--kp-tile-edge);
+}
+
+.kp-dock-btn[aria-current] {
+  background: var(--paint);
+  transform: translateY(-7px);
+}
+
+/* The pointer makes the current shelf a pulled-out tab, not only a colour change. */
+.kp-dock-btn[aria-current]::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+  border: solid var(--kp-tile-edge);
+  border-width: 2px 0 0 2px;
+  border-radius: 4px 0 0 0;
+  background: var(--paint);
+}
+
+/* New game parcel: the one honey surface on the hub */
+.kp-banner {
+  --kp-focus: var(--kp-on-accent);
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 620px;
+  margin: 0 0 18px;
+  padding: 7px;
+  border: 2px solid #8a5a00;
+  border-radius: 14px;
+  background: var(--kp-accent);
+  color: var(--kp-on-accent);
+  box-shadow: 0 3px 0 #8a5a00;
+  animation: kpParcel 0.36s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+.kp-banner-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.kp-banner-main:active {
+  transform: translateY(2px);
+}
+
+.kp-banner-thumb {
+  flex: none;
+  width: clamp(66px, 24vw - 6px, 112px);
+  aspect-ratio: 360 / 220;
+  border: 2px solid #8a5a00;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.kp-banner-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: clamp(1.05rem, 0.9rem + 0.8vw, 1.4rem);
+  line-height: 1.1;
+}
+
+.kp-banner-text strong {
+  font-weight: 700;
+}
+
+.kp-banner-kicker {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.kp-banner-dismiss {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 52px;
+  border-radius: 10px;
+}
+
+.kp-banner-dismiss svg {
+  width: 26px;
+  height: 26px;
+}
+
+/* Shelves */
+.kp-shelf + .kp-shelf {
+  margin-top: 34px;
+}
+
+.kp-shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.kp-shelf-head::after {
+  content: '';
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--paint);
+}
+
+/* Nailed flat to the wall, so it does not read as one more button. */
+.kp-sign {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 92px;
+  height: 66px;
+  border: 2px solid var(--kp-wood-line);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 9px 9px, var(--kp-wood-line) 3px, transparent 3.5px),
+    radial-gradient(circle at calc(100% - 9px) 9px, var(--kp-wood-line) 3px, transparent 3.5px),
+    var(--paint);
+}
+
+.kp-sign svg {
+  width: 52px;
+  height: 52px;
+}
+
+.kp-row {
+  --cols: 2;
+
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  row-gap: 24px;
+  align-items: end;
+  margin: 0 var(--over);
+  padding: 0;
+  list-style: none;
+}
+
+.kp-cell {
+  position: relative;
+  padding: 0 calc(var(--gap) / 2) calc(var(--plank) - 7px);
+}
+
+.kp-box {
+  --fill: var(--box);
+  --edge: var(--box-edge);
+
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 7px 7px 0;
+  border: 2px solid var(--edge);
+  border-radius: 14px 14px 8px 8px;
+  background: var(--fill);
+  box-shadow: 0 3px 0 var(--edge);
+  transition: transform 0.16s cubic-bezier(0.2, 1.5, 0.4, 1), box-shadow 0.08s ease;
+}
+
+:root[data-theme='dark'] .kp-box {
+  --fill: var(--box-night);
+  --edge: var(--box);
+}
+
+.kp-box:active {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--edge);
+}
+
+.kp-box-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 360 / 220;
+  border: 2px solid var(--box-edge);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* The art has its own round corners; the bleed keeps them out of the frame. */
+.kp-box-art svg,
+.kp-banner-thumb svg {
+  width: 106%;
+  height: 106%;
+  margin: -3%;
+}
+
+/* Bedtime: a veil calms art that was drawn for daylight. */
+:root[data-theme='dark'] .kp-box-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(52, 36, 32, 0.18);
+}
+
+.kp-box-foot {
+  --plate-edge: var(--box-edge);
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 46px;
+}
+
+.kp-box.is-spotlit {
+  animation: kpSpotlight 0.68s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+/* Action: race boxes with checkered tape, in uneven heights like a real shelf */
+.kp-checkers {
+  flex: 1;
+  height: 24px;
+  max-width: 96px;
+  margin-right: -7px;
+  background: conic-gradient(var(--box-edge) 25%, var(--kp-check) 0 50%, var(--box-edge) 0 75%, var(--kp-check) 0) right
+    center / 24px 24px;
+}
+
+.kp-shelf-action .kp-cell:nth-child(4n + 2) .kp-box,
+.kp-shelf-action .kp-cell:nth-child(4n + 3) .kp-box {
+  padding-top: 20px;
+}
+
+/* Puzzles: building bricks with studs */
+.kp-shelf-puzzle .kp-row {
+  row-gap: 36px;
+}
+
+.kp-shelf-puzzle .kp-box {
+  border-radius: 8px;
+}
+
+.kp-shelf-puzzle .kp-box::before,
+.kp-shelf-puzzle .kp-box::after {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  width: 26%;
+  height: 11px;
+  border: 2px solid var(--edge);
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background: var(--fill);
+}
+
+.kp-shelf-puzzle .kp-box::before {
+  left: 14%;
+}
+
+.kp-shelf-puzzle .kp-box::after {
+  right: 14%;
+}
+
+.kp-shelf-puzzle .kp-box-foot {
+  justify-content: center;
+}
+
+/* Art Studio: a framed picture with the crayons beside it */
+.kp-shelf-art .kp-box {
+  flex-direction: row;
+  gap: 8px;
+  padding: 8px;
+}
+
+.kp-shelf-art .kp-box-art {
+  flex: 1;
+  align-self: center;
+}
+
+.kp-shelf-art .kp-box-foot {
+  flex: 0 0 31%;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+.kp-tool {
+  width: 42%;
+  max-width: 84px;
+}
+
+/* Worlds and Pals: travel suitcases */
+.kp-shelf-world .kp-row {
+  row-gap: 44px;
+  padding-top: 14px;
+}
+
+.kp-shelf-world .kp-box::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: calc(50% - 48px);
+  width: 96px;
+  height: 20px;
+  border: 6px solid var(--edge);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+}
+
+.kp-shelf-world .kp-box::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 14%;
+  right: 14%;
+  height: 20px;
+  background:
+    linear-gradient(var(--kp-honey) 0 0) 2px 50% / 28px 16px no-repeat,
+    linear-gradient(var(--kp-honey) 0 0) calc(100% - 2px) 50% / 28px 16px no-repeat,
+    linear-gradient(var(--box-edge) 0 0) left / 32px 100% no-repeat,
+    linear-gradient(var(--box-edge) 0 0) right / 32px 100% no-repeat;
+}
+
+.kp-shelf-world .kp-box-foot {
+  min-height: 66px;
+}
+
+/* Planks: which cell starts a row depends on the column count, so each width range says so. */
+.kp-shelf-art .kp-row,
+.kp-shelf-world .kp-row {
+  --cols: 1;
+}
+
+@media (max-width: 559.98px) {
+  .kp-shelf-action .kp-cell:nth-child(2n + 1)::after,
+  .kp-shelf-world .kp-cell::after {
+    display: block;
+  }
+}
+
+@media (max-width: 699.98px) {
+  .kp-shelf-puzzle .kp-cell:nth-child(2n + 1)::after,
+  .kp-shelf-art .kp-cell::after {
+    display: block;
+  }
+}
+
+@media (min-width: 560px) {
+  .kp-hub-scroll {
+    --over: 14px;
+    --gap: 18px;
+    --plank: 28px;
+  }
+
+  .kp-row {
+    row-gap: 30px;
+  }
+
+  .kp-shelf-action .kp-row {
+    --cols: 3;
+  }
+
+  .kp-shelf-world .kp-row {
+    --cols: 2;
+  }
+
+  .kp-shelf-action .kp-cell:nth-child(3n + 1)::after,
+  .kp-shelf-world .kp-cell:nth-child(2n + 1)::after {
+    display: block;
+  }
+
+  .kp-shelf + .kp-shelf {
+    margin-top: 48px;
+  }
+}
+
+@media (min-width: 700px) {
+  .kp-shelf-puzzle .kp-row {
+    --cols: 4;
+  }
+
+  .kp-shelf-art .kp-row {
+    --cols: 2;
+  }
+
+  .kp-shelf-puzzle .kp-cell:nth-child(4n + 1)::after,
+  .kp-shelf-art .kp-cell:nth-child(2n + 1)::after {
+    display: block;
+  }
+
+  /* Two pictures face each other across the middle of the shelf. */
+  .kp-shelf-art .kp-cell:nth-child(2n) .kp-box {
+    flex-direction: row-reverse;
+  }
+
+  /* The parcel shares the first shelf's title line instead of taking a row of its own. */
+  .kp-banner {
+    float: right;
+    width: min(62%, 560px);
+    margin: 0 0 14px 16px;
+  }
+
+  .kp-row {
+    clear: both;
+  }
+}
+
+/* A tablet held sideways has its thumbs at the sides, so the dock becomes the shelf's upright. */
+@media (orientation: landscape) {
+  .kp-hub {
+    grid-template: 'top top' auto 'dock main' minmax(0, 1fr) / auto minmax(0, 1fr);
+  }
+
+  .kp-dock {
+    flex-direction: column;
+    gap: clamp(8px, 2.6vh, 20px);
+    padding: 8px 20px calc(8px + var(--safe-bottom)) calc(12px + var(--safe-left));
+    border-top: 0;
+    border-right: 2px solid var(--kp-wood-line);
+    background: linear-gradient(var(--kp-wood-top) 0 0) right / 9px 100% no-repeat, var(--kp-wood);
+  }
+
+  .kp-dock-btn {
+    flex: 0 1 72px;
+    width: 72px;
+    min-height: 48px;
+    height: auto;
+  }
+
+  .kp-dock-btn[aria-current] {
+    transform: translateX(10px);
+  }
+
+  .kp-dock-btn[aria-current]::before {
+    top: calc(50% - 6px);
+    left: auto;
+    right: -7px;
+    border-width: 2px 2px 0 0;
+    border-radius: 0 4px 0 0;
+  }
+
+  .kp-hub-inner {
+    padding-right: calc(22px + var(--safe-right));
+    padding-left: 22px;
+  }
+}
+
+/* Tall screens stack the toys, each on its own short plank, so they stay big. */
+@media (max-aspect-ratio: 4/5) {
+  .kp-toyshelf {
+    --cols: 1;
+    --over: 0px;
+    --plank: 54px;
+    --toy: min(46vw, (100dvh - 300px) / 3, 300px);
+
+    grid-template-columns: 1fr;
+    row-gap: 14px;
+    width: min(100%, 620px);
+  }
+
+  .kp-toy-spot {
+    width: 68%;
+  }
+
+  .kp-toy-spot:nth-child(2) {
+    justify-self: end;
+  }
+
+  .kp-toy-spot::after {
+    display: block;
+  }
+
+  .kp-toy-spot:first-child::before,
+  .kp-daylight::after {
+    display: none;
+  }
+
+  .kp-daylight::before {
+    height: 88%;
+  }
+
+  .kp-toy-plate {
+    height: 34px;
+    margin: 13px 0 7px;
+  }
+}
+
+/* A phone on its side has little height to spare. */
+@media (max-height: 430px) {
+  .kp-topbar {
+    padding-top: calc(6px + var(--safe-top));
+    padding-bottom: 9px;
+  }
+
+  .kp-hub .kp-topbar {
+    padding-bottom: 17px;
+  }
+}
+
+/* Smallest phones: the four top bar items only fit at the 44px minimum. */
+@media (max-width: 359.98px) {
+  .kp-ctl {
+    width: 46px;
+    height: 46px;
+  }
+
+  .kp-controls {
+    gap: 8px;
+  }
+
+  .kp-brand {
+    gap: 6px;
+    font-size: 1.05rem;
+  }
+
+  .kp-brand-mark {
+    width: 34px;
+  }
+}
+
+@media (hover: hover) {
+  .kp-ctl:hover,
+  .kp-dock-btn:not([aria-current]):hover {
+    background: var(--kp-hover);
+  }
+
+  .kp-toy:hover:not(:active) .kp-toy-figure {
+    transform: translateY(-10px) rotate(-2deg);
+  }
+
+  .kp-box:hover:not(:active) {
+    transform: translateY(-5px);
+    box-shadow: 0 8px 0 var(--edge);
+  }
+
+  .kp-banner-main:hover .kp-go {
+    transform: scale(1.08);
+  }
+
+  .kp-banner-dismiss:hover {
+    background: #ffe08a;
+  }
+}
+
+@keyframes kpSwap {
+  from {
+    transform: translateY(10px) rotate(-50deg) scale(0.6);
+  }
+}
+
+@keyframes kpSetDown {
+  from {
+    opacity: 0;
+    transform: translateY(-46px);
+  }
+}
+
+@keyframes kpParcel {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes kpSpotlight {
+  45% {
+    transform: translateY(-14px) scale(1.04);
+  }
+  to {
+    transform: scale(1.02);
+    box-shadow: 0 0 0 6px var(--kp-accent);
+  }
+}

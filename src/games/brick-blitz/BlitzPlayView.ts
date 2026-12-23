@@ -162,6 +162,7 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
   let unmounted = false;
   let paused = false;
   let activeOverlay: 'none' | 'pause' | 'victory' | 'gameover' = 'none';
+  let overlayReturnFocus: HTMLElement | null = null;
   let victoryAnim: VictoryAnimState | null = null;
   let handledClearLevelId = -1;
   let handledGameOver = false;
@@ -435,14 +436,12 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
     const seg = getSegmentDef(level.segmentIndex);
     const theme = getSegmentTheme(level.segmentIndex);
 
-    rootEl.style.setProperty('--bb-ground', theme.ground);
-    rootEl.style.setProperty('--bb-surface', theme.surface);
-    rootEl.style.setProperty('--bb-border', theme.border);
-    rootEl.style.setProperty('--bb-primary', theme.primary);
-    rootEl.style.setProperty('--bb-secondary', theme.secondary);
-    rootEl.style.setProperty('--bb-accent', theme.accent);
-    rootEl.style.setProperty('--bb-text', theme.textPrimary);
-    rootEl.style.setProperty('--bb-muted', theme.textMuted);
+    rootEl.style.setProperty('--bb-arena-ground', theme.ground);
+    rootEl.style.setProperty('--bb-seg-surface', theme.surface);
+    rootEl.style.setProperty('--bb-seg-border', theme.border);
+    rootEl.style.setProperty('--bb-seg-primary', theme.primary);
+    rootEl.style.setProperty('--bb-seg-secondary', theme.secondary);
+    rootEl.style.setProperty('--bb-seg-accent', theme.accent);
 
     const crestSvg = renderSegmentCrestSvg(level.segmentIndex);
     mobileCrestEl.innerHTML = crestSvg;
@@ -641,11 +640,20 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
     }
   };
 
-  const hideOverlay = () => {
+  const hideOverlay = (restoreFocus = false) => {
+    const focusTarget = overlayReturnFocus;
+    overlayReturnFocus = null;
     activeOverlay = 'none';
     overlayHost.hidden = true;
     overlayHost.innerHTML = '';
     syncOverlayButtonLocks();
+    if (restoreFocus) {
+      if (focusTarget && document.contains(focusTarget) && focusTarget.offsetParent !== null) {
+        focusTarget.focus();
+      } else {
+        pauseButtons.find((btn) => btn.offsetParent !== null)?.focus();
+      }
+    }
   };
 
   const loadIntoLevel = (
@@ -678,8 +686,12 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
     syncHud(engine.getSnapshot());
   };
 
-  const openPauseOverlay = () => {
+  const openPauseOverlay = (focusSelector = '[data-overlay="resume"]') => {
     if (activeOverlay === 'victory' || activeOverlay === 'gameover') return;
+    if (activeOverlay === 'none') {
+      overlayReturnFocus =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
     paused = true;
     activeOverlay = 'pause';
 
@@ -734,14 +746,14 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
     overlayHost.querySelector('[data-overlay="resume"]')?.addEventListener('click', () => {
       audio.playUiClick();
       paused = false;
-      hideOverlay();
+      hideOverlay(true);
     });
 
     overlayHost.querySelector('[data-overlay="toggle-bgm"]')?.addEventListener('click', () => {
       audio.playUiClick();
       const next = !appStore.getState().brickBlitzSettings.bgmEnabled;
       appStore.setBrickBlitzSettings({ bgmEnabled: next });
-      openPauseOverlay();
+      openPauseOverlay('[data-overlay="toggle-bgm"]');
     });
 
     overlayHost.querySelector('[data-overlay="parent-gate"]')?.addEventListener('click', () => {
@@ -762,7 +774,7 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
       onBackToMenu();
     });
 
-    overlayHost.querySelector<HTMLButtonElement>('[data-overlay="resume"]')?.focus();
+    overlayHost.querySelector<HTMLButtonElement>(focusSelector)?.focus();
   };
 
   const handleLevelClear = (summary: BlitzLevelClearSummary) => {
@@ -1062,7 +1074,7 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
       audio.playUiClick();
       if (activeOverlay === 'pause') {
         paused = false;
-        hideOverlay();
+        hideOverlay(true);
       } else {
         openPauseOverlay();
       }
@@ -1228,11 +1240,34 @@ export function mountBlitzPlayView(opts: BlitzPlayOptions): BlitzPlayHandle {
         e.preventDefault();
         audio.playUiClick();
         paused = false;
-        hideOverlay();
+        hideOverlay(true);
       } else if (activeOverlay === 'none') {
         e.preventDefault();
         audio.playUiClick();
         openPauseOverlay();
+      }
+      return;
+    }
+
+    if (activeOverlay !== 'none' && e.key === 'Tab') {
+      const focusables = Array.from(
+        overlayHost.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (focusables.length > 0) {
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || active === first || !overlayHost.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || !overlayHost.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
       return;
     }

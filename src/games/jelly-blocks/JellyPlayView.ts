@@ -1,15 +1,13 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
+import { getTheme, subscribeTheme } from '../../ui/theme';
+import { holdFocus } from './dialog';
 import { JellyBlocksEngine } from './engine';
+import { CONTROL_ICONS, OBJECT_ICONS, resultSceneSvg, speedSvg, timerSvg } from './icons';
 import { getMoodForScore } from './pieces';
-import {
-  computeJellyLayout,
-  renderJellyCanvas,
-  type JellyCanvasLayout,
-  type PlacementDragRenderState,
-} from './renderer';
+import { JellyRenderer, type PlacementDragRenderState } from './renderer';
+import { mountStudio } from './studio';
 import type { JellyBlocksMode, JellyRunSummary, SpeedPreset, TimerPreset } from './types';
 
 export interface JellyPlayViewOptions {
@@ -38,88 +36,73 @@ export function mountJellyPlayView({
   onBackToPicker,
   onReplay,
 }: JellyPlayViewOptions): () => void {
-  const initialAudio = appStore.getState().audio;
+  const pad = (act: string, label: string, icon: string): string =>
+    `<button class="jb-pad jb-pad-${act}" type="button" aria-label="${label}">${icon}</button>`;
 
   container.innerHTML = `
-    <div class="screen jb-play-screen jb-mood-morning">
-      <div class="top-bar jb-hud-bar">
-        <div class="jb-hud-left">
-          <button class="icon-btn jb-back-btn" type="button" aria-label="Back to Modes">
-            ${ICONS.back}
-          </button>
-          <div class="jb-score-pill" aria-label="Score">
-            <span class="jb-score-star">${ICONS.starFilled}</span>
-            <span class="jb-score-val">0</span>
+    <div class="jb-root jb-play jb-play-${mode}" data-mood="morning">
+      <div class="jb-mood jb-mood-sunset"></div>
+      <div class="jb-mood jb-mood-starry"></div>
+      <div class="jb-mood jb-mood-rainbow"></div>
+      <canvas class="jb-studio" aria-hidden="true"></canvas>
+      <header class="jb-hud">
+        <button class="jb-btn" type="button" data-act="back" aria-label="Back to modes">${CONTROL_ICONS.back}</button>
+        <div class="jb-plate">
+          <div class="jb-count" role="group" aria-label="Score">
+            <span class="jb-count-icon">${OBJECT_ICONS.star}</span><b class="jb-score">0</b>
           </div>
           ${
             mode === 'placement'
-              ? `<div class="jb-clock-pill" aria-label="Time Remaining">
-                  <span class="jb-clock-icon">⏱</span>
-                  <span class="jb-clock-val">${formatClock(timerPreset)}</span>
+              ? `<div class="jb-count jb-clock" role="group" aria-label="Time left">
+                  <span class="jb-count-icon">${timerSvg(1)}</span><b>${formatClock(timerPreset)}</b>
                 </div>`
-              : `<div class="jb-speed-pill" aria-label="Speed Level">
-                  <span class="jb-speed-icon">⚡</span>
-                  <span class="jb-speed-val">1</span>
+              : `<div class="jb-count jb-speed" role="group" aria-label="Speed">
+                  <span class="jb-count-icon jb-speed-animal">${speedSvg(speedPreset)}</span>
+                  <span class="jb-count-icon jb-speed-snow">${OBJECT_ICONS.snow}</span><b>1</b>
                 </div>`
           }
-        </div>
-
-        <div class="jb-fever-wrap" aria-label="Rainbow Fever">
-          <span class="jb-fever-icon">🌈</span>
-          <div class="jb-fever-track">
-            <div class="jb-fever-fill" style="width: 0%;"></div>
+          <div class="jb-fever" role="img" aria-label="Rainbow meter">
+            <span class="jb-fever-track"><span class="jb-fever-fill"></span></span>
+            <span class="jb-fever-icon">${OBJECT_ICONS.rainbow}</span>
           </div>
         </div>
-
-        <div class="jb-hud-right">
-          <button class="jb-hint-btn" type="button" aria-label="Hint">
-            <span class="jb-hint-bulb">💡</span>
-          </button>
-          <button class="icon-btn jb-mute-btn" type="button" aria-label="Toggle Sound">
-            ${initialAudio.muted ? ICONS.soundOff : ICONS.soundOn}
-          </button>
-        </div>
+        <button class="jb-btn jb-hint" type="button" data-act="hint" aria-label="Hint">${OBJECT_ICONS.hand}</button>
+        <button class="jb-btn" type="button" data-act="sound" aria-label="Sound"></button>
+      </header>
+      <div class="jb-stage">
+        <canvas class="jb-canvas" role="img" aria-label="${mode === 'falling' ? 'Falling jelly' : 'Jelly tray'}"></canvas>
       </div>
-
-      <div class="jb-stage-wrap">
-        <canvas class="jb-canvas"></canvas>
-      </div>
-
       ${
         mode === 'falling'
-          ? `
-        <div class="jb-controls-bar" role="group" aria-label="Block Controls">
-          <button class="jb-ctrl-btn jb-ctrl-left" type="button" aria-label="Move Left">◀</button>
-          <button class="jb-ctrl-btn jb-ctrl-rotate" type="button" aria-label="Rotate">↻</button>
-          <button class="jb-ctrl-btn jb-ctrl-drop" type="button" aria-label="Drop">▼</button>
-          <button class="jb-ctrl-btn jb-ctrl-right" type="button" aria-label="Move Right">▶</button>
-        </div>
-      `
+          ? `<div class="jb-pads jb-pads-start">
+              ${pad('left', 'Move left', CONTROL_ICONS.left)}${pad('rotate', 'Turn', CONTROL_ICONS.rotate)}
+            </div>
+            <div class="jb-pads jb-pads-end">
+              ${pad('drop', 'Drop', CONTROL_ICONS.drop)}${pad('right', 'Move right', CONTROL_ICONS.right)}
+            </div>`
           : ''
       }
-
       <div class="jb-end-layer"></div>
     </div>
   `;
 
-  const screenEl = container.querySelector<HTMLElement>('.jb-play-screen')!;
-  const stageEl = container.querySelector<HTMLElement>('.jb-stage-wrap')!;
-  const canvas = container.querySelector<HTMLCanvasElement>('.jb-canvas')!;
-  const ctx = canvas.getContext('2d')!;
-  const scoreValEl = container.querySelector<HTMLElement>('.jb-score-val')!;
-  const clockPillEl = container.querySelector<HTMLElement>('.jb-clock-pill');
-  const clockValEl = container.querySelector<HTMLElement>('.jb-clock-val');
-  const speedValEl = container.querySelector<HTMLElement>('.jb-speed-val');
-  const feverFillEl = container.querySelector<HTMLElement>('.jb-fever-fill')!;
-  const feverWrapEl = container.querySelector<HTMLElement>('.jb-fever-wrap')!;
-  const hintBtnEl = container.querySelector<HTMLButtonElement>('.jb-hint-btn')!;
-  const muteBtnEl = container.querySelector<HTMLButtonElement>('.jb-mute-btn')!;
-  const endLayerEl = container.querySelector<HTMLElement>('.jb-end-layer')!;
+  const find = <T extends Element>(selector: string): T => container.querySelector<T>(selector)!;
+  const rootEl = find<HTMLElement>('.jb-play');
+  const stageEl = find<HTMLElement>('.jb-stage');
+  const canvas = find<HTMLCanvasElement>('.jb-canvas');
+  const scoreEl = find<HTMLElement>('.jb-score');
+  const clockEl = container.querySelector<HTMLElement>('.jb-clock');
+  const speedEl = container.querySelector<HTMLElement>('.jb-speed');
+  const feverEl = find<HTMLElement>('.jb-fever');
+  const feverFillEl = find<HTMLElement>('.jb-fever-fill');
+  const hintBtn = find<HTMLButtonElement>('[data-act="hint"]');
+  const soundBtn = find<HTMLButtonElement>('[data-act="sound"]');
+  const endLayerEl = find<HTMLElement>('.jb-end-layer');
 
   let destroyed = false;
-  let layout: JellyCanvasLayout = computeJellyLayout(360, 480, mode, mode === 'falling' ? 12 : 8, 8);
   let dragState: PlacementDragRenderState | null = null;
   let activePointerId: number | null = null;
+  let releaseFocus: (() => void) | null = null;
 
   // Falling gesture tracking
   let boardGestureStart: { x: number; y: number; startCol: number; movedCols: boolean; swipedDown: boolean } | null =
@@ -143,19 +126,13 @@ export function mountJellyPlayView({
     }
   );
 
+  const calmQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const renderer = new JellyRenderer(canvas, engine, getTheme() === 'dark', calmQuery.matches);
+
   const resizeCanvas = () => {
     const rect = stageEl.getBoundingClientRect();
-    const cssW = Math.max(240, Math.floor(rect.width));
-    const cssH = Math.max(240, Math.floor(rect.height));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-
-    canvas.width = Math.floor(cssW * dpr);
-    canvas.height = Math.floor(cssH * dpr);
-    canvas.style.width = `${cssW}px`;
-    canvas.style.height = `${cssH}px`;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    layout = computeJellyLayout(cssW, cssH, mode, engine.rows, engine.cols);
+    renderer.resize(Math.max(240, Math.floor(rect.width)), Math.max(240, Math.floor(rect.height)));
+    renderer.render(dragState);
   };
 
   const handleGameOver = (summary: JellyRunSummary) => {
@@ -176,75 +153,72 @@ export function mountJellyPlayView({
       audioManager.playStar(0);
     }
 
-    const starsMarkup = [1, 2, 3]
-      .map(
-        (n) =>
-          `<div class="jb-end-star ${n <= summary.starsEarned ? 'earned' : ''}" style="animation-delay: ${(n - 1) * 0.14}s">
-            ${n <= summary.starsEarned ? ICONS.starFilled : ICONS.starEmpty}
-          </div>`
+    const stars = [1, 2, 3]
+      .map((n) =>
+        n <= summary.starsEarned
+          ? `<span class="jb-end-star is-earned" style="animation-delay: ${0.15 + n * 0.14}s">${OBJECT_ICONS.star}</span>`
+          : `<span class="jb-end-star">${OBJECT_ICONS.starHollow}</span>`
       )
       .join('');
 
     endLayerEl.innerHTML = `
-      <div class="modal-backdrop jb-end-backdrop">
-        <div class="modal-card jb-end-card" role="dialog" aria-modal="true" aria-label="Game Complete">
-          <div class="jb-end-emoji">${summary.endedBy === 'time_up' ? '⏰🎉' : '🌟🎉'}</div>
-          <div class="jb-end-stars">${starsMarkup}</div>
-          <div class="jb-end-score-row">
-            <div class="jb-end-score-box">
-              <span class="jb-end-score-num">${summary.score}</span>
-            </div>
-            <div class="jb-end-best-box ${isNewHighScore ? 'new-record' : ''}">
-              <span class="jb-crown-icon">${ICONS.crown}</span>
-              <span>${bestScore}</span>
-            </div>
+      <div class="modal-backdrop jb-veil">
+        <div class="jb-dialog" role="dialog" aria-modal="true" aria-label="Game complete" tabindex="-1">
+          <div class="jb-end-scene">${resultSceneSvg(summary.endedBy === 'time_up')}</div>
+          <div class="jb-end-stars" role="img" aria-label="${summary.starsEarned} of 3 stars">${stars}</div>
+          <div class="jb-end-score" role="group" aria-label="Score">${summary.score}</div>
+          <div class="jb-end-best${isNewHighScore ? ' is-new' : ''}" role="group" aria-label="${isNewHighScore ? 'New best' : 'Best'}">
+            <span class="jb-best-icon">${OBJECT_ICONS.crown}</span><b>${bestScore}</b>
           </div>
           <div class="jb-end-actions">
-            <button class="jb-big-action jb-action-modes" type="button" aria-label="Choose Mode">
-              ${ICONS.home}
-            </button>
-            <button class="jb-big-action jb-action-replay" type="button" aria-label="Play Again">
-              ${ICONS.replay}
-            </button>
+            <button class="jb-btn jb-btn-big" type="button" data-act="modes" aria-label="Choose a game">${CONTROL_ICONS.back}</button>
+            <button class="jb-btn jb-btn-big jb-btn-main" type="button" data-act="replay" aria-label="Play again">${CONTROL_ICONS.replay}</button>
           </div>
         </div>
       </div>
     `;
 
-    endLayerEl.querySelector('.jb-action-modes')?.addEventListener('click', () => {
+    const leave = (action: () => void) => () => {
       audioManager.playTap();
-      onBackToPicker();
-    });
-    endLayerEl.querySelector('.jb-action-replay')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onReplay();
-    });
+      action();
+    };
+    find('[data-act="modes"]').addEventListener('click', leave(onBackToPicker));
+    find('[data-act="replay"]').addEventListener('click', leave(onReplay));
+    releaseFocus = holdFocus(find<HTMLElement>('.jb-dialog'), leave(onBackToPicker));
   };
 
-  // Top bar buttons
-  container.querySelector('.jb-back-btn')?.addEventListener('click', () => {
+  find('[data-act="back"]').addEventListener('click', () => {
     audioManager.playTap();
     onBackToPicker();
   });
 
-  muteBtnEl.addEventListener('click', () => {
+  const syncSound = () => {
+    const { muted } = appStore.getState().audio;
+    soundBtn.innerHTML = muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
+    soundBtn.setAttribute('aria-pressed', String(!muted));
+  };
+
+  soundBtn.addEventListener('click', () => {
     audioManager.unlock();
     const muted = appStore.toggleMute();
     audioManager.applySettings(appStore.getState().audio);
     if (!muted) audioManager.playTap();
-    muteBtnEl.innerHTML = muted ? ICONS.soundOff : ICONS.soundOn;
   });
 
-  hintBtnEl.addEventListener('click', () => {
+  hintBtn.addEventListener('click', () => {
     audioManager.unlock();
     engine.triggerHintAction();
+  });
+
+  // A tapped button must not keep the focus, or the next Space would press it again instead of dropping the jelly.
+  rootEl.addEventListener('mousedown', (e) => {
+    if ((e.target as Element).closest('button')) e.preventDefault();
   });
 
   // Falling mode big tactile buttons with hold-to-repeat
   const holdTimers: number[] = [];
   const bindHoldButton = (selector: string, action: () => void, repeatMs: number | null) => {
-    const btn = container.querySelector<HTMLButtonElement>(selector);
-    if (!btn) return;
+    const btn = find<HTMLButtonElement>(selector);
     let intervalId: number | null = null;
     let timeoutId: number | null = null;
 
@@ -275,16 +249,20 @@ export function mountJellyPlayView({
       }
     });
 
+    // Fingers and mice act on pointerdown; a click without a pointer comes from the keyboard.
+    btn.addEventListener('click', (e) => {
+      if (e.detail === 0) action();
+    });
     btn.addEventListener('pointerup', stopHold);
     btn.addEventListener('pointercancel', stopHold);
     btn.addEventListener('pointerleave', stopHold);
   };
 
   if (mode === 'falling') {
-    bindHoldButton('.jb-ctrl-left', () => engine.moveLeft(), 105);
-    bindHoldButton('.jb-ctrl-right', () => engine.moveRight(), 105);
-    bindHoldButton('.jb-ctrl-drop', () => engine.softDrop(), 75);
-    bindHoldButton('.jb-ctrl-rotate', () => engine.rotate(), null);
+    bindHoldButton('.jb-pad-left', () => engine.moveLeft(), 105);
+    bindHoldButton('.jb-pad-right', () => engine.moveRight(), 105);
+    bindHoldButton('.jb-pad-drop', () => engine.softDrop(), 75);
+    bindHoldButton('.jb-pad-rotate', () => engine.rotate(), null);
   }
 
   // Pointer helpers
@@ -302,7 +280,7 @@ export function mountJellyPlayView({
     dragState.pointerY = ptY;
 
     const liftedY = ptY - dragState.liftY;
-    const { board, cellSize } = layout;
+    const { board, cellSize } = renderer.layout;
     const piece = dragState.piece;
 
     const topLeftX = ptX - (piece.cols * cellSize) / 2;
@@ -362,17 +340,18 @@ export function mountJellyPlayView({
 
     if (mode === 'placement') {
       if (engine.flyingAssist) return;
-      for (let i = 0; i < layout.traySlots.length; i++) {
-        const slot = layout.traySlots[i];
+      const { traySlots } = renderer.layout;
+      for (let i = 0; i < traySlots.length; i++) {
+        const slot = traySlots[i];
         const piece = engine.tray[i];
         if (!piece) continue;
         // Generous hit padding around tray slot for tiny fingers
-        const pad = 8;
+        const reach = 8;
         if (
-          pt.x >= slot.x - pad &&
-          pt.x <= slot.x + slot.w + pad &&
-          pt.y >= slot.y - pad &&
-          pt.y <= slot.y + slot.h + pad
+          pt.x >= slot.x - reach &&
+          pt.x <= slot.x + slot.w + reach &&
+          pt.y >= slot.y - reach &&
+          pt.y <= slot.y + slot.h + reach
         ) {
           activePointerId = e.pointerId;
           try {
@@ -400,7 +379,7 @@ export function mountJellyPlayView({
     }
 
     // Falling mode board gestures: drag left/right, tap rotate, deliberate swipe down
-    const b = layout.board;
+    const b = renderer.layout.board;
     if (pt.x >= b.x - 16 && pt.x <= b.x + b.w + 16 && pt.y >= b.y - 16 && pt.y <= b.y + b.h + 16) {
       if (!engine.activePiece) return;
       activePointerId = e.pointerId;
@@ -431,7 +410,7 @@ export function mountJellyPlayView({
     if (mode === 'falling' && boardGestureStart && engine.activePiece) {
       const dx = pt.x - boardGestureStart.x;
       const dy = pt.y - boardGestureStart.y;
-      const colDelta = Math.trunc(dx / Math.max(22, layout.cellSize * 0.85));
+      const colDelta = Math.trunc(dx / Math.max(22, renderer.layout.cellSize * 0.85));
 
       if (colDelta !== 0) {
         const targetCol = boardGestureStart.startCol + colDelta;
@@ -440,7 +419,7 @@ export function mountJellyPlayView({
         }
       }
 
-      if (!boardGestureStart.swipedDown && dy > Math.max(56, layout.cellSize * 1.9) && Math.abs(dy) > Math.abs(dx) * 1.4) {
+      if (!boardGestureStart.swipedDown && dy > Math.max(56, renderer.layout.cellSize * 1.9) && Math.abs(dy) > Math.abs(dx) * 1.4) {
         boardGestureStart.swipedDown = true;
         engine.hardDrop();
       }
@@ -474,6 +453,7 @@ export function mountJellyPlayView({
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (engine.gameOver) return;
+    if ((e.key === ' ' || e.key === 'Enter') && (e.target as Element).closest?.('button')) return;
     if (e.key === 'h' || e.key === 'H') {
       e.preventDefault();
       engine.triggerHintAction();
@@ -505,22 +485,67 @@ export function mountJellyPlayView({
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', resizeCanvas);
 
-  const resizeObserver =
-    typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => resizeCanvas())
-      : null;
-  resizeObserver?.observe(stageEl);
-
-  const unsubStore = appStore.subscribe((next) => {
-    muteBtnEl.innerHTML = next.audio.muted ? ICONS.soundOff : ICONS.soundOn;
+  const onCalmChange = () => renderer.setCalm(calmQuery.matches);
+  calmQuery.addEventListener('change', onCalmChange);
+  const resizeObserver = new ResizeObserver(resizeCanvas);
+  resizeObserver.observe(stageEl);
+  const unsubStore = appStore.subscribe(syncSound);
+  const unsubTheme = subscribeTheme(() => {
+    renderer.setTheme(getTheme() === 'dark');
+    renderer.render(dragState);
   });
 
+  const closeStudio = mountStudio(find<HTMLCanvasElement>('.jb-studio'), rootEl);
+
+  syncSound();
   resizeCanvas();
 
-  // Main 60fps loop
+  const seen = { score: 0, clock: '', dial: 12, level: 1, slow: false, urgent: false, fever: -1, feverOn: false, hint: false };
+  let mood = 'morning';
+
+  /** Touches the page only where a value changed since the last frame. */
+  const syncHud = () => {
+    if (engine.score !== seen.score) {
+      seen.score = engine.score;
+      scoreEl.textContent = String(engine.score);
+    }
+    if (clockEl) {
+      const clock = formatClock(engine.timeRemaining);
+      if (clock !== seen.clock) {
+        seen.clock = clock;
+        clockEl.lastElementChild!.textContent = clock;
+      }
+      const dial = Math.max(0, Math.ceil((engine.timeRemaining / timerPreset) * 12));
+      if (dial !== seen.dial) {
+        seen.dial = dial;
+        clockEl.firstElementChild!.innerHTML = timerSvg(dial / 12);
+      }
+      const urgent = engine.timeRemaining <= 10 && engine.timeRemaining > 0;
+      if (urgent !== seen.urgent) clockEl.classList.toggle('is-urgent', (seen.urgent = urgent));
+    }
+    if (speedEl) {
+      if (engine.speedLevel !== seen.level) {
+        seen.level = engine.speedLevel;
+        speedEl.lastElementChild!.textContent = String(engine.speedLevel);
+      }
+      if (engine.isSnowSlowActive !== seen.slow) speedEl.classList.toggle('is-slow', (seen.slow = engine.isSnowSlowActive));
+    }
+    const fever = engine.isFeverActive ? Math.max(0, engine.feverRemaining / 10) : engine.feverCharge / 100;
+    if (fever !== seen.fever) {
+      seen.fever = fever;
+      feverFillEl.style.transform = `translateX(${((fever - 1) * 100).toFixed(1)}%)`;
+    }
+    if (engine.isFeverActive !== seen.feverOn) feverEl.classList.toggle('is-on', (seen.feverOn = engine.isFeverActive));
+    const hint = engine.activeHint !== null;
+    if (hint !== seen.hint) hintBtn.classList.toggle('is-ready', (seen.hint = hint));
+    const nextMood = getMoodForScore(engine.score, engine.isFeverActive).id;
+    if (nextMood !== mood) rootEl.dataset.mood = mood = nextMood;
+  };
+
+  /** Seconds that the last crumbs still fall behind the result card. Then the loop stops. */
+  let afterglow = 2.5;
   let rafId = 0;
   let lastTs = performance.now();
-  let lastMoodId = 'morning';
 
   const tick = (now: number) => {
     if (destroyed) return;
@@ -528,35 +553,17 @@ export function mountJellyPlayView({
     lastTs = now;
 
     engine.step(dt);
-
-    // Sync HUD values
-    scoreValEl.textContent = String(engine.score);
-
-    if (clockValEl && clockPillEl) {
-      clockValEl.textContent = formatClock(engine.timeRemaining);
-      clockPillEl.classList.toggle('urgent', engine.timeRemaining <= 10 && engine.timeRemaining > 0);
+    syncHud();
+    if (engine.gameOver) {
+      dragState = null;
+      afterglow -= dt;
+      if (afterglow <= 0) {
+        renderer.setCalm(true);
+        renderer.render(null);
+        return;
+      }
     }
-    if (speedValEl) {
-      speedValEl.textContent = engine.isSnowSlowActive ? `${engine.speedLevel}❄️` : String(engine.speedLevel);
-    }
-
-    const feverPct = engine.isFeverActive
-      ? Math.max(0, (engine.feverRemaining / 10) * 100)
-      : engine.feverCharge;
-    feverFillEl.style.width = `${feverPct.toFixed(1)}%`;
-    feverWrapEl.classList.toggle('active', engine.isFeverActive);
-
-    hintBtnEl.classList.toggle('hint-ready', engine.activeHint !== null);
-
-    // Smooth background sky mood switch
-    const mood = getMoodForScore(engine.score, engine.isFeverActive);
-    if (mood.id !== lastMoodId) {
-      screenEl.classList.remove(`jb-mood-${lastMoodId}`);
-      screenEl.classList.add(`jb-mood-${mood.id}`);
-      lastMoodId = mood.id;
-    }
-
-    renderJellyCanvas(ctx, engine, layout, dragState);
+    renderer.render(dragState);
     rafId = window.requestAnimationFrame(tick);
   };
 
@@ -575,7 +582,12 @@ export function mountJellyPlayView({
     window.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('resize', resizeCanvas);
-    resizeObserver?.disconnect();
+    calmQuery.removeEventListener('change', onCalmChange);
+    resizeObserver.disconnect();
     unsubStore();
+    unsubTheme();
+    releaseFocus?.();
+    renderer.destroy();
+    closeStudio();
   };
 }
