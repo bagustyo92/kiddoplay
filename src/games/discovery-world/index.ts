@@ -6,8 +6,8 @@ import { mountDiscoveryWorldView } from './DiscoveryWorldView';
 export const discoveryWorldGame: MiniGameDefinition = {
   id: 'discovery-world',
   title: 'Discovery World',
-  accentColor: '#3B82F6',
-  cardGradient: 'linear-gradient(145deg, #38BDF8 0%, #6366F1 52%, #A855F7 100%)',
+  accentColor: '#0E6F78',
+  cardGradient: 'linear-gradient(180deg, #E2C08F 0%, #D2A96F 100%)',
   getStarsSummary: (profile) => ({
     earned: profile.discoveryWorld.earnedStarIds.length,
     total: TOTAL_DISCOVERY_STARS,

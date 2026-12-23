@@ -4,22 +4,44 @@ import type {
   DiscoveryWorldSettings,
 } from '../../../core/types';
 import { getStarById } from '../catalog';
+import { createChildAvatarMesh, createMiniBotHelperMesh, type ChildAvatarRig, type MiniBotRig } from '../three/explorer';
+import { ToyPaints, followTheme, skipTaps, tapTarget, wantsCalm } from '../three/craft';
 import {
   BurstParticleSystem,
   DisposalRegistry,
   SmartCameraRig,
-  createCheckerPadTexture,
-  createChildAvatarMesh,
-  createEarthSurfaceTextures,
-  createMiniBotHelperMesh,
-  createSkyDomeTexture,
   createStandardStudioLights,
   setRaycasterFromEvent,
-  type ChildAvatarRig,
-  type EarthSurfaceTextures,
-  type MiniBotRig,
   type StudioLightsRig,
 } from '../three/shared';
+import { buildSpaceSky } from '../three/solarArt';
+import {
+  MODULE_GLOW,
+  buildAirlock,
+  buildCargoSlot,
+  buildCrate,
+  buildCupolaTap,
+  buildEarthView,
+  buildHatch,
+  buildRadar,
+  buildRoom,
+  buildSatellite,
+  buildShell,
+  buildSleepNook,
+  buildSnackPouch,
+  buildSnackShapes,
+  buildTreadmill,
+  buildWaterBalls,
+  buildWaterPouch,
+  paintStation,
+  type AirlockToy,
+  type EarthView,
+  type HatchToy,
+  type RadarToy,
+  type SatelliteToy,
+  type SleepNook,
+  type TreadmillToy,
+} from '../three/station';
 import type {
   DiscoveryHudButton,
   DiscoveryHudState,
@@ -59,6 +81,7 @@ import {
   stepSpaceStation,
   switchModule,
   type CargoCrateColor,
+  type FloatingFoodBite,
   type SpaceModuleId,
   type SpaceStationState,
 } from './spaceStationLogic';
@@ -75,7 +98,6 @@ interface InteractiveUserData {
     | 'radar'
     | 'cupola'
     | 'cargo-crate'
-    | 'cargo-slot'
     | 'airlock'
     | 'avatar';
   direction?: 'prev' | 'next';
@@ -84,19 +106,12 @@ interface InteractiveUserData {
   crateId?: CargoCrateColor;
 }
 
-const MODULE_ACCENTS: Record<SpaceModuleId, number> = {
-  core: 0x38bdf8,
-  manned: 0x818cf8,
-  cargo: 0x14b8a6,
-};
-
-const CRATE_COLORS: Record<CargoCrateColor, { main: number; emissive: number }> = {
-  blue: { main: 0x38bdf8, emissive: 0x0284c7 },
-  orange: { main: 0xfb923c, emissive: 0xea580c },
-  mint: { main: 0x34d399, emissive: 0x059669 },
-};
+/** Sparkles thrown when a crate clicks into place. */
+const CRATE_SPARKS: Record<CargoCrateColor, number> = { blue: 0x38bdf8, orange: 0xfb923c, mint: 0x34d399 };
 
 const MAX_BUBBLE_MESHES = 8;
+/** Turns Asia and Australia towards the cupola when the module opens. */
+const EARTH_START = 2.7;
 
 export function createSpaceStationScene(): DiscoverySceneController {
   let sceneRef: THREE.Scene | null = null;
@@ -110,7 +125,6 @@ export function createSpaceStationScene(): DiscoverySceneController {
   let cameraRig: SmartCameraRig | null = null;
   let particles: BurstParticleSystem | null = null;
   let lights: StudioLightsRig | null = null;
-  let earthTextures: EarthSurfaceTextures | null = null;
 
   let state: SpaceStationState = createSpaceStationState();
   let isPortraitMode = false;
@@ -122,62 +136,32 @@ export function createSpaceStationScene(): DiscoverySceneController {
   let builtAvatarKey = '';
   let builtBotKey = '';
 
-  // Station shell & shared animated pieces
+  let calm = false;
   let stationGroup: THREE.Group | null = null;
-  let skyDomeMesh: THREE.Mesh | null = null;
-  let cabinInteriorLight: THREE.PointLight | null = null;
-  let leftHatchRingMat: THREE.MeshStandardMaterial | null = null;
-  let rightHatchRingMat: THREE.MeshStandardMaterial | null = null;
-  let leftHatchWheel: THREE.Group | null = null;
-  let rightHatchWheel: THREE.Group | null = null;
-  let leftPorthole: THREE.Group | null = null;
-  let rightPorthole: THREE.Group | null = null;
+  let sky: THREE.Group | null = null;
+  const rooms: Partial<Record<SpaceModuleId, THREE.Group>> = {};
+  let hatches: HatchToy[] = [];
   let cabinTransitionOffset = 0;
+  /** Lamp levels of the current theme, and how far they are turned down for a nap. */
+  const lampLevel = { hemi: 1, key: 1, dim: 1 };
+  /** 0 beside the cupola, 1 with the nose against its glass. */
+  let windowPeek = 0;
 
-  // Module sub-groups
-  let coreGroup: THREE.Group | null = null;
-  let mannedGroup: THREE.Group | null = null;
-  let cargoGroup: THREE.Group | null = null;
-
-  // Core module props
-  let sleepStrapLeft: THREE.Mesh | null = null;
-  let sleepStrapRight: THREE.Mesh | null = null;
-  let sleepNightLightMat: THREE.MeshStandardMaterial | null = null;
-  const sleepZzzOrbs: THREE.Mesh[] = [];
-  let treadmillBeltMat: THREE.MeshStandardMaterial | null = null;
-  let bungeeStrapLeft: THREE.Mesh | null = null;
-  let bungeeStrapRight: THREE.Mesh | null = null;
+  let sleepNook: SleepNook | null = null;
+  let treadmill: TreadmillToy | null = null;
   let waterPouchGroup: THREE.Group | null = null;
-  const bubbleMeshes: THREE.Group[] = [];
+  let waterBalls: THREE.Group[] = [];
 
-  // Manned module props
   let foodPouchGroup: THREE.Group | null = null;
-  const foodBitePool: Array<{
-    group: THREE.Group;
-    orb: THREE.Mesh;
-    cube: THREE.Mesh;
-    hit: THREE.Mesh;
-  }> = [];
-  const foodKindMats = new Map<string, THREE.MeshStandardMaterial>();
-  let foodBiteRoot: THREE.Group | null = null;
-  let radarSweepMesh: THREE.Mesh | null = null;
-  let radarDishGroup: THREE.Group | null = null;
-  const radarButtons: THREE.Mesh[] = [];
-  const radarPulseRings: THREE.Mesh[] = [];
-  let earthMesh: THREE.Mesh | null = null;
-  let earthCloudsMesh: THREE.Mesh | null = null;
-  const auroraArcMats: THREE.MeshBasicMaterial[] = [];
+  let snackShapes: Record<FloatingFoodBite['kind'], THREE.BufferGeometry> | null = null;
+  const snacks: Array<{ group: THREE.Group; mesh: THREE.Mesh }> = [];
+  let radar: RadarToy | null = null;
+  let earth: EarthView | null = null;
 
-  // Cargo module props
   const crateGroups = new Map<CargoCrateColor, THREE.Group>();
-  const slotRingMats = new Map<CargoCrateColor, THREE.MeshStandardMaterial>();
-  let airlockIrisTop: THREE.Mesh | null = null;
-  let airlockIrisBottom: THREE.Mesh | null = null;
-  let airlockButtonMat: THREE.MeshStandardMaterial | null = null;
-  let miniSatelliteGroup: THREE.Group | null = null;
-  let satWingLeft: THREE.Group | null = null;
-  let satWingRight: THREE.Group | null = null;
-  let satBeaconMat: THREE.MeshStandardMaterial | null = null;
+  const slotRings = new Map<CargoCrateColor, THREE.MeshBasicMaterial>();
+  let airlock: AirlockToy | null = null;
+  let satellite: SatelliteToy | null = null;
 
   // Pointer & drag interaction state
   const raycaster = new THREE.Raycaster();
@@ -312,1063 +296,109 @@ export function createSpaceStationScene(): DiscoverySceneController {
     }
   }
 
-  function buildCabinShell(root: THREE.Group): void {
-    // Outer Space Sky Dome
-    const skyTex = disposal.trackTex(createSkyDomeTexture('#090e26', '#10214a', '#0c2745', true));
-    skyDomeMesh = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(42, 24, 18)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide }))
-    );
-    root.add(skyDomeMesh);
+  function buildStationModules(root: THREE.Group): void {
+    const paints = new ToyPaints(disposal);
+    const sheet = paints.pictured(paintStation(disposal));
 
-    // 3D Star sparkles outside the station
-    const starGeo = disposal.trackGeo(new THREE.OctahedronGeometry(0.11, 0));
-    const starMat = disposal.trackMat(
-      new THREE.MeshBasicMaterial({ color: 0xfef9c3 })
-    );
-    for (let i = 0; i < 34; i++) {
-      const star = new THREE.Mesh(starGeo, starMat);
-      const ang = (i / 34) * Math.PI * 2;
-      const rad = 11 + (i % 5) * 2.5;
-      star.position.set(
-        Math.cos(ang) * rad,
-        ((i * 7) % 11) - 5.5,
-        -9 - (i % 6) * 2.2
-      );
-      star.scale.setScalar(0.6 + (i % 3) * 0.45);
-      root.add(star);
+    sky = buildSpaceSky(disposal, paints, 42, 90);
+    root.add(sky, buildShell(disposal, paints, sheet));
+
+    hatches = ([-1, 1] as const).map((side) => {
+      const hatch = buildHatch(disposal, paints, side);
+      hatch.group.userData = { interactType: 'hatch', direction: side < 0 ? 'prev' : 'next' } satisfies InteractiveUserData;
+      root.add(hatch.group);
+      interactables.push(hatch.group);
+      return hatch;
+    });
+
+    for (const id of SPACE_MODULES_ORDER) {
+      const room = new THREE.Group();
+      room.name = `module-${id}`;
+      room.visible = id === state.activeModule;
+      room.add(buildRoom(disposal, paints, sheet, id));
+      root.add(room);
+      rooms[id] = room;
     }
-
-    // Soft interior fill light
-    cabinInteriorLight = new THREE.PointLight(0xffffff, 1.35, 16);
-    cabinInteriorLight.position.set(0, 1.35, 2.2);
-    root.add(cabinInteriorLight);
-    disposal.trackObject(cabinInteriorLight);
-
-    // Cylindrical Cutaway Cabin Hull (along X axis, open toward +Z)
-    const hullOuterMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xdbeafe,
-        roughness: 0.42,
-        metalness: 0.14,
-        side: THREE.DoubleSide,
-      })
-    );
-    const hullInnerMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
-        roughness: 0.52,
-        metalness: 0.05,
-        side: THREE.DoubleSide,
-      })
-    );
-
-    const outerHull = new THREE.Mesh(
-      disposal.trackGeo(
-        new THREE.CylinderGeometry(2.58, 2.58, 7.55, 28, 1, true, Math.PI * 0.42, Math.PI * 1.16)
-      ),
-      hullOuterMat
-    );
-    outerHull.rotation.z = Math.PI / 2;
-    outerHull.position.z = -0.35;
-    root.add(outerHull);
-
-    const innerHull = new THREE.Mesh(
-      disposal.trackGeo(
-        new THREE.CylinderGeometry(2.44, 2.44, 7.45, 28, 1, true, Math.PI * 0.42, Math.PI * 1.16)
-      ),
-      hullInnerMat
-    );
-    innerHull.rotation.z = Math.PI / 2;
-    innerHull.position.z = -0.35;
-    innerHull.receiveShadow = true;
-    root.add(innerHull);
-
-    // Cabin structural ribs with glowing cyan trim
-    const ribMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.2 })
-    );
-    const trimMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0ea5e9,
-        emissiveIntensity: 0.55,
-        roughness: 0.25,
-      })
-    );
-
-    for (const rx of [-2.7, -0.95, 0.95, 2.7]) {
-      const rib = new THREE.Mesh(
-        disposal.trackGeo(new THREE.TorusGeometry(2.42, 0.075, 10, 26, Math.PI * 1.14)),
-        ribMat
-      );
-      rib.position.set(rx, 0, -0.35);
-      rib.rotation.y = -Math.PI / 2;
-      rib.rotation.z = Math.PI * 0.43;
-      root.add(rib);
-
-      const led = new THREE.Mesh(
-        disposal.trackGeo(new THREE.TorusGeometry(2.36, 0.025, 8, 24, Math.PI * 1.05)),
-        trimMat
-      );
-      led.position.set(rx, 0, -0.35);
-      led.rotation.y = -Math.PI / 2;
-      led.rotation.z = Math.PI * 0.475;
-      root.add(led);
-    }
-
-    // Floor walkway pad
-    const floorTex = disposal.trackTex(createCheckerPadTexture('#e0f2fe', '#f0f9ff', 10));
-    floorTex.repeat.set(3, 1);
-    const floorPad = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(6.8, 0.22, 2.3)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.6, metalness: 0.05 })
-      )
-    );
-    floorPad.position.set(0, -1.78, -0.35);
-    floorPad.receiveShadow = true;
-    root.add(floorPad);
-
-    const floorEdge = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(6.9, 0.06, 0.08)),
-      trimMat
-    );
-    floorEdge.position.set(0, -1.66, 0.78);
-    root.add(floorEdge);
-
-    // Back wall yellow/orange toy safety handrail
-    const railMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.32 })
-    );
-    const rail = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 5.1, 10)),
-      railMat
-    );
-    rail.rotation.z = Math.PI / 2;
-    rail.position.set(0, -0.58, -1.72);
-    root.add(rail);
-
-    // End Bulkheads
-    const bulkheadMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.45, side: THREE.DoubleSide })
-    );
-    for (const side of [-1, 1]) {
-      const bulkhead = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CircleGeometry(2.58, 28)),
-        bulkheadMat
-      );
-      bulkhead.position.set(side * 3.72, 0, -0.35);
-      bulkhead.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
-      root.add(bulkhead);
-    }
-
-    // Two decorative side portholes (hidden only in Manned where Cupola is centered, or tucked nicely)
-    const buildPorthole = (x: number): THREE.Group => {
-      const g = new THREE.Group();
-      g.position.set(x, 0.78, -2.02);
-      const frame = new THREE.Mesh(
-        disposal.trackGeo(new THREE.TorusGeometry(0.46, 0.07, 10, 22)),
-        ribMat
-      );
-      const glass = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CircleGeometry(0.42, 20)),
-        disposal.trackMat(
-          new THREE.MeshStandardMaterial({
-            color: 0x0c1b44,
-            emissive: 0x1e3a8a,
-            emissiveIntensity: 0.35,
-            transparent: true,
-            opacity: 0.68,
-            roughness: 0.1,
-          })
-        )
-      );
-      g.add(frame, glass);
-      root.add(g);
-      return g;
-    };
-    leftPorthole = buildPorthole(-1.55);
-    rightPorthole = buildPorthole(1.55);
-
-    // Left & Right Interactive 3D Hatch Doors
-    const buildHatchDoor = (direction: 'prev' | 'next'): {
-      ringMat: THREE.MeshStandardMaterial;
-      wheel: THREE.Group;
-    } => {
-      const side = direction === 'prev' ? -1 : 1;
-      const hatchGroup = new THREE.Group();
-      hatchGroup.position.set(side * 3.55, 0.05, -0.3);
-      hatchGroup.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
-
-      const doorBody = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CylinderGeometry(0.84, 0.88, 0.16, 20)),
-        disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 }))
-      );
-      doorBody.rotation.x = Math.PI / 2;
-      doorBody.userData = { interactType: 'hatch', direction } satisfies InteractiveUserData;
-
-      const ringMat = disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x38bdf8,
-          emissive: 0x38bdf8,
-          emissiveIntensity: 0.65,
-          roughness: 0.25,
-        })
-      );
-      const glowRing = new THREE.Mesh(
-        disposal.trackGeo(new THREE.TorusGeometry(0.9, 0.075, 10, 24)),
-        ringMat
-      );
-      glowRing.position.z = 0.06;
-      glowRing.userData = { interactType: 'hatch', direction } satisfies InteractiveUserData;
-
-      const wheel = new THREE.Group();
-      wheel.position.z = 0.13;
-      const wheelMat = disposal.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.3 })
-      );
-      const wheelRim = new THREE.Mesh(
-        disposal.trackGeo(new THREE.TorusGeometry(0.24, 0.04, 8, 18)),
-        wheelMat
-      );
-      wheel.add(wheelRim);
-      for (let i = 0; i < 4; i++) {
-        const spoke = new THREE.Mesh(
-          disposal.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.44, 8)),
-          wheelMat
-        );
-        spoke.rotation.z = (i * Math.PI) / 4;
-        wheel.add(spoke);
-      }
-
-      // Big subtle hit sphere around hatch so toddler taps never miss
-      const hitDisc = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CylinderGeometry(1.02, 1.02, 0.26, 16)),
-        disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-      );
-      hitDisc.rotation.x = Math.PI / 2;
-      hitDisc.userData = { interactType: 'hatch', direction } satisfies InteractiveUserData;
-
-      hatchGroup.add(doorBody, glowRing, wheel, hitDisc);
-      root.add(hatchGroup);
-      interactables.push(hatchGroup);
-      return { ringMat, wheel };
-    };
-
-    const leftHatch = buildHatchDoor('prev');
-    leftHatchRingMat = leftHatch.ringMat;
-    leftHatchWheel = leftHatch.wheel;
-
-    const rightHatch = buildHatchDoor('next');
-    rightHatchRingMat = rightHatch.ringMat;
-    rightHatchWheel = rightHatch.wheel;
+    furnishCore(rooms.core!, paints, sheet);
+    furnishManned(rooms.manned!, paints, sheet);
+    furnishCargo(rooms.cargo!, paints, sheet);
   }
 
-  function buildCoreModule(root: THREE.Group): void {
-    coreGroup = new THREE.Group();
-    coreGroup.name = 'module-core';
-    root.add(coreGroup);
-
-    // 1. Vertical Sleep Bag (Left bulkhead area)
-    const sleepGroup = new THREE.Group();
-    sleepGroup.position.set(SLEEP_BAG_POS.x, SLEEP_BAG_POS.y, -0.82);
-
-    const bagMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.55 })
-    );
-    const bagBody = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CapsuleGeometry(0.52, 0.92, 10, 18)),
-      bagMat
-    );
-    bagBody.scale.set(1.0, 1.0, 0.58);
-    bagBody.castShadow = true;
-    bagBody.userData = { interactType: 'sleep-bag' } satisfies InteractiveUserData;
-
-    const innerPocket = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CapsuleGeometry(0.4, 0.68, 8, 16)),
-      disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.65 }))
-    );
-    innerPocket.position.set(0, -0.08, 0.14);
-    innerPocket.scale.set(1, 1, 0.42);
-    innerPocket.userData = { interactType: 'sleep-bag' } satisfies InteractiveUserData;
-
-    const pillow = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(0.56, 0.28, 0.18)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xfef08a,
-          emissive: 0xfde047,
-          emissiveIntensity: 0.2,
-          roughness: 0.5,
-        })
-      )
-    );
-    pillow.position.set(0, 0.56, 0.18);
-    pillow.userData = { interactType: 'sleep-bag' } satisfies InteractiveUserData;
-
-    const strapMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35 })
-    );
-    sleepStrapLeft = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(0.55, 0.1, 0.08)),
-      strapMat
-    );
-    sleepStrapLeft.position.set(-0.34, -0.1, 0.32);
-
-    sleepStrapRight = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(0.55, 0.1, 0.08)),
-      strapMat
-    );
-    sleepStrapRight.position.set(0.34, -0.1, 0.32);
-
-    sleepNightLightMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xfde047,
-        emissive: 0xfacc15,
-        emissiveIntensity: 0.35,
-      })
-    );
-    const nightLight = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.11, 12, 10)),
-      sleepNightLightMat
-    );
-    nightLight.position.set(0, 1.05, 0.15);
-
-    const sleepHit = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.25, 2.0, 0.9)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-    );
-    sleepHit.userData = { interactType: 'sleep-bag' } satisfies InteractiveUserData;
-
-    // Floating Zzz orbs when sleeping
-    const zzzMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xc4b5fd,
-        emissive: 0x818cf8,
-        emissiveIntensity: 0.5,
-      })
-    );
-    for (let i = 0; i < 3; i++) {
-      const orb = new THREE.Mesh(
-        disposal.trackGeo(new THREE.SphereGeometry(0.08 + i * 0.025, 10, 8)),
-        zzzMat
-      );
-      orb.visible = false;
-      sleepGroup.add(orb);
-      sleepZzzOrbs.push(orb);
-    }
-
-    sleepGroup.add(
-      bagBody,
-      innerPocket,
-      pillow,
-      sleepStrapLeft,
-      sleepStrapRight,
-      nightLight,
-      sleepHit
-    );
-    coreGroup.add(sleepGroup);
-    interactables.push(sleepGroup);
-
-    // 2. Zero-G Elastic Treadmill (Right side)
-    const tmGroup = new THREE.Group();
-    tmGroup.position.set(TREADMILL_POS.x, -1.35, -0.45);
-
-    const tmFrameMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })
-    );
-    const tmAccentMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35 })
-    );
-    const beltTex = disposal.trackTex(createCheckerPadTexture('#1e293b', '#475569', 8));
-    beltTex.repeat.set(2, 1);
-    treadmillBeltMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.65 })
-    );
-
-    const baseDeck = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.38, 0.2, 0.85)),
-      tmFrameMat
-    );
-    baseDeck.castShadow = true;
-    baseDeck.userData = { interactType: 'treadmill' } satisfies InteractiveUserData;
-
-    const beltMesh = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.18, 0.04, 0.66)),
-      treadmillBeltMat
-    );
-    beltMesh.position.y = 0.1;
-    beltMesh.userData = { interactType: 'treadmill' } satisfies InteractiveUserData;
-
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.82, 10)),
-        tmFrameMat
-      );
-      post.position.set(0.55, 0.45, side * 0.36);
-      tmGroup.add(post);
-
-      const handle = new THREE.Mesh(
-        disposal.trackGeo(new THREE.BoxGeometry(0.52, 0.055, 0.06)),
-        tmAccentMat
-      );
-      handle.position.set(0.32, 0.85, side * 0.36);
-      tmGroup.add(handle);
-    }
-
-    const consoleBar = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(0.14, 0.22, 0.78)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x38bdf8,
-          emissive: 0x0ea5e9,
-          emissiveIntensity: 0.35,
-        })
-      )
-    );
-    consoleBar.position.set(0.55, 0.92, 0);
-    tmGroup.add(consoleBar);
-
-    const bungeeMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.35 })
-    );
-    bungeeStrapLeft = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.8, 8)),
-      bungeeMat
-    );
-    bungeeStrapRight = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.8, 8)),
-      bungeeMat
-    );
-    bungeeStrapLeft.position.set(-0.08, 0.45, -0.34);
-    bungeeStrapRight.position.set(-0.08, 0.45, 0.34);
-
-    const tmHit = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.5, 1.45, 1.05)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-    );
-    tmHit.position.y = 0.55;
-    tmHit.userData = { interactType: 'treadmill' } satisfies InteractiveUserData;
-
-    tmGroup.add(baseDeck, beltMesh, bungeeStrapLeft, bungeeStrapRight, tmHit);
-    coreGroup.add(tmGroup);
-    interactables.push(tmGroup);
-
-    // 3. Water Dispenser Pouch (Top center)
-    waterPouchGroup = new THREE.Group();
-    waterPouchGroup.position.set(WATER_POUCH_POS.x, WATER_POUCH_POS.y, -0.35);
-
-    const pouchBody = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(0.46, 0.58, 0.18)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.35 })
-      )
-    );
-    pouchBody.userData = { interactType: 'water-pouch' } satisfies InteractiveUserData;
-
-    const dropletBadge = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.14, 14, 12)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x38bdf8,
-          emissive: 0x0ea5e9,
-          emissiveIntensity: 0.45,
-          roughness: 0.15,
-        })
-      )
-    );
-    dropletBadge.scale.set(0.95, 1.25, 0.6);
-    dropletBadge.position.z = 0.11;
-    dropletBadge.userData = { interactType: 'water-pouch' } satisfies InteractiveUserData;
-
-    const straw = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 8)),
-      disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 }))
-    );
-    straw.position.set(0.08, 0.36, 0.02);
-    straw.rotation.z = -0.35;
-
-    const pouchHit = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.48, 12, 10)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-    );
-    pouchHit.userData = { interactType: 'water-pouch' } satisfies InteractiveUserData;
-
-    waterPouchGroup.add(pouchBody, dropletBadge, straw, pouchHit);
-    coreGroup.add(waterPouchGroup);
-    interactables.push(waterPouchGroup);
-
-    // 4. Glossy Translucent 3D Water Spheres Pool
-    const bubbleGeo = disposal.trackGeo(new THREE.SphereGeometry(1, 24, 18));
-    const bubbleMat = disposal.trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x67e8f9,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.22,
-        transparent: true,
-        opacity: 0.78,
-        roughness: 0.06,
-        metalness: 0.08,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.05,
-      })
-    );
-    const sheenGeo = disposal.trackGeo(new THREE.SphereGeometry(0.24, 10, 8));
-    const sheenMat = disposal.trackMat(
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 })
-    );
-
-    for (let i = 0; i < MAX_BUBBLE_MESHES; i++) {
-      const bGroup = new THREE.Group();
-      bGroup.visible = false;
-      const orb = new THREE.Mesh(bubbleGeo, bubbleMat);
-      const sheen = new THREE.Mesh(sheenGeo, sheenMat);
-      sheen.position.set(-0.34, 0.38, 0.62);
-      bGroup.add(orb, sheen);
-      coreGroup.add(bGroup);
-      bubbleMeshes.push(bGroup);
-      interactables.push(bGroup);
-    }
+  function place(room: THREE.Group, toy: THREE.Group, data: InteractiveUserData, x: number, y: number, z: number): void {
+    toy.position.set(x, y, z);
+    toy.userData = data;
+    room.add(toy);
+    interactables.push(toy);
   }
 
-  function buildMannedModule(root: THREE.Group): void {
-    mannedGroup = new THREE.Group();
-    mannedGroup.name = 'module-manned';
-    mannedGroup.visible = false;
-    root.add(mannedGroup);
+  function furnishCore(room: THREE.Group, paints: ToyPaints, sheet: THREE.Material): void {
+    sleepNook = buildSleepNook(disposal, paints, sheet);
+    place(room, sleepNook.group, { interactType: 'sleep-bag' }, SLEEP_BAG_POS.x, SLEEP_BAG_POS.y, -0.82);
 
-    // 1. Space Food Pouch (Left upper)
-    foodPouchGroup = new THREE.Group();
-    foodPouchGroup.position.set(FOOD_POUCH_POS.x, FOOD_POUCH_POS.y, -0.45);
+    treadmill = buildTreadmill(disposal, paints);
+    place(room, treadmill.group, { interactType: 'treadmill' }, TREADMILL_POS.x, -1.35, -0.45);
 
-    const fPouch = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(0.48, 0.6, 0.18)),
-      disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.35 }))
-    );
-    fPouch.userData = { interactType: 'food-pouch' } satisfies InteractiveUserData;
+    waterPouchGroup = buildWaterPouch(disposal, paints, sheet);
+    place(room, waterPouchGroup, { interactType: 'water-pouch' }, WATER_POUCH_POS.x, WATER_POUCH_POS.y, -0.35);
 
-    const fBadge = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.14, 12, 10)),
-      disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.3 }))
-    );
-    fBadge.scale.set(1, 1, 0.4);
-    fBadge.position.z = 0.1;
-    fBadge.userData = { interactType: 'food-pouch' } satisfies InteractiveUserData;
+    waterBalls = buildWaterBalls(disposal, MAX_BUBBLE_MESHES);
+    for (const ball of waterBalls) place(room, ball, { interactType: 'water-bubble' }, 0, 0, 0);
+  }
 
-    const fHit = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.5, 10, 8)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-    );
-    fHit.userData = { interactType: 'food-pouch' } satisfies InteractiveUserData;
+  function furnishManned(room: THREE.Group, paints: ToyPaints, sheet: THREE.Material): void {
+    foodPouchGroup = buildSnackPouch(disposal, paints, sheet);
+    place(room, foodPouchGroup, { interactType: 'food-pouch' }, FOOD_POUCH_POS.x, FOOD_POUCH_POS.y, -0.45);
 
-    foodPouchGroup.add(fPouch, fBadge, fHit);
-    mannedGroup.add(foodPouchGroup);
-    interactables.push(foodPouchGroup);
-
-    foodBiteRoot = new THREE.Group();
-    mannedGroup.add(foodBiteRoot);
-
-    const kindColors: Record<string, number> = {
-      berry: 0xec4899,
-      sandwich: 0xfbbf24,
-      'apple-cube': 0xef4444,
-      cheese: 0xfde047,
-      'juice-drop': 0xf97316,
-    };
-    for (const [kind, col] of Object.entries(kindColors)) {
-      foodKindMats.set(
-        kind,
-        disposal.trackMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }))
-      );
-    }
-    const foodOrbGeo = disposal.trackGeo(new THREE.SphereGeometry(0.14, 14, 12));
-    const foodCubeGeo = disposal.trackGeo(new THREE.BoxGeometry(0.24, 0.18, 0.2));
-    const foodHitGeo = disposal.trackGeo(new THREE.SphereGeometry(0.32, 8, 8));
-    const foodHitMat = disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }));
-    const fallbackMat = foodKindMats.get('berry')!;
-
+    snackShapes = buildSnackShapes(disposal, paints);
     for (let i = 0; i < 5; i++) {
-      const g = new THREE.Group();
-      g.visible = false;
-      const orb = new THREE.Mesh(foodOrbGeo, fallbackMat);
-      const cube = new THREE.Mesh(foodCubeGeo, fallbackMat);
-      const hit = new THREE.Mesh(foodHitGeo, foodHitMat);
-      g.add(orb, cube, hit);
-      foodBiteRoot.add(g);
-      foodBitePool.push({ group: g, orb, cube, hit });
-      interactables.push(g);
+      const group = new THREE.Group();
+      group.visible = false;
+      const mesh = skipTaps(new THREE.Mesh(snackShapes.berry, paints.dull));
+      group.add(mesh, tapTarget(disposal, [new THREE.SphereGeometry(0.32, 8, 8)]));
+      place(room, group, { interactType: 'food-bite' }, 0, 0, 0);
+      snacks.push({ group, mesh });
     }
 
-    // 2. Curved Radar Control Console (Right)
-    const radarGroup = new THREE.Group();
-    radarGroup.position.set(RADAR_CONSOLE_POS.x, -1.02, -0.62);
+    radar = buildRadar(disposal, paints, sheet);
+    place(room, radar.group, { interactType: 'radar' }, RADAR_CONSOLE_POS.x, -1.02, -0.62);
 
-    const desk = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.32, 0.85, 0.72)),
-      disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.38 }))
-    );
-    desk.position.y = -0.22;
-    desk.castShadow = true;
-    desk.userData = { interactType: 'radar' } satisfies InteractiveUserData;
+    const glass = buildCupolaTap(disposal);
+    place(room, glass, { interactType: 'cupola' }, CUPOLA_POS.x, CUPOLA_POS.y, -2.05);
 
-    const screenFrame = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.05, 0.56, 0.14)),
-      disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3 }))
-    );
-    screenFrame.position.set(0, 0.42, -0.15);
-    screenFrame.rotation.x = -0.22;
-    screenFrame.userData = { interactType: 'radar' } satisfies InteractiveUserData;
-
-    const screenGlow = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CircleGeometry(0.22, 20)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x22d3ee,
-          emissive: 0x06b6d4,
-          emissiveIntensity: 0.65,
-        })
-      )
-    );
-    screenGlow.position.set(-0.18, 0.42, -0.07);
-    screenGlow.rotation.x = -0.22;
-
-    radarSweepMesh = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(0.025, 0.18, 0.02)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ color: 0xfef08a }))
-    );
-    radarSweepMesh.position.set(-0.18, 0.42, -0.055);
-    radarSweepMesh.rotation.x = -0.22;
-
-    // 4 colorful buttons
-    const btnColors = [0xef4444, 0xfacc15, 0x22c55e, 0x38bdf8];
-    btnColors.forEach((col, idx) => {
-      const btn = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.06, 12)),
-        disposal.trackMat(
-          new THREE.MeshStandardMaterial({
-            color: col,
-            emissive: col,
-            emissiveIntensity: 0.3,
-          })
-        )
-      );
-      btn.position.set(-0.36 + idx * 0.24, 0.22, 0.16);
-      btn.userData = { interactType: 'radar' } satisfies InteractiveUserData;
-      radarGroup.add(btn);
-      radarButtons.push(btn);
-    });
-
-    // Top mini radar dish
-    radarDishGroup = new THREE.Group();
-    radarDishGroup.position.set(0.32, 0.78, -0.18);
-    const dishBowl = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.2, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.45)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, side: THREE.DoubleSide, roughness: 0.25 })
-      )
-    );
-    dishBowl.rotation.x = Math.PI * 0.7;
-    radarDishGroup.add(dishBowl);
-
-    // Expanding radar pulse rings
-    const ringGeo = disposal.trackGeo(new THREE.TorusGeometry(0.26, 0.025, 8, 24));
-    for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(
-        ringGeo,
-        disposal.trackMat(
-          new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0 })
-        )
-      );
-      ring.position.set(0.32, 0.92, -0.18);
-      ring.visible = false;
-      radarGroup.add(ring);
-      radarPulseRings.push(ring);
-    }
-
-    const radarHit = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.45, 1.5, 1.0)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-    );
-    radarHit.position.y = 0.25;
-    radarHit.userData = { interactType: 'radar' } satisfies InteractiveUserData;
-
-    radarGroup.add(desk, screenFrame, screenGlow, radarSweepMesh, radarDishGroup, radarHit);
-    mannedGroup.add(radarGroup);
-    interactables.push(radarGroup);
-
-    // 3. Panoramic Cupola Dome Window + Rotating 3D Earth + Aurora
-    const cupolaGroup = new THREE.Group();
-    cupolaGroup.position.set(CUPOLA_POS.x, CUPOLA_POS.y, -2.05);
-
-    const frameMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.22 })
-    );
-    const cupolaGlowMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0ea5e9,
-        emissiveIntensity: 0.55,
-      })
-    );
-
-    const outerRing = new THREE.Mesh(
-      disposal.trackGeo(new THREE.TorusGeometry(1.22, 0.095, 12, 32)),
-      frameMat
-    );
-    const glowRing = new THREE.Mesh(
-      disposal.trackGeo(new THREE.TorusGeometry(1.13, 0.03, 8, 32)),
-      cupolaGlowMat
-    );
-
-    // Cupola cross struts
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const strut = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8)),
-        frameMat
-      );
-      strut.position.set(Math.cos(ang) * 0.8, Math.sin(ang) * 0.8, 0.06);
-      strut.rotation.z = ang + Math.PI / 2;
-      cupolaGroup.add(strut);
-    }
-
-    const innerHub = new THREE.Mesh(
-      disposal.trackGeo(new THREE.TorusGeometry(0.45, 0.035, 8, 20)),
-      frameMat
-    );
-    innerHub.position.z = 0.09;
-
-    const glassDome = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CircleGeometry(1.15, 28)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xbae6fd,
-          transparent: true,
-          opacity: 0.14,
-          roughness: 0.05,
-        })
-      )
-    );
-    glassDome.userData = { interactType: 'cupola' } satisfies InteractiveUserData;
-
-    cupolaGroup.add(outerRing, glowRing, innerHub, glassDome);
-    mannedGroup.add(cupolaGroup);
-    interactables.push(cupolaGroup);
-
-    // Gorgeous 3D Earth outside the Cupola
-    earthTextures = createEarthSurfaceTextures();
-    // Track all Earth textures for guaranteed disposal on dispose()
-    disposal.trackTex(earthTextures.dayMap);
-    disposal.trackTex(earthTextures.nightLightsMap);
-    disposal.trackTex(earthTextures.cloudsMap);
-    disposal.trackTex(earthTextures.seasonMaps.spring);
-    disposal.trackTex(earthTextures.seasonMaps.autumn);
-    disposal.trackTex(earthTextures.seasonMaps.winter);
-
-    const earthHolder = new THREE.Group();
-    earthHolder.position.set(0, -1.25, -5.85);
-
-    earthMesh = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(3.25, 36, 26)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: earthTextures.dayMap,
-          roughness: 0.58,
-          metalness: 0.05,
-        })
-      )
-    );
-    earthHolder.add(earthMesh);
-
-    earthCloudsMesh = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(3.32, 32, 22)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: earthTextures.cloudsMap,
-          transparent: true,
-          opacity: 0.78,
-          depthWrite: false,
-          roughness: 0.85,
-        })
-      )
-    );
-    earthHolder.add(earthCloudsMesh);
-
-    // Blue atmosphere rim
-    const atmoMesh = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(3.46, 28, 20)),
-      disposal.trackMat(
-        new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          transparent: true,
-          opacity: 0.16,
-          side: THREE.BackSide,
-        })
-      )
-    );
-    earthHolder.add(atmoMesh);
-
-    // Polar Aurora ribbons
-    const auroraColors = [0x34d399, 0x22d3ee, 0xa855f7];
-    auroraColors.forEach((col, idx) => {
-      const mat = disposal.trackMat(
-        new THREE.MeshBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: 0.25,
-          side: THREE.DoubleSide,
-        })
-      );
-      auroraArcMats.push(mat);
-      const ribbon = new THREE.Mesh(
-        disposal.trackGeo(new THREE.TorusGeometry(1.55 + idx * 0.22, 0.08, 8, 28, Math.PI * 0.85)),
-        mat
-      );
-      ribbon.position.set(0, 2.55 - idx * 0.12, 1.3);
-      ribbon.rotation.x = Math.PI * 0.42;
-      ribbon.rotation.z = -0.35 + idx * 0.25;
-      earthHolder.add(ribbon);
-    });
-
-    mannedGroup.add(earthHolder);
+    earth = buildEarthView(disposal, paints);
+    room.add(earth.group);
   }
 
-  function buildCargoModule(root: THREE.Group): void {
-    cargoGroup = new THREE.Group();
-    cargoGroup.name = 'module-cargo';
-    cargoGroup.visible = false;
-    root.add(cargoGroup);
-
-    // 1. 3 Color-Coded Magnetic Dock Bay Slots
+  function furnishCargo(room: THREE.Group, paints: ToyPaints, sheet: THREE.Material): void {
     for (const crate of state.cargoCrates) {
-      const pal = CRATE_COLORS[crate.id];
-      const slotGroup = new THREE.Group();
-      slotGroup.position.set(crate.slotX, crate.slotY - 0.34, -0.18);
+      const slot = buildCargoSlot(disposal, paints, crate.id);
+      slot.group.position.set(crate.slotX, crate.slotY - 0.34, -0.18);
+      room.add(slot.group);
+      slotRings.set(crate.id, slot.ring);
 
-      const pad = new THREE.Mesh(
-        disposal.trackGeo(new THREE.CylinderGeometry(0.46, 0.52, 0.12, 18)),
-        disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 }))
-      );
-      pad.userData = { interactType: 'cargo-slot', crateId: crate.id } satisfies InteractiveUserData;
-
-      const ringMat = disposal.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: pal.main,
-          emissive: pal.emissive,
-          emissiveIntensity: 0.75,
-          roughness: 0.2,
-        })
-      );
-      slotRingMats.set(crate.id, ringMat);
-
-      const ring = new THREE.Mesh(
-        disposal.trackGeo(new THREE.TorusGeometry(0.42, 0.045, 8, 22)),
-        ringMat
-      );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 0.07;
-
-      slotGroup.add(pad, ring);
-      cargoGroup.add(slotGroup);
+      const toy = buildCrate(disposal, paints, sheet, crate.id);
+      place(room, toy, { interactType: 'cargo-crate', crateId: crate.id }, crate.x, crate.y, 0.05);
+      crateGroups.set(crate.id, toy);
     }
 
-    // 2. 3 Floating Supply Cargo Crates
-    for (const crate of state.cargoCrates) {
-      const pal = CRATE_COLORS[crate.id];
-      const cGroup = new THREE.Group();
-      cGroup.position.set(crate.x, crate.y, 0.05);
+    airlock = buildAirlock(disposal, paints);
+    place(room, airlock.group, { interactType: 'airlock' }, AIRLOCK_POS.x, AIRLOCK_POS.y, -1.78);
 
-      const body = new THREE.Mesh(
-        disposal.trackGeo(new THREE.BoxGeometry(0.54, 0.54, 0.54)),
-        disposal.trackMat(
-          new THREE.MeshStandardMaterial({ color: pal.main, roughness: 0.32 })
-        )
-      );
-      body.castShadow = true;
-      body.userData = { interactType: 'cargo-crate', crateId: crate.id } satisfies InteractiveUserData;
-
-      const stripe = new THREE.Mesh(
-        disposal.trackGeo(new THREE.BoxGeometry(0.57, 0.12, 0.57)),
-        disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }))
-      );
-      stripe.userData = { interactType: 'cargo-crate', crateId: crate.id } satisfies InteractiveUserData;
-
-      // Distinct shape badge per color (accessibility!)
-      const badgeGeo =
-        crate.id === 'blue'
-          ? disposal.trackGeo(new THREE.SphereGeometry(0.11, 12, 10))
-          : crate.id === 'orange'
-            ? disposal.trackGeo(new THREE.OctahedronGeometry(0.13, 0))
-            : disposal.trackGeo(new THREE.BoxGeometry(0.18, 0.18, 0.18));
-      const badge = new THREE.Mesh(
-        badgeGeo,
-        disposal.trackMat(
-          new THREE.MeshStandardMaterial({
-            color: 0xfef08a,
-            emissive: 0xfacc15,
-            emissiveIntensity: 0.35,
-          })
-        )
-      );
-      badge.position.set(0, 0, 0.3);
-      badge.userData = { interactType: 'cargo-crate', crateId: crate.id } satisfies InteractiveUserData;
-
-      const crateHit = new THREE.Mesh(
-        disposal.trackGeo(new THREE.SphereGeometry(0.48, 10, 8)),
-        disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-      );
-      crateHit.userData = { interactType: 'cargo-crate', crateId: crate.id } satisfies InteractiveUserData;
-
-      cGroup.add(body, stripe, badge, crateHit);
-      cargoGroup.add(cGroup);
-      crateGroups.set(crate.id, cGroup);
-      interactables.push(cGroup);
-    }
-
-    // 3. Airlock Window Bay & Mini-Satellite Launch
-    const airlockGroup = new THREE.Group();
-    airlockGroup.position.set(AIRLOCK_POS.x, AIRLOCK_POS.y, -1.78);
-
-    const bayFrame = new THREE.Mesh(
-      disposal.trackGeo(new THREE.TorusGeometry(0.82, 0.1, 12, 26)),
-      disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32 }))
-    );
-    bayFrame.userData = { interactType: 'airlock' } satisfies InteractiveUserData;
-
-    const irisMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.25 })
-    );
-    airlockIrisTop = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.28, 0.56, 0.08)),
-      irisMat
-    );
-    airlockIrisTop.position.set(0, 0.28, 0.02);
-
-    airlockIrisBottom = new THREE.Mesh(
-      disposal.trackGeo(new THREE.BoxGeometry(1.28, 0.56, 0.08)),
-      irisMat
-    );
-    airlockIrisBottom.position.set(0, -0.28, 0.02);
-
-    airlockButtonMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x22c55e,
-        emissive: 0x16a34a,
-        emissiveIntensity: 0.7,
-        roughness: 0.25,
-      })
-    );
-    const launchBtn = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 0.14, 16)),
-      airlockButtonMat
-    );
-    launchBtn.rotation.x = Math.PI / 2;
-    launchBtn.position.set(-0.98, -0.45, 0.45);
-    launchBtn.userData = { interactType: 'airlock' } satisfies InteractiveUserData;
-
-    const airlockHit = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(1.05, 12, 10)),
-      disposal.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
-    );
-    airlockHit.position.set(-0.15, -0.1, 0.3);
-    airlockHit.userData = { interactType: 'airlock' } satisfies InteractiveUserData;
-
-    airlockGroup.add(bayFrame, airlockIrisTop, airlockIrisBottom, launchBtn, airlockHit);
-    cargoGroup.add(airlockGroup);
-    interactables.push(airlockGroup);
-
-    // Cute 3D Gold-Foil Mini-Satellite
-    miniSatelliteGroup = new THREE.Group();
-    miniSatelliteGroup.position.set(AIRLOCK_POS.x, AIRLOCK_POS.y, -1.2);
-
-    const satBody = new THREE.Mesh(
-      disposal.trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.34, 8)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.24, metalness: 0.55 })
-      )
-    );
-    satBody.rotation.z = Math.PI / 2;
-    satBody.userData = { interactType: 'airlock' } satisfies InteractiveUserData;
-
-    const satDish = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.16, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45)),
-      disposal.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, side: THREE.DoubleSide, roughness: 0.2 })
-      )
-    );
-    satDish.position.set(0, 0.24, 0);
-    satDish.rotation.x = Math.PI;
-
-    satBeaconMat = disposal.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x38bdf8,
-        emissiveIntensity: 0.9,
-      })
-    );
-    const beacon = new THREE.Mesh(
-      disposal.trackGeo(new THREE.SphereGeometry(0.055, 10, 8)),
-      satBeaconMat
-    );
-    beacon.position.set(0, 0.32, 0);
-
-    const buildWing = (side: -1 | 1): THREE.Group => {
-      const wingPivot = new THREE.Group();
-      wingPivot.position.set(side * 0.2, 0, 0);
-      const panel = new THREE.Mesh(
-        disposal.trackGeo(new THREE.BoxGeometry(0.55, 0.24, 0.03)),
-        disposal.trackMat(
-          new THREE.MeshStandardMaterial({
-            color: 0x2563eb,
-            emissive: 0x1d4ed8,
-            emissiveIntensity: 0.22,
-            roughness: 0.22,
-            metalness: 0.35,
-          })
-        )
-      );
-      panel.position.x = side * 0.32;
-      const frame = new THREE.Mesh(
-        disposal.trackGeo(new THREE.BoxGeometry(0.58, 0.27, 0.02)),
-        disposal.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 }))
-      );
-      frame.position.x = side * 0.32;
-      wingPivot.add(frame, panel);
-      return wingPivot;
-    };
-
-    satWingLeft = buildWing(-1);
-    satWingRight = buildWing(1);
-    miniSatelliteGroup.add(satBody, satDish, beacon, satWingLeft, satWingRight);
-    cargoGroup.add(miniSatelliteGroup);
-    interactables.push(miniSatelliteGroup);
+    satellite = buildSatellite(disposal, paints, sheet);
+    place(room, satellite.group, { interactType: 'airlock' }, AIRLOCK_POS.x, AIRLOCK_POS.y, -1.2);
   }
 
   function syncFoodBiteMeshes(): void {
-    if (!foodBiteRoot) return;
-    for (let i = 0; i < foodBitePool.length; i++) {
-      const slot = foodBitePool[i];
+    if (!snackShapes) return;
+    for (let i = 0; i < snacks.length; i++) {
+      const { group, mesh } = snacks[i];
       const bite = state.foodBites[i];
-      if (!bite || bite.caught) {
-        slot.group.visible = false;
-        continue;
-      }
-      const isRound = bite.kind === 'berry' || bite.kind === 'juice-drop';
-      const mat = foodKindMats.get(bite.kind) ?? foodKindMats.get('berry')!;
-      slot.orb.visible = isRound;
-      slot.cube.visible = !isRound;
-      slot.orb.material = mat;
-      slot.cube.material = mat;
-
-      const ud: InteractiveUserData = { interactType: 'food-bite', biteId: bite.id };
-      slot.orb.userData = ud;
-      slot.cube.userData = ud;
-      slot.hit.userData = ud;
-
-      slot.group.visible = true;
-      slot.group.position.set(bite.x, bite.y, 0.18);
-      slot.group.rotation.set(bite.spin * 0.6, bite.spin, 0);
+      group.visible = !!bite && !bite.caught;
+      if (!group.visible) continue;
+      mesh.geometry = snackShapes[bite.kind];
+      (group.userData as InteractiveUserData).biteId = bite.id;
+      group.position.set(bite.x, bite.y, 0.18);
+      group.rotation.set(bite.spin * 0.6, bite.spin, 0);
     }
   }
 
@@ -1389,64 +419,63 @@ export function createSpaceStationScene(): DiscoverySceneController {
     const modeTabs: DiscoveryHudButton[] = [
       {
         id: 'mod-core',
-        icon: '🛸',
+        icon: 'cabin',
         labelId: 'Kabin Inti',
         labelEn: 'Core Cabin',
         active: state.activeModule === 'core',
         accent: '#0EA5E9',
         badge:
           state.coreDidSleep && state.coreDidExercise && state.earnedStarIds.includes('exp-water-bubbles')
-            ? '✓'
+            ? 'check'
             : undefined,
       },
       {
         id: 'mod-manned',
-        icon: '👩‍🚀',
+        icon: 'astronaut',
         labelId: 'Kapsul Astronot',
         labelEn: 'Manned',
         active: state.activeModule === 'manned',
         accent: '#6366F1',
         badge:
-          state.mannedDidEat && state.mannedDidRadar && state.cupolaViewed ? '✓' : undefined,
+          state.mannedDidEat && state.mannedDidRadar && state.cupolaViewed ? 'check' : undefined,
       },
       {
         id: 'mod-cargo',
-        icon: '📦',
+        icon: 'crate',
         labelId: 'Kapsul Kargo',
         labelEn: 'Cargo',
         active: state.activeModule === 'cargo',
         accent: '#14B8A6',
-        badge: state.cargoUnloaded && state.satelliteLaunched ? '✓' : undefined,
+        badge: state.cargoUnloaded && state.satelliteLaunched ? 'check' : undefined,
       },
     ];
 
     let trayItems: DiscoveryHudButton[] = [];
-    let hintText: { id: string; en: string } | null = null;
 
     if (state.activeModule === 'core') {
       const giantReady = hasGiantWaterBubble(state);
       trayItems = [
         {
           id: 'act-sleep',
-          icon: '🛏️',
+          icon: 'sleepbag',
           labelId: 'Tidur',
           labelEn: 'Sleep',
           active: state.astronaut.activity === 'sleep',
           accent: '#0EA5E9',
-          badge: state.coreDidSleep ? '✓' : undefined,
+          badge: state.coreDidSleep ? 'check' : undefined,
         },
         {
           id: 'act-treadmill',
-          icon: '🏃',
+          icon: 'treadmill',
           labelId: 'Lari',
           labelEn: 'Treadmill',
           active: state.astronaut.activity === 'treadmill',
           accent: '#F97316',
-          badge: state.coreDidExercise ? '✓' : undefined,
+          badge: state.coreDidExercise ? 'check' : undefined,
         },
         {
           id: 'act-water-pouch',
-          icon: '💧',
+          icon: 'drop',
           labelId: 'Bola Air',
           labelEn: 'Water Ball',
           accent: '#38BDF8',
@@ -1455,7 +484,7 @@ export function createSpaceStationScene(): DiscoverySceneController {
         giantReady
           ? {
               id: 'act-water-slurp',
-              icon: '🥤',
+              icon: 'pouch',
               labelId: 'Minum!',
               labelEn: 'Slurp!',
               accent: '#22C55E',
@@ -1463,7 +492,7 @@ export function createSpaceStationScene(): DiscoverySceneController {
             }
           : {
               id: 'act-water-merge',
-              icon: '🫧',
+              icon: 'mergeDrops',
               labelId: 'Satukan!',
               labelEn: 'Merge!',
               accent: '#06B6D4',
@@ -1471,29 +500,12 @@ export function createSpaceStationScene(): DiscoverySceneController {
               pulse: state.waterBubbles.length >= 2,
             },
       ];
-
-      if (state.waterBubbles.length >= 2 && !giantReady) {
-        hintText = {
-          id: 'Seret bola air agar menyatu jadi bola raksasa!',
-          en: 'Drag water spheres together to merge into a giant orb!',
-        };
-      } else if (!state.coreDidSleep || !state.coreDidExercise) {
-        hintText = {
-          id: 'Ketuk kabin untuk melayang ke kantung tidur dan treadmill.',
-          en: 'Tap anywhere to float into the sleep bag and treadmill.',
-        };
-      } else {
-        hintText = {
-          id: 'Pencet kantung air untuk eksperimen bola air zero-G!',
-          en: 'Tap the water pouch to try the zero-G water bubble experiment!',
-        };
-      }
     } else if (state.activeModule === 'manned') {
       const activeBites = state.foodBites.filter((f) => !f.caught).length;
       trayItems = [
         {
           id: 'act-food-pouch',
-          icon: '🍪',
+          icon: 'cookie',
           labelId: 'Camilan',
           labelEn: 'Space Snack',
           accent: '#F59E0B',
@@ -1502,46 +514,29 @@ export function createSpaceStationScene(): DiscoverySceneController {
         },
         {
           id: 'act-radar',
-          icon: '📡',
+          icon: 'radar',
           labelId: 'Radar',
           labelEn: 'Radar',
           accent: '#6366F1',
           active: state.radarPingTimer > 0,
-          badge: state.mannedDidRadar ? '✓' : undefined,
+          badge: state.mannedDidRadar ? 'check' : undefined,
         },
         {
           id: 'act-cupola',
-          icon: state.cupolaZoomed ? '🔙' : '🌍',
+          icon: state.cupolaZoomed ? 'back' : 'earth',
           labelId: state.cupolaZoomed ? 'Kembali' : 'Cupola',
           labelEn: state.cupolaZoomed ? 'Back' : 'Cupola',
           accent: '#22C55E',
           active: state.cupolaZoomed,
-          badge: state.cupolaViewed ? '✓' : undefined,
+          badge: state.cupolaViewed ? 'check' : undefined,
         },
       ];
-
-      if (state.cupolaZoomed) {
-        hintText = {
-          id: 'Lihat Bumi berputar dan cahaya aurora dari jendela Cupola!',
-          en: 'Watch spinning Earth and glowing aurora through the Cupola!',
-        };
-      } else if (!state.mannedDidEat) {
-        hintText = {
-          id: 'Tangkap 3 camilan yang melayang di nol gravitasi!',
-          en: 'Catch 3 floating space snacks in zero gravity!',
-        };
-      } else {
-        hintText = {
-          id: 'Tekan konsol radar dan intip Bumi lewat jendela Cupola.',
-          en: 'Tap the radar console and peek at Earth from the Cupola.',
-        };
-      }
     } else {
       const dockedCount = state.cargoCrates.filter((c) => c.docked).length;
       trayItems = [
         {
           id: 'act-dock-cargo',
-          icon: '🧲',
+          icon: 'magnet',
           labelId: 'Parkir Kargo',
           labelEn: 'Dock Cargo',
           accent: '#14B8A6',
@@ -1551,39 +546,22 @@ export function createSpaceStationScene(): DiscoverySceneController {
         },
         {
           id: 'act-launch-sat',
-          icon: '🛰️',
+          icon: 'satellite',
           labelId: 'Luncur Satelit',
           labelEn: 'Launch Sat',
           accent: '#F59E0B',
-          badge: state.satelliteLaunched ? '✓' : undefined,
+          badge: state.satelliteLaunched ? 'check' : undefined,
           pulse: !state.satelliteLaunched,
         },
       ];
       if (state.cargoUnloaded && state.satelliteLaunched) {
         trayItems.push({
           id: 'act-reset-cargo',
-          icon: '🔄',
+          icon: 'replay',
           labelId: 'Ulangi',
           labelEn: 'Replay',
           accent: '#64748B',
         });
-      }
-
-      if (!state.cargoUnloaded) {
-        hintText = {
-          id: 'Seret peti kargo ke slot magnet warna yang cocok!',
-          en: 'Drag supply crates into their matching glowing magnetic bays!',
-        };
-      } else if (!state.satelliteLaunched) {
-        hintText = {
-          id: 'Tekan tombol pintu udara untuk meluncurkan satelit mini!',
-          en: 'Tap the airlock button to launch the mini-satellite!',
-        };
-      } else {
-        hintText = {
-          id: 'Misi kargo selesai! Satelit membuka sayap suryanya di orbit.',
-          en: 'Cargo mission complete! Watch the solar wings unfold in space.',
-        };
       }
     }
 
@@ -1613,15 +591,6 @@ export function createSpaceStationScene(): DiscoverySceneController {
       zoneId: 'space-station',
       modeTabs,
       trayItems,
-      statusPill: {
-        icon: '🚀',
-        labelId: 'Bintang Angkasa',
-        labelEn: 'Space Stars',
-        progress: spaceStarsEarned,
-        max: 6,
-        accent: '#0EA5E9',
-      },
-      hintText,
     };
     ctx.updateHud(hud);
   }
@@ -1784,58 +753,34 @@ export function createSpaceStationScene(): DiscoverySceneController {
   function syncVisualState(dt: number, elapsed: number): void {
     const safeDt = Math.min(0.05, Math.max(0, dt));
 
-    // Toggle visible module group
-    if (coreGroup) coreGroup.visible = state.activeModule === 'core';
-    if (mannedGroup) mannedGroup.visible = state.activeModule === 'manned';
-    if (cargoGroup) cargoGroup.visible = state.activeModule === 'cargo';
+    const idle = calm ? 0 : elapsed;
 
-    // Hide central portholes in Manned so the panoramic Cupola sits cleanly at center
-    if (leftPorthole) leftPorthole.visible = state.activeModule !== 'manned';
-    if (rightPorthole) rightPorthole.visible = state.activeModule !== 'manned';
+    for (const id of SPACE_MODULES_ORDER) if (rooms[id]) rooms[id].visible = state.activeModule === id;
 
-    // Gentle cabin slide-in damping on hatch switch
     if (stationGroup) {
       cabinTransitionOffset *= Math.exp(-8 * safeDt);
       stationGroup.position.x = cabinTransitionOffset;
     }
+    if (sky) sky.rotation.y = idle * 0.015;
 
-    // Sky dome subtle drift
-    if (skyDomeMesh) {
-      skyDomeMesh.rotation.y = elapsed * 0.015;
-    }
-
-    // Cabin interior lighting (dim gently to cozy starlight while sleeping)
     const isSleeping = state.activeModule === 'core' && state.astronaut.activity === 'sleep';
-    if (cabinInteriorLight) {
-      const targetIntensity = isSleeping ? 0.62 : 1.35;
-      cabinInteriorLight.intensity += (targetIntensity - cabinInteriorLight.intensity) * 0.12;
-      cabinInteriorLight.color.setHex(isSleeping ? 0xa5b4fc : 0xffffff);
-    }
     if (lights) {
-      const targetHemi = isSleeping ? 0.45 : 1.08;
-      lights.hemi.intensity += (targetHemi - lights.hemi.intensity) * 0.1;
+      lampLevel.dim += ((isSleeping ? 0.5 : 1) - lampLevel.dim) * 0.1;
+      lights.hemi.intensity = lampLevel.hemi * lampLevel.dim;
+      lights.key.intensity = lampLevel.key * lampLevel.dim;
     }
 
-    // Hatch ring colors match adjacent module accents
-    const modIdx = SPACE_MODULES_ORDER.indexOf(state.activeModule);
-    const prevMod =
-      SPACE_MODULES_ORDER[(modIdx - 1 + SPACE_MODULES_ORDER.length) % SPACE_MODULES_ORDER.length];
-    const nextMod = SPACE_MODULES_ORDER[(modIdx + 1) % SPACE_MODULES_ORDER.length];
-    if (leftHatchRingMat) {
-      leftHatchRingMat.color.setHex(MODULE_ACCENTS[prevMod]);
-      leftHatchRingMat.emissive.setHex(MODULE_ACCENTS[prevMod]);
-      leftHatchRingMat.emissiveIntensity = 0.55 + Math.sin(elapsed * 3.2) * 0.2;
-    }
-    if (rightHatchRingMat) {
-      rightHatchRingMat.color.setHex(MODULE_ACCENTS[nextMod]);
-      rightHatchRingMat.emissive.setHex(MODULE_ACCENTS[nextMod]);
-      rightHatchRingMat.emissiveIntensity = 0.55 + Math.sin(elapsed * 3.2 + 1.2) * 0.2;
-    }
+    // Each hatch glows in the colour of the module behind it.
+    const count = SPACE_MODULES_ORDER.length;
+    const here = SPACE_MODULES_ORDER.indexOf(state.activeModule);
+    hatches.forEach(({ glow }, i) => {
+      const beyond = SPACE_MODULES_ORDER[(here + (i ? 1 : count - 1)) % count];
+      glow.color.set(MODULE_GLOW[beyond]).multiplyScalar(0.86 + Math.sin(idle * 3.2 + i * 1.2) * 0.14);
+    });
 
     if (hatchSpinTimer > 0) {
       hatchSpinTimer = Math.max(0, hatchSpinTimer - safeDt);
-      if (leftHatchWheel) leftHatchWheel.rotation.z += safeDt * 7;
-      if (rightHatchWheel) rightHatchWheel.rotation.z -= safeDt * 7;
+      hatches.forEach(({ wheel }, i) => (wheel.rotation.z += safeDt * (i ? -7 : 7)));
     }
 
     // Update Astronaut position, orientation & animation
@@ -1844,6 +789,17 @@ export function createSpaceStationScene(): DiscoverySceneController {
       avatarHolder.rotation.z = state.astronaut.tilt;
       const targetYaw = state.astronaut.facing * 0.24;
       avatarHolder.rotation.y += (targetYaw - avatarHolder.rotation.y) * Math.min(1, safeDt * 8);
+
+      // At the cupola the explorer slips to the corner and looks out too, instead of filling the window.
+      if (state.activeModule !== 'manned') windowPeek = 0;
+      else windowPeek += (Number(state.cupolaZoomed) - windowPeek) * Math.min(1, safeDt * 5);
+      const cornerX = isPortraitMode ? -0.42 : -0.86;
+      avatarRig.group.position.set(
+        (cornerX - state.astronaut.x) * windowPeek,
+        -0.62 - (0.5 + state.astronaut.y) * windowPeek,
+        -0.45 * windowPeek
+      );
+      avatarRig.group.rotation.y = 2.5 * windowPeek;
 
       if (celebrateMoodTimer > 0) {
         celebrateMoodTimer = Math.max(0, celebrateMoodTimer - safeDt);
@@ -1892,168 +848,118 @@ export function createSpaceStationScene(): DiscoverySceneController {
 
     // Module-specific visual sync
     if (state.activeModule === 'core') {
-      // Sleep bag straps close & Zzz orbs float when sleeping
-      const strapTargetX = isSleeping ? 0.22 : 0.44;
-      const strapTargetRot = isSleeping ? 0 : 0.45;
-      if (sleepStrapLeft) {
-        sleepStrapLeft.position.x += (-strapTargetX - sleepStrapLeft.position.x) * 0.14;
-        sleepStrapLeft.rotation.z += (strapTargetRot - sleepStrapLeft.rotation.z) * 0.14;
+      if (sleepNook) {
+        const strapX = isSleeping ? 0.22 : 0.44;
+        const strapTurn = isSleeping ? 0 : 0.45;
+        sleepNook.straps.forEach((strap, i) => {
+          const side = i ? 1 : -1;
+          strap.position.x += (side * strapX - strap.position.x) * 0.14;
+          strap.rotation.z += (-side * strapTurn - strap.rotation.z) * 0.14;
+        });
+        sleepNook.lamp.color.setScalar(isSleeping ? 1 + Math.sin(idle * 2.5) * 0.12 : 0.82);
+        sleepNook.dreams.forEach((dream, i) => {
+          dream.visible = isSleeping;
+          if (!isSleeping) return;
+          const cycle = (idle * 0.55 + i * 0.33) % 1;
+          dream.position.set(0.25 + Math.sin(cycle * Math.PI * 2) * 0.14, 0.5 + cycle * 1.15, 0.35);
+          dream.scale.setScalar(0.6 + Math.sin(cycle * Math.PI) * 0.55);
+        });
       }
-      if (sleepStrapRight) {
-        sleepStrapRight.position.x += (strapTargetX - sleepStrapRight.position.x) * 0.14;
-        sleepStrapRight.rotation.z += (-strapTargetRot - sleepStrapRight.rotation.z) * 0.14;
-      }
-      if (sleepNightLightMat) {
-        sleepNightLightMat.emissiveIntensity = isSleeping
-          ? 0.9 + Math.sin(elapsed * 2.5) * 0.2
-          : 0.35;
-      }
-      sleepZzzOrbs.forEach((orb, idx) => {
-        orb.visible = isSleeping;
-        if (isSleeping) {
-          const cycle = (elapsed * 0.55 + idx * 0.33) % 1;
-          orb.position.set(0.25 + Math.sin(cycle * Math.PI * 2) * 0.14, 0.5 + cycle * 1.15, 0.35);
-          orb.scale.setScalar(0.6 + Math.sin(cycle * Math.PI) * 0.55);
-        }
-      });
 
-      // Treadmill scrolling belt & bungee straps
-      const isRunning = state.astronaut.activity === 'treadmill';
-      if (treadmillBeltMat && treadmillBeltMat.map && isRunning) {
-        treadmillBeltMat.map.offset.x -= safeDt * 1.6;
-      }
-      for (const strap of [bungeeStrapLeft, bungeeStrapRight]) {
-        if (!strap) continue;
-        strap.scale.y = isRunning ? 1 + Math.sin(elapsed * 12) * 0.1 : 0.85;
-        strap.rotation.z = isRunning ? 0.28 + Math.sin(elapsed * 10) * 0.08 : 0.08;
+      if (treadmill) {
+        const isRunning = state.astronaut.activity === 'treadmill';
+        if (isRunning && !calm) treadmill.belt.offset.x -= safeDt * 1.6;
+        for (const cord of treadmill.bungees) {
+          cord.scale.y = isRunning ? 1 + Math.sin(idle * 12) * 0.1 : 0.85;
+          cord.rotation.z = isRunning ? 0.28 + Math.sin(idle * 10) * 0.08 : 0.08;
+        }
       }
 
       if (waterPouchGroup) {
-        waterPouchGroup.position.y = WATER_POUCH_POS.y + Math.sin(elapsed * 2.2) * 0.06;
-        waterPouchGroup.rotation.z = Math.sin(elapsed * 1.5) * 0.08;
+        waterPouchGroup.position.y = WATER_POUCH_POS.y + Math.sin(idle * 2.2) * 0.06;
+        waterPouchGroup.rotation.z = Math.sin(idle * 1.5) * 0.08;
       }
 
-      // Glossy Water Spheres with squash-and-stretch merge wobble
-      for (let i = 0; i < MAX_BUBBLE_MESHES; i++) {
-        const mesh = bubbleMeshes[i];
+      waterBalls.forEach((ball, i) => {
         const bubble = state.waterBubbles[i];
-        if (!bubble) {
-          mesh.visible = false;
-          continue;
-        }
-        mesh.visible = true;
-        mesh.position.set(bubble.x, bubble.y, bubble.z + 0.18);
-        const wobbleAmp = Math.sin(elapsed * 18) * 0.26 * bubble.wobble;
-        mesh.scale.set(
-          bubble.radius * (1 + wobbleAmp),
-          bubble.radius * (1 - wobbleAmp * 0.85),
-          bubble.radius * (1 + wobbleAmp * 0.45)
-        );
-        mesh.children.forEach((child) => {
-          child.userData = {
-            interactType: 'water-bubble',
-            bubbleId: bubble.id,
-          } satisfies InteractiveUserData;
-        });
-      }
+        ball.visible = !!bubble;
+        if (!bubble) return;
+        ball.position.set(bubble.x, bubble.y, bubble.z + 0.18);
+        const wobble = Math.sin(elapsed * 18) * 0.26 * bubble.wobble;
+        ball.scale.set(bubble.radius * (1 + wobble), bubble.radius * (1 - wobble * 0.85), bubble.radius * (1 + wobble * 0.45));
+        (ball.userData as InteractiveUserData).bubbleId = bubble.id;
+      });
     } else if (state.activeModule === 'manned') {
       if (foodPouchGroup) {
-        foodPouchGroup.position.y = FOOD_POUCH_POS.y + Math.sin(elapsed * 2.0) * 0.06;
-        foodPouchGroup.rotation.z = Math.cos(elapsed * 1.6) * 0.07;
+        foodPouchGroup.position.y = FOOD_POUCH_POS.y + Math.sin(idle * 2.0) * 0.06;
+        foodPouchGroup.rotation.z = Math.cos(idle * 1.6) * 0.07;
       }
       syncFoodBiteMeshes();
 
-      // Radar sweep & expanding pulse rings
-      if (radarSweepMesh) {
-        radarSweepMesh.rotation.z = -elapsed * (state.radarPingTimer > 0 ? 5.5 : 1.6);
+      if (radar) {
+        const pinging = state.radarPingTimer > 0;
+        radar.sweep.rotation.z = -idle * (pinging ? 5.5 : 1.6);
+        radar.dish.rotation.y = Math.sin(idle * 1.2) * 0.45;
+        radar.buttons.forEach((button, i) => {
+          button.position.y = pinging ? 0.22 + Math.abs(Math.sin(idle * 8 + i)) * 0.035 : 0.22;
+        });
+        radar.waves.forEach((wave, i) => {
+          wave.visible = pinging;
+          if (!pinging) return;
+          const p = (idle * 0.9 + i * 0.33) % 1;
+          wave.position.set(0.32, 0.95 + p * 1.15, -0.18 - p * 0.5);
+          wave.scale.setScalar(0.7 + p * 2.4);
+          wave.rotation.x = Math.PI * 0.35;
+          wave.material.opacity = (1 - p) * 0.85;
+        });
       }
-      if (radarDishGroup) {
-        radarDishGroup.rotation.y = Math.sin(elapsed * 1.2) * 0.45;
-      }
-      radarButtons.forEach((btn, idx) => {
-        btn.position.y =
-          state.radarPingTimer > 0 ? 0.22 + Math.abs(Math.sin(elapsed * 8 + idx)) * 0.035 : 0.22;
-      });
-      radarPulseRings.forEach((ring, idx) => {
-        if (state.radarPingTimer > 0) {
-          ring.visible = true;
-          const p = (elapsed * 0.9 + idx * 0.33) % 1;
-          ring.position.set(0.32, 0.95 + p * 1.15, -0.18 - p * 0.5);
-          ring.scale.setScalar(0.7 + p * 2.4);
-          ring.rotation.x = Math.PI * 0.35;
-          const mat = ring.material as THREE.MeshBasicMaterial;
-          mat.opacity = Math.max(0, (1 - p) * 0.85);
-        } else {
-          ring.visible = false;
-        }
-      });
 
-      // Rotating 3D Earth + Clouds + Aurora outside Cupola
-      if (earthMesh) {
-        earthMesh.rotation.y = elapsed * 0.14;
+      if (earth) {
+        earth.globe.rotation.y = EARTH_START + idle * 0.14;
+        earth.clouds.rotation.y = idle * 0.185;
+        const strength = state.cupolaAuroraTimer > 0 ? 0.95 : 0.5;
+        earth.auroras.forEach((skin, i) => {
+          skin.opacity = strength * (0.75 + Math.sin(idle * 3 + i * 1.1) * 0.25);
+        });
       }
-      if (earthCloudsMesh) {
-        earthCloudsMesh.rotation.y = elapsed * 0.185;
-      }
-      const auroraIntensity = state.cupolaAuroraTimer > 0 ? 0.72 : 0.24;
-      auroraArcMats.forEach((mat, idx) => {
-        mat.opacity = auroraIntensity * (0.75 + Math.sin(elapsed * 3.0 + idx * 1.1) * 0.25);
-      });
     } else if (state.activeModule === 'cargo') {
-      // Cargo crates & slot glow
       for (const crate of state.cargoCrates) {
-        const g = crateGroups.get(crate.id);
-        if (g) {
-          g.position.set(crate.x, crate.y, crate.docked ? -0.14 : 0.1);
-          g.rotation.y = crate.docked ? 0 : Math.sin(elapsed * 1.5 + crate.slotX) * 0.18;
-          g.rotation.z = crate.docked ? 0 : Math.cos(elapsed * 1.2 + crate.slotX) * 0.1;
+        const toy = crateGroups.get(crate.id);
+        if (toy) {
+          toy.position.set(crate.x, crate.y, crate.docked ? -0.14 : 0.1);
+          toy.rotation.y = crate.docked ? 0 : Math.sin(idle * 1.5 + crate.slotX) * 0.18;
+          toy.rotation.z = crate.docked ? 0 : Math.cos(idle * 1.2 + crate.slotX) * 0.1;
         }
-        const ringMat = slotRingMats.get(crate.id);
-        if (ringMat) {
-          ringMat.emissiveIntensity = crate.docked
-            ? 1.0
-            : 0.45 + Math.sin(elapsed * 3.5) * 0.25;
-        }
+        slotRings.get(crate.id)?.color.setScalar(crate.docked ? 1.2 : 0.9 + Math.sin(idle * 3.5) * 0.14);
       }
 
-      // Airlock iris & Mini-Satellite unfolding solar wings
       const p = state.satelliteLaunched ? state.satelliteLaunchProgress : 0;
-      const irisOpen = state.satelliteLaunched ? Math.min(1, p * 3.5) : 0;
-      if (airlockIrisTop) airlockIrisTop.position.y = 0.28 + irisOpen * 0.42;
-      if (airlockIrisBottom) airlockIrisBottom.position.y = -0.28 - irisOpen * 0.42;
-      if (airlockButtonMat) {
-        airlockButtonMat.emissiveIntensity = state.satelliteLaunched
-          ? 0.25
-          : 0.6 + Math.sin(elapsed * 4) * 0.28;
+      if (airlock) {
+        const open = Math.min(1, p * 3.5);
+        for (const shutter of airlock.shutters) shutter.scale.y = 1 - open * 0.94;
+        airlock.button.color.setScalar(state.satelliteLaunched ? 0.7 : 0.94 + Math.sin(idle * 4) * 0.1);
       }
 
-      if (miniSatelliteGroup) {
+      if (satellite) {
+        const { group, wings, beacon } = satellite;
         if (!state.satelliteLaunched) {
-          miniSatelliteGroup.position.set(
-            AIRLOCK_POS.x,
-            AIRLOCK_POS.y + Math.sin(elapsed * 2.2) * 0.05,
-            -1.15
-          );
-          miniSatelliteGroup.rotation.set(0.15, Math.sin(elapsed * 0.9) * 0.25, 0);
-          miniSatelliteGroup.scale.setScalar(1);
+          group.position.set(AIRLOCK_POS.x, AIRLOCK_POS.y + Math.sin(idle * 2.2) * 0.05, -1.15);
+          group.rotation.set(0.15, Math.sin(idle * 0.9) * 0.25, 0);
+          group.scale.setScalar(1);
         } else {
           const ease = 1 - Math.pow(1 - p, 2);
-          miniSatelliteGroup.position.set(
+          group.position.set(
             AIRLOCK_POS.x + ease * 0.6,
             AIRLOCK_POS.y + Math.sin(ease * Math.PI) * 0.55 + ease * 0.45,
             -1.15 - ease * 4.8
           );
-          miniSatelliteGroup.rotation.set(0.25, elapsed * 1.1, Math.sin(elapsed * 1.6) * 0.15);
-          miniSatelliteGroup.scale.setScalar(1 - ease * 0.25);
+          group.rotation.set(0.25, elapsed * 1.1, Math.sin(elapsed * 1.6) * 0.15);
+          group.scale.setScalar(1 - ease * 0.25);
         }
-      }
-
-      const wingOpen = state.satelliteLaunched ? Math.min(1, p * 2.2) : 0;
-      const wingAngle = (1 - wingOpen) * (Math.PI * 0.44);
-      if (satWingLeft) satWingLeft.rotation.y = wingAngle;
-      if (satWingRight) satWingRight.rotation.y = -wingAngle;
-      if (satBeaconMat) {
-        satBeaconMat.emissiveIntensity = 0.45 + Math.abs(Math.sin(elapsed * 5)) * 0.75;
+        const wingAngle = (1 - Math.min(1, p * 2.2)) * (Math.PI * 0.44);
+        wings[0].rotation.y = wingAngle;
+        wings[1].rotation.y = -wingAngle;
+        beacon.color.setScalar(0.7 + Math.abs(Math.sin(idle * 5)) * 0.4);
       }
     }
   }
@@ -2066,6 +972,7 @@ export function createSpaceStationScene(): DiscoverySceneController {
       cameraRef = camera;
       ctxRef = ctx;
       isPortraitMode = ctx.isPortrait();
+      calm = wantsCalm();
 
       state = createSpaceStationState();
       // Mirror any previously earned Space Station stars into local logic state
@@ -2079,17 +986,19 @@ export function createSpaceStationScene(): DiscoverySceneController {
       }
 
       cameraRig = new SmartCameraRig();
-      lights = createStandardStudioLights(scene, disposal, 'space');
+      const rig = createStandardStudioLights(scene, disposal, 'cabin');
+      lights = rig;
+      followTheme(disposal, () => {
+        lampLevel.hemi = rig.hemi.intensity;
+        lampLevel.key = rig.key.intensity;
+      });
       particles = new BurstParticleSystem(scene, disposal);
 
       stationGroup = new THREE.Group();
       stationGroup.name = 'space-station-root';
       scene.add(stationGroup);
 
-      buildCabinShell(stationGroup);
-      buildCoreModule(stationGroup);
-      buildMannedModule(stationGroup);
-      buildCargoModule(stationGroup);
+      buildStationModules(stationGroup);
       rebuildAvatarIfNeeded(existingProgress);
 
       updateCameraTarget(true);
@@ -2144,7 +1053,7 @@ export function createSpaceStationScene(): DiscoverySceneController {
             const c = state.cargoCrates.find((cr) => cr.id === cid);
             if (c) {
               tempBurstPos.set(c.slotX, c.slotY, 0.2);
-              particles.spawnBurst(tempBurstPos, 12, [CRATE_COLORS[cid].main, 0xffffff], 'sparkle');
+              particles.spawnBurst(tempBurstPos, 12, [CRATE_SPARKS[cid], 0xffffff], 'sparkle');
             }
           }
         }
@@ -2184,9 +1093,9 @@ export function createSpaceStationScene(): DiscoverySceneController {
       const hits = raycaster.intersectObjects(interactables, true);
 
       for (const hit of hits) {
-        // Only match objects inside currently visible module or shared cabin
+        // Finger targets are never drawn, so what counts is whether the toy that owns them is showing.
         let visible = true;
-        let p: THREE.Object3D | null = hit.object;
+        let p: THREE.Object3D | null = hit.object.parent;
         while (p) {
           if (!p.visible) {
             visible = false;
@@ -2346,7 +1255,7 @@ export function createSpaceStationScene(): DiscoverySceneController {
           ctxRef?.audio.playSnap();
           if (c && particles) {
             tempBurstPos.set(c.slotX, c.slotY, 0.2);
-            particles.spawnBurst(tempBurstPos, 12, [CRATE_COLORS[c.id].main, 0xffffff], 'sparkle');
+            particles.spawnBurst(tempBurstPos, 12, [CRATE_SPARKS[c.id], 0xffffff], 'sparkle');
           }
           syncEarnedStars(res.newlyEarnedStars);
           activePointerMode = null;
@@ -2471,22 +1380,17 @@ export function createSpaceStationScene(): DiscoverySceneController {
     dispose() {
       particles?.dispose();
       particles = null;
-      earthTextures?.dispose();
-      earthTextures = null;
       avatarDisposal.disposeAll();
       botDisposal.disposeAll();
       disposal.disposeAll(sceneRef ?? undefined);
 
       interactables.length = 0;
-      sleepZzzOrbs.length = 0;
-      bubbleMeshes.length = 0;
-      foodBitePool.length = 0;
-      foodKindMats.clear();
-      radarButtons.length = 0;
-      radarPulseRings.length = 0;
-      auroraArcMats.length = 0;
+      snacks.length = 0;
+      waterBalls = [];
+      hatches = [];
       crateGroups.clear();
-      slotRingMats.clear();
+      slotRings.clear();
+      for (const id of SPACE_MODULES_ORDER) delete rooms[id];
 
       avatarHolder = null;
       avatarRig = null;
@@ -2494,37 +1398,16 @@ export function createSpaceStationScene(): DiscoverySceneController {
       builtAvatarKey = '';
       builtBotKey = '';
       stationGroup = null;
-      skyDomeMesh = null;
-      cabinInteriorLight = null;
-      leftHatchRingMat = null;
-      rightHatchRingMat = null;
-      leftHatchWheel = null;
-      rightHatchWheel = null;
-      leftPorthole = null;
-      rightPorthole = null;
-      coreGroup = null;
-      mannedGroup = null;
-      cargoGroup = null;
-      sleepStrapLeft = null;
-      sleepStrapRight = null;
-      sleepNightLightMat = null;
-      treadmillBeltMat = null;
-      bungeeStrapLeft = null;
-      bungeeStrapRight = null;
+      sky = null;
+      sleepNook = null;
+      treadmill = null;
       waterPouchGroup = null;
       foodPouchGroup = null;
-      foodBiteRoot = null;
-      radarSweepMesh = null;
-      radarDishGroup = null;
-      earthMesh = null;
-      earthCloudsMesh = null;
-      airlockIrisTop = null;
-      airlockIrisBottom = null;
-      airlockButtonMat = null;
-      miniSatelliteGroup = null;
-      satWingLeft = null;
-      satWingRight = null;
-      satBeaconMat = null;
+      snackShapes = null;
+      radar = null;
+      earth = null;
+      airlock = null;
+      satellite = null;
       cameraRig = null;
       lights = null;
       sceneRef = null;
