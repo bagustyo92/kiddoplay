@@ -645,6 +645,7 @@ export function buildCraftedWorldScenery(params: {
 
   const sphereGeo = tracker.trackGeo(new THREE.SphereGeometry(1, 14, 9));
   const puffGeo = tracker.trackGeo(new THREE.SphereGeometry(1, 10, 6));
+  const coconutGeo = tracker.trackGeo(new THREE.SphereGeometry(1, 7, 4));
   const hillGeo = tracker.trackGeo(
     new THREE.SphereGeometry(1, 22, 7, 0, Math.PI * 2, 0, Math.PI * 0.6)
   );
@@ -836,7 +837,7 @@ export function buildCraftedWorldScenery(params: {
         ]
       : [];
   const palmSegGeo =
-    kind === 'beach' ? tracker.trackGeo(new THREE.CylinderGeometry(0.24, 0.36, 1.5, 10)) : null;
+    kind === 'beach' ? tracker.trackGeo(new THREE.CylinderGeometry(0.24, 0.36, 1.5, 7, 1, true)) : null;
   const frondInnerGeo =
     kind === 'beach' ? tracker.trackGeo(new THREE.BoxGeometry(0.68, 0.1, 2.0)) : null;
   const frondTipGeo =
@@ -1235,7 +1236,7 @@ export function buildCraftedWorldScenery(params: {
           }
           for (let c = 0; c < 3; c++) {
             const ang = (c / 3) * Math.PI * 2;
-            const coco = new THREE.Mesh(puffGeo, coconutMat);
+            const coco = new THREE.Mesh(coconutGeo, coconutMat);
             coco.scale.setScalar(0.32);
             coco.position.set(px + Math.cos(ang) * 0.36, py - 0.12, Math.sin(ang) * 0.36);
             palm.add(coco);
