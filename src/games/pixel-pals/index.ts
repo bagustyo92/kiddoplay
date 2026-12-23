@@ -11,8 +11,8 @@ import { pixelWorldMusic } from './worldMusic';
 export const pixelPalsGame: MiniGameDefinition = {
   id: 'pixel-pals',
   title: 'Pixel Pals',
-  accentColor: '#FF5D8F',
-  cardGradient: 'linear-gradient(180deg, #FFE4F1 0%, #FFB3D1 52%, #AEE8FF 100%)',
+  accentColor: '#2A9D8F',
+  cardGradient: 'linear-gradient(180deg, #F3EFE8 0%, #CFE9E4 100%)',
   getStarsSummary(profile) {
     const earned = Object.values(profile.pixelPals.starsByLevel).reduce((sum, n) => sum + n, 0);
     return { earned, total: TOTAL_PIXEL_LEVELS * 3 };
@@ -29,26 +29,28 @@ export const pixelPalsGame: MiniGameDefinition = {
       cleanupCurrent = null;
     };
 
+    const closed = (opener: string) => () => {
+      closeModal = null;
+      ctx.container.querySelector<HTMLElement>(opener)?.focus({ preventScroll: true });
+    };
+
     const openMuseum = (worldId: WorldId) => {
       closeModal?.();
-      closeModal = openMuseumModal(ctx.profileId, worldId, () => {
-        closeModal = null;
-      });
+      closeModal = openMuseumModal(ctx.profileId, worldId, closed('.pp-museum-btn'));
     };
 
     const openBrushes = () => {
       closeModal?.();
-      closeModal = openBrushModal(ctx.profileId, () => {
-        closeModal = null;
-      });
+      closeModal = openBrushModal(ctx.profileId, closed('.pp-brush-btn'));
     };
 
-    const showShelf = (worldId: WorldId | null = null) => {
+    const showShelf = (worldId: WorldId | null = null, levelId: number | null = null) => {
       clearCurrent();
       cleanupCurrent = mountPixelWorldShelfView({
         container: ctx.container,
         profileId: ctx.profileId,
         initialWorldId: worldId,
+        initialLevelId: levelId,
         onSelectLevel: (levelId) => showPlay(levelId, false),
         onOpenMuseum: openMuseum,
         onOpenBrushes: openBrushes,
@@ -67,7 +69,7 @@ export const pixelPalsGame: MiniGameDefinition = {
         profileId: ctx.profileId,
         levelId,
         freshStart,
-        onBackToMap: (worldId) => showShelf(worldId),
+        onBackToMap: (worldId) => showShelf(worldId, levelId),
         onNextLevel: (nextId) => showPlay(nextId, false),
         onReplay: () => showPlay(levelId, true),
         onOpenBrushes: openBrushes,
