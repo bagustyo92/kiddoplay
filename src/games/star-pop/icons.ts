@@ -1,4 +1,8 @@
-import { drawShipModel } from './renderer';
+import { drawBossFace, drawDonutUfoBody, drawKingPuffBody } from './enemyArt';
+import { getShipById, getShotStyleById } from './hangar';
+import { paintShapes } from './shapes';
+import { drawShipModel } from './shipArt';
+import { starShotShapes } from './sprites';
 import { SvgPen } from './svgPen';
 import type { ShipConfig, ShipPerkId, ShotStyleId, StarPopWorldId } from './types';
 
@@ -263,16 +267,52 @@ export function shipPictureSvg(ship: ShipConfig, tilt = 0): string {
   let svg = shipCache.get(key);
   if (!svg) {
     const pen = new SvgPen();
-    drawShipModel(pen as unknown as CanvasRenderingContext2D, ship, 50, 52, 0.92, tilt, 0.3);
+    drawShipModel(pen as unknown as CanvasRenderingContext2D, ship, 50, 49, 0.92, tilt, 0.3);
     svg = `<svg viewBox="0 0 100 100" aria-hidden="true">${pen.markup}</svg>`;
     shipCache.set(key, svg);
   }
   return svg;
 }
 
+/** King Puff, a Donut UFO, the shots and the Star Rocket, drawn by the live playfield art. */
+function cardActorsSvg(): string {
+  const pen = new SvgPen();
+  const ctx = pen as unknown as CanvasRenderingContext2D;
+  const at = (x: number, y: number, turn: number, size: number, draw: () => void) => {
+    pen.save();
+    pen.translate(x, y);
+    pen.rotate(turn);
+    pen.scale(size, size);
+    draw();
+    pen.restore();
+  };
+
+  at(82, 74, -0.09, 0.58, () => {
+    drawKingPuffBody(ctx, 76, false, false);
+    drawBossFace(ctx, 0, 4, 21, 12.2, { mood: 'happy', hitFlash: 0, phase2: false }, 0, true);
+  });
+  at(280, 74, 0.12, 1.45, () => drawDonutUfoBody(ctx, 26, false, false, false));
+
+  const shots = [
+    [180, 88, 0.62, 'starlight'],
+    [138, 108, 0.46, 'bubble'],
+    [222, 108, 0.46, 'heart'],
+  ] as const;
+  for (const [x, y, size, id] of shots) {
+    const style = getShotStyleById(id);
+    at(x, y, 0, size, () => {
+      pen.translate(-24, -24);
+      paintShapes(ctx, starShotShapes(style.colors[0], style.outlineColor));
+    });
+  }
+
+  drawShipModel(ctx, getShipById('star-rocket'), 180, 158, 1.08, 0, 0.3);
+  return pen.markup;
+}
+
 /**
- * Hub card art (360x220, clipped rx=28): midnight space cockpit dial arena with chunky
- * outlined Star Rocket firing golden spread-stars at King Puff Cloud & Donut UFO.
+ * Hub card art (360x220, clipped rx=28): midnight cockpit dial arena with the Star Rocket
+ * firing at King Puff and a Donut UFO.
  */
 export function renderStarPopCardArtSvg(): string {
   const ticks: string[] = [];
@@ -319,71 +359,10 @@ export function renderStarPopCardArtSvg(): string {
         <circle cx="30" cy="108" r="2.5"/>
       </g>
 
-      <!-- King Puff Cloud Enemy (Top Left) -->
-      <g transform="translate(84 68) rotate(-5)">
-        <g fill="#FFFFFF" stroke="#1D2750" stroke-width="3.4">
-          <circle cx="-18" cy="6" r="15"/>
-          <circle cx="18" cy="6" r="15"/>
-          <circle cx="0" cy="-4" r="20"/>
-          <ellipse cx="0" cy="10" rx="26" ry="13"/>
-        </g>
-        <g fill="#FFFFFF">
-          <circle cx="-18" cy="6" r="13.5"/>
-          <circle cx="18" cy="6" r="13.5"/>
-          <circle cx="0" cy="-4" r="18.5"/>
-          <ellipse cx="0" cy="10" rx="24.5" ry="11.5"/>
-        </g>
-        <path d="M-12 -21L-15 -33L-5 -25L0 -35L5 -25L15 -33L12 -21Z" fill="#F7B32B" stroke="#7F4F00" stroke-width="2.6" stroke-linejoin="round"/>
-        <circle cx="-8" cy="3" r="3.4" fill="#1D2750"/>
-        <circle cx="8" cy="3" r="3.4" fill="#1D2750"/>
-        <circle cx="-7" cy="1.7" r="1.2" fill="#FFFFFF"/>
-        <circle cx="9" cy="1.7" r="1.2" fill="#FFFFFF"/>
-        <ellipse cx="-15" cy="8" rx="4.2" ry="2.5" fill="#FF8FA3"/>
-        <ellipse cx="15" cy="8" rx="4.2" ry="2.5" fill="#FF8FA3"/>
-        <path d="M-4 9Q0 14 4 9" fill="none" stroke="#1D2750" stroke-width="2.4" stroke-linecap="round"/>
-      </g>
-
-      <!-- Captain Donut UFO Enemy (Top Right) -->
-      <g transform="translate(274 72) rotate(7)">
-        <ellipse cx="0" cy="6" rx="34" ry="16" fill="#FF9A44" stroke="#7A3600" stroke-width="3.4"/>
-        <ellipse cx="0" cy="2" rx="28" ry="11" fill="#FF7EB6"/>
-        <circle cx="-16" cy="4" r="2.8" fill="#FFD93D"/>
-        <circle cx="0" cy="7" r="2.8" fill="#64DFDF"/>
-        <circle cx="16" cy="4" r="2.8" fill="#6BCB77"/>
-        <path d="M-16 -2A16 16 0 0 1 16 -2Z" fill="#A8F0FF" stroke="#1D2750" stroke-width="3" stroke-linejoin="round"/>
-        <circle cx="-5.5" cy="-8" r="2.8" fill="#1D2750"/>
-        <circle cx="5.5" cy="-8" r="2.8" fill="#1D2750"/>
-        <circle cx="-4.6" cy="-9" r="1" fill="#FFFFFF"/>
-        <circle cx="6.4" cy="-9" r="1" fill="#FFFFFF"/>
-        <path d="M-3.5 -3.5Q0 -0.5 3.5 -3.5" fill="none" stroke="#1D2750" stroke-width="2" stroke-linecap="round"/>
-      </g>
-
-      <!-- Outlined Spread-Star Shots + Confetti Pop -->
-      <g stroke="#7F4F00" stroke-width="2.2" stroke-linejoin="round">
-        <path d="M180 76L183.6 86.2L194.5 87L186.2 93.8L188.8 104.2L180 98.4L171.2 104.2L173.8 93.8L165.5 87L176.4 86.2Z" fill="#F7B32B"/>
-        <path d="M138 92L140.8 99.6L149 100.2L142.8 105.4L144.6 113.2L138 108.8L131.4 113.2L133.2 105.4L127 100.2L135.2 99.6Z" fill="#7BDFF2" stroke="#155E75"/>
-        <path d="M222 92L224.8 99.6L233 100.2L226.8 105.4L228.6 113.2L222 108.8L215.4 113.2L217.2 105.4L211 100.2L219.2 99.6Z" fill="#FF8FAB" stroke="#8C1443"/>
-      </g>
       <circle cx="198" cy="52" r="4.5" fill="#F7B32B"/>
       <circle cx="162" cy="48" r="4" fill="#64DFDF"/>
       <circle cx="212" cy="42" r="3.6" fill="#FF8FAB"/>
-
-      <!-- Hero Star Rocket (Bottom Center) -->
-      <g transform="translate(180 166)">
-        <path d="M-12 24Q0 50 12 24Z" fill="#F7B32B" stroke="#9E4A00" stroke-width="2.4" stroke-linejoin="round"/>
-        <path d="M-6 24Q0 39 6 24Z" fill="#FFF6CF"/>
-        <path d="M-19 5L-38 26L-15 24Z" fill="#C7352B" stroke="#1D2750" stroke-width="3.4" stroke-linejoin="round"/>
-        <path d="M19 5L38 26L15 24Z" fill="#C7352B" stroke="#1D2750" stroke-width="3.4" stroke-linejoin="round"/>
-        <path d="M0 -40C22 -24 25 4 19 26H-19C-25 4 -22 -24 0 -40Z" fill="#FFFDF7" stroke="#1D2750" stroke-width="3.8" stroke-linejoin="round"/>
-        <path d="M0 -40C10 -32 15 -22 17 -14H-17C-15 -22 -10 -32 0 -40Z" fill="#C7352B" stroke="#1D2750" stroke-width="3" stroke-linejoin="round"/>
-        <rect x="-17" y="16" width="34" height="7" rx="3" fill="#F7B32B" stroke="#7F4F00" stroke-width="2"/>
-        <circle cx="0" cy="-1" r="13.5" fill="#7BDFF2" stroke="#1D2750" stroke-width="3.2"/>
-        <circle cx="-4.8" cy="-2.5" r="2.8" fill="#1D2750"/>
-        <circle cx="4.8" cy="-2.5" r="2.8" fill="#1D2750"/>
-        <circle cx="-3.9" cy="-3.6" r="1.1" fill="#FFFFFF"/>
-        <circle cx="5.7" cy="-3.6" r="1.1" fill="#FFFFFF"/>
-        <path d="M-4.2 3.5Q0 7.6 4.2 3.5" fill="none" stroke="#1D2750" stroke-width="2.3" stroke-linecap="round"/>
-      </g>
+      ${cardActorsSvg()}
     </g>
   </svg>`;
 }

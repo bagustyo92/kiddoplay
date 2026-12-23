@@ -1,6 +1,7 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
+import { releaseBackdrop } from './backdrop';
 import { holdFocus } from './dialog';
 import { StarPopEngine } from './engine';
 import { getShipById, getShotStyleById } from './hangar';
@@ -651,6 +652,7 @@ export function mountStarPopPlayView({
   return () => {
     unmounted = true;
     cancelAnimationFrame(rafId);
+    releaseBackdrop();
     window.clearTimeout(toastTimer);
     releaseDialog?.();
     unsubStore();

@@ -12,7 +12,8 @@ import {
   SHOT_LABEL,
   shotIconSvg,
 } from './icons';
-import { drawShipModel, drawShotProjectile } from './renderer';
+import { drawShipModel } from './shipArt';
+import { drawShotProjectile } from './sprites';
 import type { ShipConfig, ShotStyleConfig } from './types';
 
 /** Seconds the test-chamber ship banks and fires after opening or picking an item, then settles. */
