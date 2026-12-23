@@ -1,69 +1,57 @@
+import { artFor } from './glyphs';
+import { e, g, l, p, r, starPath } from './glyphs/pen';
+import { pawnArt } from './pawn';
+
+const icon = (body: string): string => `<svg viewBox="0 0 32 32" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
+const line = (d: string, width = 3.4): string => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${width}"/>`;
+const solid = (d: string, width = 2.4): string => `<path d="${d}" fill="currentColor" stroke="currentColor" stroke-width="${width}"/>`;
+
+const SPEAKER = solid('M4.5 12.5 H9.5 L16 6.5 V25.5 L9.5 19.5 H4.5 Z');
+const TEETH = Array.from({ length: 8 }, (_, i) => `<rect x="13.2" y="2.6" width="5.6" height="7" rx="1.4" fill="currentColor" transform="rotate(${i * 45} 16 16)"/>`).join('');
+
+/** Control icons follow the text colour of the button they sit on. */
+export const CONTROLS = {
+  home: icon(solid('M4.5 15.5 L16 5 L27.5 15.5 M7.5 14 V26.5 H13 V19.5 H19 V26.5 H24.5 V14 L16 6.6 Z')),
+  back: icon(line('M20 6 L9.5 16 L20 26', 5)),
+  next: icon(solid('M10 5.5 L25.5 16 L10 26.5 Z', 3)),
+  replay: icon(line('M24.6 11 A10 10 0 1 0 26 17.4', 4) + solid('M27 4.5 V12.6 H18.9 Z', 1.6)),
+  close: icon(line('M8 8 L24 24 M24 8 L8 24', 5)),
+  soundOn: icon(SPEAKER + line('M20.6 12 C22.6 14.4 22.6 17.6 20.6 20 M24.8 8 C29 12.6 29 19.4 24.8 24', 2.8)),
+  soundOff: icon(SPEAKER + line('M21.5 12.5 L28.5 19.5 M28.5 12.5 L21.5 19.5', 3)),
+  gear: icon(`${TEETH}<path fill-rule="evenodd" fill="currentColor" d="M16 6.4 A9.6 9.6 0 1 0 16 25.6 A9.6 9.6 0 1 0 16 6.4 Z M16 12 A4 4 0 1 1 16 20 A4 4 0 1 1 16 12 Z"/>`),
+  tidy: icon(line('M25.5 4 L16.6 15.4', 3.4) + solid('M12.6 13.4 L19.4 18.8 L16.6 27.4 C11.4 27.6 7 25.4 4.6 21.4 C8.2 20 10.8 17.4 12.6 13.4 Z', 2) + '<path d="M9.4 21.4 L8.6 23.6 M13.4 22.6 L12.8 26" fill="none" stroke="var(--ll-surface)" stroke-width="1.8"/>'),
+} as const;
+
+const STAR = starPath(16, 17, 13.4, 6.4);
+
+/** A won star is gold and filled. A missing one is only an outline, so the two differ without colour. */
+export const star = (won = true): string =>
+  `<svg viewBox="0 0 32 32" class="ll-star" aria-hidden="true"><path d="${STAR}" fill="${won ? '#FFC23D' : 'none'}" stroke="${won ? '#8F6200' : 'currentColor'}" stroke-width="2.4" stroke-linejoin="round"/>${won ? '<path d="M9.6 14.2 L13.6 13.4" stroke="#FFF3C4" stroke-width="2.2" stroke-linecap="round"/>' : ''}</svg>`;
+
+export const starRow = (won: number): string => [1, 2, 3].map((i) => star(won >= i)).join('');
+
+const CARD_LINE = '#1F2F46';
+
+const boardTile = (x: number, y: number, size: number, band: string, face: string, art: string): string =>
+  g(
+    `translate(${x} ${y})`,
+    r(0, 7, size, size, 10, CARD_LINE), r(0, 0, size, size, 10, face, CARD_LINE, 4), p(`M2 ${size * 0.2} V10 C2 5 5 2 10 2 H${size - 10} C${size - 5} 2 ${size - 2} 5 ${size - 2} 10 V${size * 0.2} Z`, band), l(`M2 ${size * 0.2} H${size - 2}`, CARD_LINE, 3),
+    g(`translate(${size * 0.19} ${size * 0.28}) scale(${(size * 0.62) / 100})`, art)
+  );
+
+/** Hub card: the child's pawn walking over the same tiles, crests and die as the map inside. */
 export function renderLogicLandCardArtSvg(): string {
-  return `<svg viewBox="0 0 360 220" class="card-art-svg" aria-hidden="true">
-    <defs>
-      <linearGradient id="llCardSky" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#D8F3FF"/>
-        <stop offset="52%" stop-color="#EDE9FE"/>
-        <stop offset="100%" stop-color="#FEF3C7"/>
-      </linearGradient>
-    </defs>
-    <rect width="360" height="220" rx="28" fill="url(#llCardSky)"/>
-
-    <!-- Pastel Rainbow Arc -->
-    <path d="M44 196 A138 122 0 0 1 316 196" fill="none" stroke="#FF758F" stroke-width="12" stroke-linecap="round" opacity="0.4"/>
-    <path d="M58 196 A124 108 0 0 1 302 196" fill="none" stroke="#FACC15" stroke-width="12" stroke-linecap="round" opacity="0.45"/>
-    <path d="M72 196 A110 94 0 0 1 288 196" fill="none" stroke="#38BDF8" stroke-width="12" stroke-linecap="round" opacity="0.42"/>
-
-    <!-- Sunny Wonder Island Meadow -->
-    <ellipse cx="180" cy="204" rx="164" ry="52" fill="#4ADE80"/>
-    <ellipse cx="180" cy="214" rx="140" ry="38" fill="#22C55E"/>
-
-    <!-- 2x2 Logic Puzzle Tile Board Centerpiece -->
-    <g transform="translate(110, 44)">
-      <rect x="0" y="0" width="140" height="140" rx="24" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="4.5"/>
-      <!-- Top-left: Red Star -->
-      <rect x="12" y="12" width="54" height="54" rx="14" fill="#FFE4E6"/>
-      <polygon points="39,22 44,34 57,35 47,43 50,55 39,49 28,55 31,43 21,35 34,34" fill="#FF595E"/>
-      <!-- Top-right: Blue Music Note -->
-      <rect x="74" y="12" width="54" height="54" rx="14" fill="#CCFBF1"/>
-      <path d="M96 50 V28 L112 24 V44" fill="none" stroke="#0D9488" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="92" cy="50" r="6" fill="#0D9488"/>
-      <circle cx="108" cy="44" r="6" fill="#0D9488"/>
-      <!-- Bottom-left: Orange ABC Block -->
-      <rect x="12" y="74" width="54" height="54" rx="14" fill="#FFEDD5"/>
-      <text x="39" y="112" text-anchor="middle" font-size="30" font-weight="900" fill="#F97316" font-family="ui-rounded, 'SF Pro Rounded', sans-serif">A</text>
-      <!-- Bottom-right: Glowing ? Logic Slot -->
-      <rect x="74" y="74" width="54" height="54" rx="14" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="3" stroke-dasharray="6 5"/>
-      <text x="101" y="112" text-anchor="middle" font-size="32" font-weight="900" fill="#7C3AED" font-family="ui-rounded, 'SF Pro Rounded', sans-serif">?</text>
-    </g>
-
-    <!-- Left Floating Discovery Medallions: Globe & Palette -->
-    <g transform="translate(56, 86)">
-      <circle cx="0" cy="0" r="30" fill="#3B82F6" stroke="#FFFFFF" stroke-width="4"/>
-      <path d="M-16 -4 Q-4 -14 8 -6 Q16 2 8 14 Q-4 10 -16 6 Z" fill="#4ADE80"/>
-      <circle cx="10" cy="-12" r="6" fill="#4ADE80"/>
-    </g>
-    <g transform="translate(54, 152)">
-      <circle cx="0" cy="0" r="22" fill="#FFFDF7" stroke="#EC4899" stroke-width="3.5"/>
-      <circle cx="-7" cy="-6" r="5" fill="#EF4444"/>
-      <circle cx="6" cy="-7" r="5" fill="#FACC15"/>
-      <circle cx="8" cy="6" r="5" fill="#38BDF8"/>
-      <circle cx="-6" cy="7" r="5" fill="#22C55E"/>
-    </g>
-
-    <!-- Right Floating Discovery Medallions: 1-2-3 Crown & Golden Idea Bulb -->
-    <g transform="translate(304, 86)">
-      <circle cx="0" cy="0" r="30" fill="#FFD93D" stroke="#FFFFFF" stroke-width="4"/>
-      <path d="M-14 8 L-10 -10 L0 -1 L10 -10 L14 8 Z" fill="#FFFFFF" stroke="#D97706" stroke-width="2.5" stroke-linejoin="round"/>
-      <circle cx="0" cy="2" r="3" fill="#FF595E"/>
-    </g>
-    <g transform="translate(304, 152)">
-      <circle cx="0" cy="0" r="22" fill="#22C55E" stroke="#FFFFFF" stroke-width="3.5"/>
-      <polygon points="0,-11 11,9 -11,9" fill="#FEF08A" stroke="#15803D" stroke-width="2" stroke-linejoin="round"/>
-    </g>
-
-    <!-- Sparkles -->
-    <path d="M96 34 L99 24 L102 34 L112 37 L102 40 L99 50 L96 40 L86 37 Z" fill="#FACC15" stroke="#D97706" stroke-width="1.3"/>
-    <path d="M262 36 L265 28 L268 36 L276 39 L268 42 L265 50 L262 42 L254 39 Z" fill="#EC4899"/>
+  const crest = (glyph: string): string => artFor(glyph) ?? '';
+  return `<svg viewBox="0 0 360 220" class="card-art-svg" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+    ${r(0, 0, 360, 220, 0, '#BFE3D0')}
+    ${p('M0 0 H360 V54 C300 84 250 30 180 48 C110 66 60 30 0 60 Z', '#D3EEDF')}
+    ${l('M-10 176 H96 M96 176 H190 V150 H300 V66 H380', '#FFF8E8', 30)}
+    ${boardTile(-34, 122, 92, '#D8423A', '#FBE3E1', crest('🔢'))}
+    ${boardTile(84, 122, 92, '#1D86C6', '#DDEDF8', '')}
+    ${boardTile(202, 112, 92, '#D4438A', '#FAE3EE', crest('🎨'))}
+    ${boardTile(258, -4, 92, '#3C8F34', '#E2F0E0', crest('🌍'))}
+    ${g('translate(16 14) rotate(-8 40 40) scale(0.8)', crest('🎲'))}
+    ${e(130, 194, 40, 9, '#9DB9CE')}
+    ${g('translate(78 46) scale(1.06)', pawnArt('dino', 'happy'))}
   </svg>`;
 }

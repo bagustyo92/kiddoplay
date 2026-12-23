@@ -1,28 +1,21 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
 import type { LogicLabelLang, ProfileId } from '../../core/types';
-import { ICONS, renderAvatarSvg } from '../../ui/icons';
 import { evaluateNewLogicAchievements, getLogicAchievement } from './achievements';
-import { renderTokenSvg } from './artwork';
+import { renderBoard, type Cursor } from './boards';
 import { getLogicStage, getLogicWorld, TOTAL_LOGIC_LAND_STAGES } from './catalog';
+import { heldControl, holdFocus } from './dialog';
 import { LogicSessionEngine, type ActionOutcome } from './engine';
 import { generateMixAdventurePuzzles, generateStagePuzzles } from './generators';
+import { picture, pictureLine, plainTitle, shared } from './glyphs';
+import { chestArt, HAND } from './glyphs/signs';
+import { CONTROLS, star } from './icons';
 import { ALL_WONDER_TOY_IDS, getWonderToy, getWonderToyIdsForWorld } from './island';
 import { logicLandMusic } from './music';
-import {
-  resolveLabel,
-  type AudioCueSpec,
-  type ChoicePuzzle,
-  type ColorMixPuzzle,
-  type LogicPuzzle,
-  type MelodyPuzzle,
-  type OrderPuzzle,
-  type SlotBuilderPuzzle,
-  type SortPuzzle,
-  type SudokuPuzzle,
-  type SymmetryPuzzle,
-  type VisualToken,
-} from './types';
+import { renderPawn, type PawnMood } from './pawn';
+import { renderIsland, renderToy } from './toys';
+import { resolveLabel, type AudioCueSpec, type LogicPuzzle, type MelodyPuzzle } from './types';
+import { worldCrest, worldStyle } from './worlds';
 
 export interface LogicPlayViewOptions {
   container: HTMLElement;
@@ -53,7 +46,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
 
   opts.container.innerHTML = '';
   const root = document.createElement('div');
-  root.className = 'll-screen ll-play-screen';
+  root.className = 'll-root ll-play-screen';
   opts.container.appendChild(root);
 
   const timers: number[] = [];
@@ -72,11 +65,9 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
   let unmounted = false;
   let advancing = false;
   let melodyPlayingDemo = false;
-  let activeSortItemId: string | null = null;
-  let activePaintIdx = 1;
-  let activeSudokuCell: [number, number] | null = null;
-  let activeSlotId: string | null = null;
-  let buddyMood: 'idle' | 'happy' | 'oops' | 'dance' = 'idle';
+  const cursor: Cursor = { sortItemId: null, paintIdx: 1, sudokuCell: null, slotId: null };
+  let buddyMood: PawnMood = 'idle';
+  let releaseDialog: (() => void) | null = null;
   let lastAutoPlayedPuzzleId: string | null = null;
 
   // Stage Clear + Chest state
@@ -112,14 +103,11 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
         if (unmounted) return;
         audioManager.playAchievementUnlock();
         const toast = document.createElement('div');
-        toast.className = 'll-ach-toast';
-        toast.style.setProperty('--ach-accent', ach.accentColor);
+        toast.className = 'll-toast';
         toast.innerHTML = `
-          <span class="ll-ach-toast-icon">${ach.icon}</span>
-          <div class="ll-ach-toast-copy">
-            <span class="ll-ach-toast-kicker">🏆 ${effectiveLang === 'en' ? 'Achievement Unlocked!' : 'Piala Baru!'}</span>
-            <strong>${resolveLabel(ach.title, effectiveLang)}</strong>
-          </div>
+          <span class="ll-toast-pic">${picture(ach.icon)}</span>
+          <strong>${plainTitle(resolveLabel(ach.title, effectiveLang))}</strong>
+          <span class="ll-toast-cup">${picture('🏆')}</span>
         `;
         toastHost.appendChild(toast);
         spawnSparkleBurst(window.innerWidth * 0.5, 92, 16);
@@ -190,14 +178,6 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
     }, 260 + puzzle.sequence.length * puzzle.stepMs);
   };
 
-  const renderTokenCardInner = (token: VisualToken, lang: LogicLabelLang): string => {
-    const label = resolveLabel(token.label, lang);
-    return `
-      ${renderTokenSvg(token)}
-      ${label ? `<span class="ll-card-label">${label}</span>` : ''}
-    `;
-  };
-
   const syncContextForCurrentPuzzle = (puzzle: LogicPuzzle) => {
     const needsSilence =
       puzzle.worldId === 'music' ||
@@ -209,28 +189,28 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
     if (puzzle.kind === 'sort') {
       const snap = engine.getSnapshot().current;
       const remaining = puzzle.items.find((it) => !snap.sortedItemIds.includes(it.id));
-      activeSortItemId = remaining ? remaining.id : null;
+      cursor.sortItemId = remaining ? remaining.id : null;
     } else {
-      activeSortItemId = null;
+      cursor.sortItemId = null;
     }
 
     if (puzzle.kind === 'symmetry') {
-      activePaintIdx = 1;
+      cursor.paintIdx = 1;
     }
 
     if (puzzle.kind === 'sudoku') {
       const snap = engine.getSnapshot().current;
-      activeSudokuCell = findFirstEmptySudokuCell(snap.sudokuGrid);
+      cursor.sudokuCell = findFirstEmptySudokuCell(snap.sudokuGrid);
     } else {
-      activeSudokuCell = null;
+      cursor.sudokuCell = null;
     }
 
     if (puzzle.kind === 'slot-build') {
       const snap = engine.getSnapshot().current;
       const nextSlot = puzzle.slots.find((s) => !snap.filledSlots[s.id]);
-      activeSlotId = nextSlot ? nextSlot.id : null;
+      cursor.slotId = nextSlot ? nextSlot.id : null;
     } else {
-      activeSlotId = null;
+      cursor.slotId = null;
     }
   };
 
@@ -249,12 +229,9 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
     if (outcome.status === 'wrong') {
       buddyMood = 'oops';
       audioManager.playGentleBoing();
-      if (anchorEl) {
-        anchorEl.classList.remove('is-wobble');
-        void anchorEl.offsetWidth;
-        anchorEl.classList.add('is-wobble');
-      }
       render();
+      // The redraw replaced the pressed piece, so the shake goes on its successor.
+      if (anchorEl) stageHost.querySelector(heldControl(anchorEl))?.classList.add('is-wobble');
       const curPuzzle = engine.getSnapshot().current.puzzle;
       if (outcome.hintTriggered && curPuzzle.kind === 'melody') {
         schedule(() => playMelodyDemo(curPuzzle), 360);
@@ -285,12 +262,12 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
       const snap = engine.getSnapshot().current;
       if (snap.puzzle.kind === 'sort') {
         const rem = snap.puzzle.items.find((it) => !snap.sortedItemIds.includes(it.id));
-        activeSortItemId = rem ? rem.id : null;
+        cursor.sortItemId = rem ? rem.id : null;
       } else if (snap.puzzle.kind === 'sudoku') {
-        activeSudokuCell = findFirstEmptySudokuCell(snap.sudokuGrid);
+        cursor.sudokuCell = findFirstEmptySudokuCell(snap.sudokuGrid);
       } else if (snap.puzzle.kind === 'slot-build') {
         const nextSlot = snap.puzzle.slots.find((s) => !snap.filledSlots[s.id]);
-        activeSlotId = nextSlot ? nextSlot.id : null;
+        cursor.slotId = nextSlot ? nextSlot.id : null;
       }
       render();
       return;
@@ -377,888 +354,139 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
   };
 
   const renderBuddyOnly = () => {
-    const buddyEl = stageHost.querySelector('.ll-buddy-float');
+    const buddyEl = stageHost.querySelector('.ll-buddy');
     if (buddyEl) {
-      buddyEl.className = `ll-buddy-float is-${buddyMood}`;
+      buddyEl.className = `ll-buddy is-${buddyMood}`;
+      buddyEl.innerHTML = renderPawn(opts.profileId, buddyMood);
     }
   };
 
-  // ============================================================
-  // BOARD RENDERERS FOR ALL 8 MULTI-TACTILE PUZZLE KINDS
-  // ============================================================
+  /** Points the cursor at the next open piece before the board is drawn. */
+  const settleCursor = () => {
+    const snap = engine.getSnapshot().current;
+    const puzzle = snap.puzzle;
+    if (puzzle.kind === 'sort' && !cursor.sortItemId) {
+      cursor.sortItemId = puzzle.items.find((it) => !snap.sortedItemIds.includes(it.id))?.id ?? null;
+    } else if (puzzle.kind === 'sudoku' && !cursor.sudokuCell) {
+      cursor.sudokuCell = findFirstEmptySudokuCell(snap.sudokuGrid);
+    } else if (puzzle.kind === 'slot-build' && (!cursor.slotId || snap.filledSlots[cursor.slotId])) {
+      cursor.slotId = puzzle.slots.find((s) => !snap.filledSlots[s.id])?.id ?? null;
+    }
+  };
 
-  const renderChoiceBoard = (
-    p: ChoicePuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current'],
-    lang: LogicLabelLang
-  ): string => {
-    const showHint = snap.hintLevel >= 2;
-
-    let promptHtml = '';
-    if (p.layout === 'odd-one-out') {
-      promptHtml = `<div class="ll-prompt-pill-only">🔍 ≠</div>`;
-    } else if (p.layout === 'pattern') {
-      promptHtml = `
-        <div class="ll-pattern-strip">
-          ${p.promptTokens
-            .map((t, i) => `<div class="ll-pattern-cell ${i === p.promptTokens.length - 1 && t.glyph === '?' ? 'is-question' : ''}">${renderTokenSvg(t)}</div>`)
-            .join('')}
-        </div>
-      `;
-    } else if (p.layout === 'matrix-2x2') {
-      promptHtml = `
-        <div class="ll-matrix-2x2">
-          ${p.promptTokens
-            .map((t) => `<div class="ll-matrix-cell ${t.glyph === '?' ? 'is-question' : ''}">${renderTokenSvg(t)}</div>`)
-            .join('')}
-        </div>
-      `;
-    } else if (p.layout === 'pair-arrow') {
-      const op = p.promptMeta?.operator ?? '→';
-      promptHtml = `
-        <div class="ll-pair-stage">
-          <div class="ll-hero-card">${renderTokenCardInner(p.promptTokens[0], lang)}</div>
-          <span class="ll-pair-op">${op}</span>
-          <div class="ll-question-box">?</div>
-        </div>
-      `;
-    } else if (p.layout === 'balance') {
-      const tilt = p.promptMeta?.tilt ?? 'level';
-      const left = p.promptMeta?.leftTokens ?? [];
-      const right = p.promptMeta?.rightTokens ?? [];
-      const hintCap = resolveLabel(p.promptMeta?.highlightHintText, lang);
-      promptHtml = `
-        <div class="ll-balance-stage">
-          ${hintCap ? `<div class="ll-sub-caption">${hintCap}</div>` : ''}
-          <div class="ll-seesaw is-${tilt}">
-            <div class="ll-pan ll-pan-left">
-              ${left.map((t) => `<div class="ll-pan-token">${renderTokenCardInner(t, lang)}</div>`).join('')}
-            </div>
-            <div class="ll-beam"></div>
-            <div class="ll-pan ll-pan-right">
-              ${right.map((t) => `<div class="ll-pan-token">${renderTokenCardInner(t, lang)}</div>`).join('')}
-            </div>
-          </div>
-          <div class="ll-fulcrum">▲</div>
-        </div>
-      `;
-    } else if (p.layout === 'magic-sum') {
-      const vals = p.promptMeta?.gridValues ?? [1, 1, 1, null];
-      const rSums = p.promptMeta?.rowSums ?? [2, 2];
-      const cSums = p.promptMeta?.colSums ?? [2, 2];
-      promptHtml = `
-        <div class="ll-magic-sum-grid">
-          <div class="ll-ms-cell">${vals[0]}</div>
-          <div class="ll-ms-cell">${vals[1]}</div>
-          <div class="ll-ms-sum">= ${rSums[0]}</div>
-          <div class="ll-ms-cell">${vals[2]}</div>
-          <div class="ll-ms-cell is-question">?</div>
-          <div class="ll-ms-sum">= ${rSums[1]}</div>
-          <div class="ll-ms-sum">=${cSums[0]}</div>
-          <div class="ll-ms-sum">=${cSums[1]}</div>
-          <div class="ll-ms-corner">✨</div>
-        </div>
-      `;
-    } else if (p.layout === 'sound') {
-      const icon = p.promptMeta?.audioCue?.icon ?? '🎵';
-      promptHtml = `
-        <button type="button" class="ll-sound-hero-btn" aria-label="Play Sound">
-          <span class="ll-sound-wave"></span>
-          <span class="ll-sound-icon">🔊</span>
-          <span class="ll-sound-motif">${icon}</span>
+  const chestHtml = (taps: number, lang: 'id' | 'en'): string => `
+    <div class="ll-win">
+      <div class="ll-dialog ll-chest-dialog" role="dialog" aria-modal="true" aria-label="${lang === 'en' ? 'Surprise Chest' : 'Peti Kejutan'}" tabindex="-1">
+        <button type="button" class="ll-chest is-tap-${taps}" aria-label="Open chest, ${3 - taps}">
+          ${shared(`chest/${taps}`, chestArt(taps), '-4 -26 128 134')}
+          <span class="ll-hand">${shared('hand', HAND)}</span>
         </button>
-      `;
-    } else {
-      // hero / twin / hidden-shape
-      const hintCap = resolveLabel(p.promptMeta?.highlightHintText, lang);
-      promptHtml = `
-        <div class="ll-hero-wrap">
-          ${hintCap ? `<div class="ll-sub-caption">${hintCap}</div>` : ''}
-          <div class="ll-hero-card is-large">${renderTokenCardInner(p.promptTokens[0], lang)}</div>
-        </div>
-      `;
-    }
-
-    const colClass = p.options.length === 2 ? 'cols-2' : p.options.length === 3 ? 'cols-3' : 'cols-4';
-    return `
-      <div class="ll-board ll-board-choice">
-        <div class="ll-prompt-zone">${promptHtml}</div>
-        <div class="ll-choices-grid ${colClass}">
-          ${p.options
-            .map((opt) => {
-              const dimmed = snap.dimmedOptionIds.includes(opt.id);
-              const isHintTarget = showHint && opt.id === p.correctOptionId;
-              const isSolvedTarget = snap.solved && opt.id === p.correctOptionId;
-              return `
-                <button
-                  type="button"
-                  class="ll-choice-card ${dimmed ? 'is-dimmed' : ''} ${isHintTarget ? 'is-hint-glow' : ''} ${isSolvedTarget ? 'is-correct-pop' : ''}"
-                  data-choice-id="${opt.id}"
-                  ${dimmed || snap.solved ? 'disabled' : ''}
-                >
-                  ${renderTokenCardInner(opt.token, lang)}
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
+        <div class="ll-knocks" aria-hidden="true">${[0, 1, 2].map((i) => star(taps > i)).join('')}</div>
       </div>
-    `;
-  };
+    </div>`;
 
-  const renderSortBoard = (
-    p: SortPuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current'],
-    lang: LogicLabelLang
-  ): string => {
-    const remaining = p.items.filter((it) => !snap.sortedItemIds.includes(it.id));
-    if (!activeSortItemId && remaining.length > 0) {
-      activeSortItemId = remaining[0].id;
-    }
-    const activeItem = remaining.find((it) => it.id === activeSortItemId) ?? remaining[0] ?? null;
-    const showHint = snap.hintLevel >= 2;
-
-    return `
-      <div class="ll-board ll-board-sort">
-        <div class="ll-buckets-row buckets-${p.buckets.length}">
-          ${p.buckets
-            .map((b) => {
-              const countInBucket = p.items.filter(
-                (it) => it.bucketId === b.id && snap.sortedItemIds.includes(it.id)
-              ).length;
-              const isHintBucket = showHint && activeItem && activeItem.bucketId === b.id;
-              return `
-                <button
-                  type="button"
-                  class="ll-bucket-zone ${isHintBucket ? 'is-hint-glow' : ''}"
-                  data-bucket-id="${b.id}"
-                  style="--bucket-color: ${b.color}"
-                >
-                  <div class="ll-bucket-badge">${renderTokenCardInner(b.token, lang)}</div>
-                  <div class="ll-bucket-count">${'★'.repeat(countInBucket)}</div>
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-
-        <div class="ll-sort-tray">
-          ${p.items
-            .map((it) => {
-              const done = snap.sortedItemIds.includes(it.id);
-              const isSelected = !done && activeItem?.id === it.id;
-              return `
-                <button
-                  type="button"
-                  class="ll-sort-item ${done ? 'is-sorted-gone' : ''} ${isSelected ? 'is-selected' : ''}"
-                  data-sort-item="${it.id}"
-                  ${done ? 'disabled' : ''}
-                >
-                  ${renderTokenCardInner(it.token, lang)}
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    `;
-  };
-
-  const renderOrderBoard = (
-    p: OrderPuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current'],
-    lang: LogicLabelLang
-  ): string => {
-    const showHint = snap.hintLevel >= 2;
-    const nextExpectedId = p.correctOrderIds[snap.orderedIds.length];
-
-    return `
-      <div class="ll-board ll-board-order">
-        <div class="ll-order-slots">
-          ${p.correctOrderIds
-            .map((_, idx) => {
-              const placedId = snap.orderedIds[idx];
-              const placedToken = placedId ? p.items.find((it) => it.id === placedId) : null;
-              const isNext = idx === snap.orderedIds.length;
-              return `
-                <div class="ll-order-slot ${placedToken ? 'is-filled' : ''} ${isNext ? 'is-active-slot' : ''}">
-                  <span class="ll-slot-index">${idx + 1}</span>
-                  ${placedToken ? renderTokenCardInner(placedToken, lang) : `<span class="ll-slot-q">?</span>`}
-                </div>
-                ${idx < p.correctOrderIds.length - 1 ? `<span class="ll-order-arrow">${p.directionIcon}</span>` : ''}
-              `;
-            })
-            .join('')}
-        </div>
-
-        <div class="ll-order-tray">
-          ${p.items
-            .map((it) => {
-              const used = snap.orderedIds.includes(it.id);
-              const isHint = showHint && !used && it.id === nextExpectedId;
-              return `
-                <button
-                  type="button"
-                  class="ll-order-item ${used ? 'is-used' : ''} ${isHint ? 'is-hint-glow' : ''}"
-                  data-order-item="${it.id}"
-                  ${used || snap.solved ? 'disabled' : ''}
-                >
-                  ${renderTokenCardInner(it, lang)}
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    `;
-  };
-
-  const renderMixBoard = (
-    p: ColorMixPuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current'],
-    lang: LogicLabelLang
-  ): string => {
-    const showHint = snap.hintLevel >= 2;
-    const validSources = [p.sourceColors[0].id, p.sourceColors[1].id];
-
-    const cauldronColor =
-      snap.solved
-        ? p.targetColor.color
-        : p.mode === 'reverse' && snap.selectedMixIds.length === 1
-          ? p.palette.find((c) => c.id === snap.selectedMixIds[0])?.color ?? '#E2E8F0'
-          : '#E2E8F0';
-
-    const equationHtml =
-      p.mode === 'forward'
-        ? `
-          <div class="ll-mix-eq">
-            <div class="ll-paint-drop" style="background: ${p.sourceColors[0].color}"></div>
-            <span class="ll-mix-op">+</span>
-            <div class="ll-paint-drop" style="background: ${p.sourceColors[1].color}"></div>
-            <span class="ll-mix-op">=</span>
-            <div class="ll-cauldron ${snap.solved ? 'is-mixed' : ''}" style="--cauldron-color: ${cauldronColor}">
-              <span>${snap.solved ? '✨' : '?'}</span>
-            </div>
-          </div>
-        `
-        : `
-          <div class="ll-mix-eq">
-            <div class="ll-paint-slot ${snap.selectedMixIds[0] ? 'is-filled' : ''}" style="background: ${
-              snap.selectedMixIds[0]
-                ? p.palette.find((c) => c.id === snap.selectedMixIds[0])?.color ?? '#F1F5F9'
-                : '#F1F5F9'
-            }">${snap.selectedMixIds[0] ? '' : '?'}</div>
-            <span class="ll-mix-op">+</span>
-            <div class="ll-paint-slot ${snap.selectedMixIds[1] ? 'is-filled' : ''}" style="background: ${
-              snap.selectedMixIds[1]
-                ? p.palette.find((c) => c.id === snap.selectedMixIds[1])?.color ?? '#F1F5F9'
-                : '#F1F5F9'
-            }">${snap.selectedMixIds[1] ? '' : '?'}</div>
-            <span class="ll-mix-op">=</span>
-            <div class="ll-cauldron is-target" style="--cauldron-color: ${p.targetColor.color}">
-              <span>🎨</span>
-            </div>
-          </div>
-        `;
-
-    return `
-      <div class="ll-board ll-board-mix">
-        ${equationHtml}
-        <div class="ll-mix-palette">
-          ${p.palette
-            .map((opt) => {
-              const dimmed = snap.dimmedOptionIds.includes(opt.id);
-              const picked = snap.selectedMixIds.includes(opt.id);
-              const isHint =
-                showHint &&
-                ((p.mode === 'forward' && opt.id === p.targetColor.id) ||
-                  (p.mode === 'reverse' && validSources.includes(opt.id) && !picked));
-              const caption = resolveLabel(opt.label, lang);
-              return `
-                <button
-                  type="button"
-                  class="ll-paint-bucket-btn ${dimmed ? 'is-dimmed' : ''} ${picked ? 'is-picked' : ''} ${isHint ? 'is-hint-glow' : ''}"
-                  data-mix-id="${opt.id}"
-                  ${dimmed || picked || snap.solved ? 'disabled' : ''}
-                >
-                  <span class="ll-swatch-circle" style="background: ${opt.color}"></span>
-                  ${caption ? `<span class="ll-card-label">${caption}</span>` : ''}
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    `;
-  };
-
-  const renderMelodyBoard = (
-    p: MelodyPuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current']
-  ): string => {
-    const showHint = snap.hintLevel >= 2;
-    const nextExpectedKey = p.sequence[snap.melodyInputIds.length];
-
-    return `
-      <div class="ll-board ll-board-melody">
-        <div class="ll-melody-top">
-          <button type="button" class="ll-replay-melody-btn" aria-label="Play Melody Again">
-            <span>🔊</span>
-            <span>🎵</span>
-          </button>
-          <div class="ll-melody-dots">
-            ${p.sequence
-              .map((_, i) => {
-                const done = i < snap.melodyInputIds.length;
-                const active = i === snap.melodyInputIds.length;
-                return `<span class="ll-melody-dot ${done ? 'is-done' : ''} ${active ? 'is-active' : ''}"></span>`;
-              })
-              .join('')}
-          </div>
-        </div>
-
-        <div class="ll-keys-stage is-${p.instrumentMode}">
-          ${p.keys
-            .map((k, idx) => {
-              const isHint = showHint && k.id === nextExpectedKey;
-              const heightPct = p.instrumentMode === 'xylophone' ? 100 - idx * 8 : 100;
-              return `
-                <button
-                  type="button"
-                  class="ll-music-key ${isHint ? 'is-hint-glow' : ''}"
-                  data-melody-key="${k.id}"
-                  style="--key-color: ${k.color}; --key-h: ${heightPct}%;"
-                  ${snap.solved ? 'disabled' : ''}
-                >
-                  <span class="ll-key-dot"></span>
-                  <span class="ll-key-label">${k.noteLabel}</span>
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    `;
-  };
-
-  const renderSymmetryBoard = (
-    p: SymmetryPuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current']
-  ): string => {
-    const showHint = snap.hintLevel >= 2;
-    // Find one unpainted target cell for hint shimmer
-    let hintCell: [number, number] | null = null;
-    if (showHint) {
-      outer: for (let r = 0; r < p.rows; r++) {
-        for (let c = 0; c < p.cols; c++) {
-          if (p.mode === 'mirror' && c < p.cols / 2) continue;
-          if (p.targetGrid[r][c] > 0 && snap.symmetryGrid[r][c] !== p.targetGrid[r][c]) {
-            hintCell = [r, c];
-            break outer;
-          }
-        }
-      }
-    }
-
-    const paletteBar =
-      p.palette.length > 1
-        ? `
-          <div class="ll-sym-palette">
-            ${p.palette
-              .map(
-                (hex, i) => `
-                  <button
-                    type="button"
-                    class="ll-sym-swatch ${activePaintIdx === i + 1 ? 'is-active' : ''}"
-                    data-sym-color="${i + 1}"
-                    style="background: ${hex}"
-                    aria-label="Color ${i + 1}"
-                  ></button>
-                `
-              )
-              .join('')}
-          </div>
-        `
-        : '';
-
-    if (p.mode === 'mirror') {
-      return `
-        <div class="ll-board ll-board-symmetry">
-          <div class="ll-mirror-wrap" style="--grid-cols: ${p.cols}">
-            <div class="ll-mirror-axis" aria-hidden="true"></div>
-            <div class="ll-sym-grid" style="grid-template-columns: repeat(${p.cols}, 1fr)">
-              ${snap.symmetryGrid
-                .map((row, r) =>
-                  row
-                    .map((val, c) => {
-                      const locked = c < p.cols / 2;
-                      const hex = val > 0 ? p.palette[val - 1] : '';
-                      const isHint = hintCell && hintCell[0] === r && hintCell[1] === c;
-                      const hintHex = isHint ? p.palette[p.targetGrid[r][c] - 1] : '';
-                      return `
-                        <button
-                          type="button"
-                          class="ll-sym-cell ${locked ? 'is-locked' : 'is-editable'} ${isHint ? 'is-hint-glow' : ''}"
-                          data-sym-r="${r}"
-                          data-sym-c="${c}"
-                          style="${hex ? `background: ${hex};` : ''}"
-                          ${locked || snap.solved ? 'disabled' : ''}
-                        >
-                          ${isHint ? `<span class="ll-sym-hint-dot" style="background: ${hintHex}"></span>` : ''}
-                        </button>
-                      `;
-                    })
-                    .join('')
-                )
-                .join('')}
-            </div>
-          </div>
-          ${paletteBar}
-        </div>
-      `;
-    }
-
-    // Mosaic Copy mode: reference on left, canvas on right
-    return `
-      <div class="ll-board ll-board-symmetry is-mosaic">
-        <div class="ll-mosaic-pair">
-          <div class="ll-mosaic-box is-ref">
-            <div class="ll-sym-grid" style="grid-template-columns: repeat(${p.cols}, 1fr)">
-              ${p.referenceGrid
-                .map((row) =>
-                  row
-                    .map((val) => {
-                      const hex = val > 0 ? p.palette[val - 1] : '';
-                      return `<div class="ll-sym-cell is-locked" style="${hex ? `background: ${hex};` : ''}"></div>`;
-                    })
-                    .join('')
-                )
-                .join('')}
-            </div>
-          </div>
-          <span class="ll-mosaic-arrow">→</span>
-          <div class="ll-mosaic-box is-canvas">
-            <div class="ll-sym-grid" style="grid-template-columns: repeat(${p.cols}, 1fr)">
-              ${snap.symmetryGrid
-                .map((row, r) =>
-                  row
-                    .map((val, c) => {
-                      const hex = val > 0 ? p.palette[val - 1] : '';
-                      const isHint = hintCell && hintCell[0] === r && hintCell[1] === c;
-                      const hintHex = isHint ? p.palette[p.targetGrid[r][c] - 1] : '';
-                      return `
-                        <button
-                          type="button"
-                          class="ll-sym-cell is-editable ${isHint ? 'is-hint-glow' : ''}"
-                          data-sym-r="${r}"
-                          data-sym-c="${c}"
-                          style="${hex ? `background: ${hex};` : ''}"
-                          ${snap.solved ? 'disabled' : ''}
-                        >
-                          ${isHint ? `<span class="ll-sym-hint-dot" style="background: ${hintHex}"></span>` : ''}
-                        </button>
-                      `;
-                    })
-                    .join('')
-                )
-                .join('')}
-            </div>
-          </div>
-        </div>
-        ${paletteBar}
-      </div>
-    `;
-  };
-
-  const renderSudokuBoard = (
-    p: SudokuPuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current']
-  ): string => {
-    if (!activeSudokuCell) {
-      activeSudokuCell = findFirstEmptySudokuCell(snap.sudokuGrid);
-    }
-    const showHint = snap.hintLevel >= 2;
-    const hintSymIdx =
-      showHint && activeSudokuCell ? p.solutionGrid[activeSudokuCell[0]][activeSudokuCell[1]] : -1;
-
-    return `
-      <div class="ll-board ll-board-sudoku">
-        <div class="ll-sudoku-grid size-${p.size}" style="grid-template-columns: repeat(${p.size}, 1fr)">
-          ${snap.sudokuGrid
-            .map((row, r) =>
-              row
-                .map((symIdx, c) => {
-                  const locked = p.initialGrid[r][c] !== -1;
-                  const isActive =
-                    activeSudokuCell !== null && activeSudokuCell[0] === r && activeSudokuCell[1] === c;
-                  const filled = symIdx !== -1;
-                  return `
-                    <button
-                      type="button"
-                      class="ll-sudoku-cell ${locked ? 'is-locked' : 'is-editable'} ${isActive ? 'is-selected' : ''} ${filled && !locked ? 'is-placed' : ''}"
-                      data-sud-r="${r}"
-                      data-sud-c="${c}"
-                      ${locked || snap.solved ? 'disabled' : ''}
-                    >
-                      ${filled ? renderTokenSvg(p.symbols[symIdx]) : `<span class="ll-slot-q">?</span>`}
-                    </button>
-                  `;
-                })
-                .join('')
-            )
-            .join('')}
-        </div>
-
-        <div class="ll-sudoku-tray">
-          ${p.symbols
-            .map(
-              (sym, idx) => `
-                <button
-                  type="button"
-                  class="ll-sudoku-tile ${hintSymIdx === idx ? 'is-hint-glow' : ''}"
-                  data-sud-sym="${idx}"
-                  ${snap.solved ? 'disabled' : ''}
-                >
-                  ${renderTokenSvg(sym)}
-                </button>
-              `
-            )
-            .join('')}
-        </div>
-      </div>
-    `;
-  };
-
-  const renderSlotBuilderBoard = (
-    p: SlotBuilderPuzzle,
-    snap: ReturnType<LogicSessionEngine['getSnapshot']>['current'],
-    lang: LogicLabelLang
-  ): string => {
-    if (!activeSlotId || snap.filledSlots[activeSlotId]) {
-      const next = p.slots.find((s) => !snap.filledSlots[s.id]);
-      activeSlotId = next ? next.id : null;
-    }
-    const activeSlot = p.slots.find((s) => s.id === activeSlotId) ?? null;
-    const usedTileIds = new Set(Object.values(snap.filledSlots));
-    const showHint = snap.hintLevel >= 2;
-
-    let stageBody = '';
-    if (p.variant === 'word') {
-      stageBody = `
-        <div class="ll-word-stage">
-          <div class="ll-hero-card">${renderTokenCardInner(p.heroToken, lang)}</div>
-          <div class="ll-word-slots">
-            ${p.slots
-              .map((slot) => {
-                const placedTileId = snap.filledSlots[slot.id];
-                const placedTile = placedTileId ? p.tiles.find((t) => t.id === placedTileId) : null;
-                const isActive = activeSlot?.id === slot.id;
-                return `
-                  <button
-                    type="button"
-                    class="ll-word-slot ${placedTile ? 'is-filled' : ''} ${isActive ? 'is-active-slot' : ''}"
-                    data-slot-id="${slot.id}"
-                  >
-                    ${placedTile ? renderTokenSvg(placedTile.token) : `<span class="ll-slot-q">?</span>`}
-                  </button>
-                `;
-              })
-              .join('')}
-          </div>
-        </div>
-      `;
-    } else if (p.variant === 'tangram') {
-      stageBody = `
-        <div class="ll-tangram-stage">
-          <div class="ll-tangram-ref">${renderTokenCardInner(p.heroToken, lang)}</div>
-          <div class="ll-tangram-canvas">
-            ${p.slots
-              .map((slot) => {
-                const placedTileId = snap.filledSlots[slot.id];
-                const placedTile = placedTileId ? p.tiles.find((t) => t.id === placedTileId) : null;
-                const isActive = activeSlot?.id === slot.id;
-                return `
-                  <button
-                    type="button"
-                    class="ll-tangram-slot ${placedTile ? 'is-filled' : ''} ${isActive ? 'is-active-slot' : ''}"
-                    data-slot-id="${slot.id}"
-                    style="left: ${slot.xPct ?? 50}%; top: ${slot.yPct ?? 50}%; width: ${slot.sizePct ?? 36}%; height: ${slot.sizePct ?? 36}%;"
-                  >
-                    ${placedTile ? renderTokenSvg(placedTile.token) : slot.hintToken ? renderTokenSvg(slot.hintToken) : '?'}
-                  </button>
-                `;
-              })
-              .join('')}
-          </div>
-        </div>
-      `;
-    } else {
-      // Flag painter!
-      const orient = p.flagOrientation ?? 'horizontal';
-      const flagName = resolveLabel(p.heroToken.label, lang === 'off' ? 'id' : lang);
-      if (orient === 'japan-circle') {
-        const bgSlot = p.slots[0];
-        const circleSlot = p.slots[1];
-        const bgTile = snap.filledSlots[bgSlot.id]
-          ? p.tiles.find((t) => t.id === snap.filledSlots[bgSlot.id])
-          : null;
-        const cTile = snap.filledSlots[circleSlot.id]
-          ? p.tiles.find((t) => t.id === snap.filledSlots[circleSlot.id])
-          : null;
-        stageBody = `
-          <div class="ll-flag-build-stage">
-            <div class="ll-flag-ref-mini">
-              ${renderTokenSvg(p.heroToken)}
-              ${flagName ? `<span>${flagName}</span>` : ''}
-            </div>
-            <div class="ll-flag-canvas is-japan">
-              <button
-                type="button"
-                class="ll-flag-bg-slot ${activeSlot?.id === bgSlot.id ? 'is-active-slot' : ''}"
-                data-slot-id="${bgSlot.id}"
-                style="background: ${bgTile?.token.color ?? '#E2E8F0'}"
-              >${bgTile ? '' : '1'}</button>
-              <button
-                type="button"
-                class="ll-flag-circle-slot ${activeSlot?.id === circleSlot.id ? 'is-active-slot' : ''}"
-                data-slot-id="${circleSlot.id}"
-                style="background: ${cTile?.token.color ?? '#CBD5E1'}"
-              >${cTile ? '' : '2'}</button>
-            </div>
-          </div>
-        `;
-      } else {
-        stageBody = `
-          <div class="ll-flag-build-stage">
-            <div class="ll-flag-ref-mini">
-              ${renderTokenSvg(p.heroToken)}
-              ${flagName ? `<span>${flagName}</span>` : ''}
-            </div>
-            <div class="ll-flag-canvas is-${orient}">
-              ${p.slots
-                .map((slot, idx) => {
-                  const placedTileId = snap.filledSlots[slot.id];
-                  const placedTile = placedTileId ? p.tiles.find((t) => t.id === placedTileId) : null;
-                  const isActive = activeSlot?.id === slot.id;
-                  return `
-                    <button
-                      type="button"
-                      class="ll-flag-stripe-slot ${placedTile ? 'is-filled' : ''} ${isActive ? 'is-active-slot' : ''}"
-                      data-slot-id="${slot.id}"
-                      style="background: ${placedTile?.token.color ?? '#E2E8F0'}"
-                    >
-                      ${placedTile ? '' : `<span>${idx + 1}</span>`}
-                    </button>
-                  `;
-                })
-                .join('')}
-            </div>
-          </div>
-        `;
-      }
-    }
-
-    return `
-      <div class="ll-board ll-board-slot-build">
-        ${stageBody}
-        <div class="ll-slot-tiles">
-          ${p.tiles
-            .map((tile) => {
-              const used = usedTileIds.has(tile.id);
-              const isHint = showHint && !used && activeSlot && tile.matchKey === activeSlot.expectedTileId;
-              return `
-                <button
-                  type="button"
-                  class="ll-slot-tile ${used ? 'is-used' : ''} ${isHint ? 'is-hint-glow' : ''}"
-                  data-tile-id="${tile.id}"
-                  ${used || snap.solved ? 'disabled' : ''}
-                >
-                  ${renderTokenSvg(tile.token)}
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    `;
-  };
-
-  // ============================================================
-  // VICTORY & 3-TAP SURPRISE CHEST OVERLAY
-  // ============================================================
-  const renderVictoryOverlay = (lang: LogicLabelLang): string => {
+  const renderVictory = (lang: LogicLabelLang): string => {
     if (!victoryState) return '';
-    const effLang = lang === 'off' ? 'id' : lang;
+    const v = victoryState;
+    const spoken = lang === 'off' ? 'id' : lang;
+
+    if (v.chestTriggered && v.chestTaps < 3 && v.unlockedToyId) return chestHtml(v.chestTaps, spoken);
+
+    const toy = v.chestTriggered && v.unlockedToyId ? getWonderToy(v.unlockedToyId) : null;
+    const isLast = !isMix && !(stageDef !== null && stageDef.stageId < TOTAL_LOGIC_LAND_STAGES);
     const balloons = ['🎈', '⭐', '🎈', '🌟', '🎈'];
-
-    // If Surprise Chest is active and not yet opened (< 3 taps), show the 3-Tap Chest first!
-    if (victoryState.chestTriggered && victoryState.chestTaps < 3 && victoryState.unlockedToyId) {
-      const taps = victoryState.chestTaps;
-      return `
-        <div class="ll-victory-overlay">
-          <div class="ll-chest-card">
-            <div class="ll-chest-kicker">🎁 ${effLang === 'en' ? 'Surprise Chest!' : 'Peti Kejutan!'}</div>
-            <button type="button" class="ll-chest-btn tap-${taps}" aria-label="Tap chest to open">
-              <span class="ll-chest-emoji">${taps === 0 ? '🎁' : taps === 1 ? '📦' : '✨🎁✨'}</span>
-            </button>
-            <div class="ll-chest-dots">
-              ${[0, 1, 2].map((i) => `<span class="ll-chest-dot ${taps > i ? 'is-lit' : ''}"></span>`).join('')}
-            </div>
-            <div class="ll-chest-tap-hint">👆 ${3 - taps}×</div>
-          </div>
-        </div>
-      `;
-    }
-
-    const revealedToy =
-      victoryState.chestTriggered && victoryState.unlockedToyId
-        ? getWonderToy(victoryState.unlockedToyId)
-        : null;
-
-    const hasNextStage = !isMix && stageDef !== null && stageDef.stageId < TOTAL_LOGIC_LAND_STAGES;
+    const trophies = v.earnedAchievementIds.flatMap((id) => getLogicAchievement(id) ?? []);
 
     return `
-      <div class="ll-victory-overlay">
-        <div class="ll-balloon-bar">
+      <div class="ll-win">
+        <div class="ll-balloons">
           ${balloons
             .map((b, i) => {
-              const popped = victoryState!.poppedBalloons.has(i);
-              return `
-                <button
-                  type="button"
-                  class="ll-pop-balloon ${popped ? 'is-popped' : ''}"
-                  data-balloon-idx="${i}"
-                  style="--b-idx: ${i}"
-                  ${popped ? 'disabled' : ''}
-                  aria-label="Pop balloon"
-                >${popped ? '✨' : b}</button>
-              `;
+              const popped = v.poppedBalloons.has(i);
+              return `<button type="button" class="ll-balloon ${popped ? 'is-popped' : ''}" data-balloon-idx="${i}" style="--i:${i}" ${popped ? 'disabled' : ''} aria-label="Pop balloon">${picture(popped ? '✨' : b)}</button>`;
             })
             .join('')}
         </div>
-
-        <div class="ll-victory-card">
-          <div class="ll-victory-buddy">${renderAvatarSvg(opts.profileId)}</div>
-          <div class="ll-victory-stars">
-            ${[1, 2, 3]
-              .map(
-                (i) =>
-                  `<span class="ll-big-star ${victoryState!.stars >= i ? 'is-lit' : ''}" style="--s-delay: ${
-                    i * 0.16
-                  }s">★</span>`
-              )
-              .join('')}
+        <div class="ll-dialog" role="dialog" aria-modal="true" aria-label="${v.stars} / 3" tabindex="-1">
+          <div class="ll-podium">
+            <span class="ll-buddy is-dance">${renderPawn(opts.profileId, 'dance')}</span>
+            <span class="ll-podium-step">${isMix ? picture('🎲') : `<b>${stageDef?.stageNumber ?? ''}</b>`}</span>
           </div>
-
+          <div class="ll-won-stars" role="img" aria-label="${v.stars} / 3">
+            ${[1, 2, 3].map((i) => `<span class="${v.stars >= i ? 'is-won' : ''}" style="--i:${i}">${star(v.stars >= i)}</span>`).join('')}
+          </div>
+          ${toy ? `<div class="ll-prize"><span class="ll-prize-toy">${renderToy(toy.id)}</span><strong>${plainTitle(resolveLabel(toy.title, spoken))}</strong></div>` : ''}
           ${
-            revealedToy
-              ? `
-                <div class="ll-toy-unlock-banner">
-                  <div class="ll-toy-unlock-art">${revealedToy.renderSvg()}</div>
-                  <div class="ll-toy-unlock-copy">
-                    <span class="ll-toy-kicker">🏝️ ${effLang === 'en' ? 'New Island Toy!' : 'Mainan Pulau Baru!'}</span>
-                    <strong>${resolveLabel(revealedToy.title, effLang)}</strong>
-                  </div>
-                </div>
-              `
+            trophies.length
+              ? `<ul class="ll-won-trophies">${trophies.map((a) => `<li><span>${picture(a.icon)}</span>${plainTitle(resolveLabel(a.title, spoken))}</li>`).join('')}</ul>`
               : ''
           }
-
-          ${
-            victoryState.earnedAchievementIds.length > 0
-              ? `
-                <div class="ll-victory-achs">
-                  ${victoryState.earnedAchievementIds
-                    .map((id) => {
-                      const a = getLogicAchievement(id);
-                      if (!a) return '';
-                      return `<span class="ll-victory-ach-chip" style="--ach-accent: ${a.accentColor}">${a.icon} ${resolveLabel(a.title, effLang)}</span>`;
-                    })
-                    .join('')}
-                </div>
-              `
-              : ''
-          }
-
-          <div class="ll-victory-actions">
-            <button type="button" class="ll-v-btn ll-v-replay" aria-label="Replay">${ICONS.replay}</button>
-            ${
-              revealedToy
-                ? `<button type="button" class="ll-v-btn ll-v-island">🏝️ ${effLang === 'en' ? 'Island' : 'Pulau'}</button>`
-                : ''
-            }
-            ${
-              isMix
-                ? `<button type="button" class="ll-v-btn ll-v-next">🎲 ${effLang === 'en' ? 'Play Mix' : 'Mix Lagi'} ▶</button>`
-                : hasNextStage
-                  ? `<button type="button" class="ll-v-btn ll-v-next">${ICONS.next}</button>`
-                  : `<button type="button" class="ll-v-btn ll-v-next">🗺️</button>`
-            }
+          <div class="ll-dialog-actions">
+            <button type="button" class="ll-btn ll-btn-big ll-v-replay" aria-label="Play again">${CONTROLS.replay}</button>
+            ${toy ? `<button type="button" class="ll-btn ll-btn-big ll-btn-art ll-v-island" aria-label="Wonder Island">${renderIsland()}</button>` : ''}
+            <button type="button" class="ll-btn ll-btn-big ll-btn-main ${isLast ? 'll-btn-art' : ''} ll-v-next" aria-label="${isMix ? 'Mix Adventure' : isLast ? 'Map' : 'Next'}">${isLast ? picture('🗺️') : CONTROLS.next}</button>
           </div>
         </div>
-      </div>
-    `;
+      </div>`;
   };
 
-  // ============================================================
-  // MASTER RENDER & EVENT BINDING
-  // ============================================================
   const render = () => {
     if (unmounted) return;
+    settleCursor();
     const state = appStore.getState();
     const lang = state.logicLandSettings.labelLang;
     const snap = engine.getSnapshot();
     const puzzle = snap.current.puzzle;
     const activeWorld = getLogicWorld(puzzle.worldId);
     const isMuted = state.audio.muted;
-
-    const stageLabel = isMix
-      ? `🎲 ${lang === 'en' ? 'Mix Adventure' : 'Mix'}`
-      : `${activeWorld.icon} ${stageDef?.stageNumber ?? 1}`;
-
-    let boardHtml = '';
-    if (puzzle.kind === 'choice') boardHtml = renderChoiceBoard(puzzle, snap.current, lang);
-    else if (puzzle.kind === 'sort') boardHtml = renderSortBoard(puzzle, snap.current, lang);
-    else if (puzzle.kind === 'order') boardHtml = renderOrderBoard(puzzle, snap.current, lang);
-    else if (puzzle.kind === 'mix') boardHtml = renderMixBoard(puzzle, snap.current, lang);
-    else if (puzzle.kind === 'melody') boardHtml = renderMelodyBoard(puzzle, snap.current);
-    else if (puzzle.kind === 'symmetry') boardHtml = renderSymmetryBoard(puzzle, snap.current);
-    else if (puzzle.kind === 'sudoku') boardHtml = renderSudokuBoard(puzzle, snap.current);
-    else if (puzzle.kind === 'slot-build') boardHtml = renderSlotBuilderBoard(puzzle, snap.current, lang);
+    const held = stageHost.contains(document.activeElement) ? heldControl(document.activeElement as HTMLElement) : '';
+    const hadDialog = releaseDialog !== null;
+    releaseDialog?.();
+    releaseDialog = null;
 
     stageHost.innerHTML = `
-      <div class="ll-play-shell" style="--world-accent: ${activeWorld.accentColor}; --world-soft: ${activeWorld.softBg};">
-        <header class="ll-play-hud">
-          <button type="button" class="icon-btn ll-back-map-btn" aria-label="Back">${ICONS.back}</button>
-          <div class="ll-stage-pill">${stageLabel}</div>
-          <div class="ll-progress-stars" aria-label="Progress">
-            ${snap.puzzles
-              .map((_, i) => {
-                const done = i < snap.currentIndex || (i === snap.currentIndex && snap.current.solved);
-                const current = i === snap.currentIndex && !snap.current.solved;
-                return `<span class="ll-prog-star ${done ? 'is-done' : ''} ${current ? 'is-current' : ''}">★</span>`;
-              })
-              .join('')}
+      <div class="ll-play" style="${worldStyle(activeWorld.id)}" ${victoryState ? 'inert' : ''}>
+        <header class="ll-bar">
+          <button type="button" class="ll-btn ll-back-map-btn" aria-label="Back">${CONTROLS.back}</button>
+          <div class="ll-here" role="img" aria-label="${resolveLabel(activeWorld.title, lang === 'off' ? 'id' : lang)} ${stageDef?.stageNumber ?? ''}">
+            <span class="ll-here-art">${isMix ? picture('🎲') : worldCrest(activeWorld.id)}</span>
+            ${stageDef ? `<b>${stageDef.stageNumber}</b>` : `<span class="ll-here-art">${worldCrest(activeWorld.id)}</span>`}
           </div>
-          <div class="ll-hud-right">
-            <button type="button" class="icon-btn ll-hint-btn" aria-label="Hint">💡</button>
-            <button type="button" class="icon-btn ll-mute-btn" aria-label="Sound">
-              ${isMuted ? ICONS.soundOff : ICONS.soundOn}
+          <div class="ll-bar-end">
+            <button type="button" class="ll-btn ll-btn-art ll-hint-btn" aria-label="Hint">${picture('💡')}</button>
+            <button type="button" class="ll-btn ll-mute-btn" aria-label="Sound" aria-pressed="${!isMuted}">
+              ${isMuted ? CONTROLS.soundOff : CONTROLS.soundOn}
             </button>
           </div>
         </header>
-
-        <main class="ll-play-main">
-          <div class="ll-buddy-float is-${buddyMood}">
-            ${renderAvatarSvg(opts.profileId)}
-            <span class="ll-prompt-badge-bubble">${puzzle.promptBadge}</span>
-          </div>
-          ${boardHtml}
-        </main>
-
-        ${renderVictoryOverlay(lang)}
+        <div class="ll-track" style="--at:${snap.currentIndex};--of:${snap.puzzles.length}">
+          <ol aria-label="${snap.currentIndex + 1} / ${snap.puzzles.length}">
+            ${snap.puzzles
+              .map((_, i) => {
+                const done = i < snap.currentIndex || (i === snap.currentIndex && snap.current.solved);
+                return `<li class="${done ? 'is-done' : i === snap.currentIndex ? 'is-now' : ''}">${done ? star() : ''}</li>`;
+              })
+              .join('')}
+          </ol>
+          <span class="ll-buddy is-${buddyMood}">${renderPawn(opts.profileId, buddyMood)}</span>
+          <span class="ll-bubble ${snap.currentIndex > 2 ? 'is-flipped' : ''}" aria-hidden="true">${pictureLine(puzzle.promptBadge)}</span>
+        </div>
+        <main class="ll-table">${renderBoard(puzzle, snap.current, lang, cursor)}</main>
       </div>
+      ${renderVictory(lang)}
     `;
+
+    if (victoryState) {
+      const dialog = stageHost.querySelector<HTMLElement>('.ll-dialog')!;
+      const back = hadDialog && held ? stageHost.querySelector<HTMLElement>(held) : null;
+      releaseDialog = holdFocus(dialog, () => {
+        audioManager.playTap();
+        opts.onBackToMap();
+      });
+      back?.focus({ preventScroll: true });
+    } else if (held) {
+      stageHost.querySelector<HTMLElement>(held)?.focus({ preventScroll: true });
+    }
 
     // ---- HUD bindings ----
     stageHost.querySelector('.ll-back-map-btn')?.addEventListener('click', () => {
@@ -1284,7 +512,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
 
     // ---- Victory / Chest bindings ----
     if (victoryState) {
-      stageHost.querySelector('.ll-chest-btn')?.addEventListener('click', (e) => {
+      stageHost.querySelector('.ll-chest')?.addEventListener('click', (e) => {
         if (!victoryState) return;
         const btn = e.currentTarget as HTMLElement;
         const rect = btn.getBoundingClientRect();
@@ -1349,7 +577,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
 
     // ---- Board interaction bindings ----
     if (puzzle.kind === 'choice') {
-      stageHost.querySelector('.ll-sound-hero-btn')?.addEventListener('click', (e) => {
+      stageHost.querySelector('[data-listen]')?.addEventListener('click', (e) => {
         if (puzzle.promptMeta?.audioCue) {
           playAudioCue(puzzle.promptMeta.audioCue);
           const btn = e.currentTarget as HTMLElement;
@@ -1393,9 +621,9 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
           if (!dragging) return;
           if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
             moved = true;
-            activeSortItemId = itemId;
+            cursor.sortItemId = itemId;
             ghost = btn.cloneNode(true) as HTMLElement;
-            ghost.className = 'll-drag-ghost';
+            ghost.className = 'll-root ll-tile ll-drag-ghost';
             document.body.appendChild(ghost);
             btn.classList.add('is-dragging-origin');
           }
@@ -1403,7 +631,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
             ghost.style.left = `${e.clientX}px`;
             ghost.style.top = `${e.clientY}px`;
             const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-bucket-id]');
-            stageHost.querySelectorAll('.ll-bucket-zone').forEach((b) => b.classList.remove('is-drop-hover'));
+            stageHost.querySelectorAll('.ll-bin').forEach((b) => b.classList.remove('is-drop-hover'));
             over?.classList.add('is-drop-hover');
           }
         });
@@ -1417,7 +645,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
             ghost.remove();
             ghost = null;
           }
-          stageHost.querySelectorAll('.ll-bucket-zone').forEach((b) => b.classList.remove('is-drop-hover'));
+          stageHost.querySelectorAll('.ll-bin').forEach((b) => b.classList.remove('is-drop-hover'));
 
           if (moved) {
             const targetBucket = document
@@ -1428,7 +656,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
             }
           } else {
             audioManager.playTap();
-            activeSortItemId = itemId;
+            cursor.sortItemId = itemId;
             render();
           }
         };
@@ -1441,8 +669,8 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
       stageHost.querySelectorAll<HTMLButtonElement>('[data-bucket-id]').forEach((bucketBtn) => {
         bucketBtn.addEventListener('click', () => {
           const bucketId = bucketBtn.dataset.bucketId!;
-          if (!activeSortItemId) return;
-          handleOutcome(engine.submitSortDrop(activeSortItemId, bucketId), bucketBtn);
+          if (!cursor.sortItemId) return;
+          handleOutcome(engine.submitSortDrop(cursor.sortItemId, bucketId), bucketBtn);
         });
       });
     } else if (puzzle.kind === 'order') {
@@ -1462,7 +690,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
         });
       });
     } else if (puzzle.kind === 'melody') {
-      stageHost.querySelector('.ll-replay-melody-btn')?.addEventListener('click', () => {
+      stageHost.querySelector('[data-replay-melody]')?.addEventListener('click', () => {
         playMelodyDemo(puzzle);
       });
       stageHost.querySelectorAll<HTMLButtonElement>('[data-melody-key]').forEach((btn) => {
@@ -1480,7 +708,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
       stageHost.querySelectorAll<HTMLButtonElement>('[data-sym-color]').forEach((btn) => {
         btn.addEventListener('click', () => {
           audioManager.playTap();
-          activePaintIdx = Number(btn.dataset.symColor);
+          cursor.paintIdx = Number(btn.dataset.symColor);
           render();
         });
       });
@@ -1488,7 +716,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
         btn.addEventListener('click', () => {
           const r = Number(btn.dataset.symR);
           const c = Number(btn.dataset.symC);
-          const res = engine.submitSymmetryPaint(r, c, activePaintIdx);
+          const res = engine.submitSymmetryPaint(r, c, cursor.paintIdx);
           if (res.status === 'progress') {
             audioManager.playPaintNote(r * 4 + c);
           }
@@ -1499,15 +727,15 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
       stageHost.querySelectorAll<HTMLButtonElement>('[data-sud-r]').forEach((btn) => {
         btn.addEventListener('click', () => {
           audioManager.playTap();
-          activeSudokuCell = [Number(btn.dataset.sudR), Number(btn.dataset.sudC)];
+          cursor.sudokuCell = [Number(btn.dataset.sudR), Number(btn.dataset.sudC)];
           render();
         });
       });
       stageHost.querySelectorAll<HTMLButtonElement>('[data-sud-sym]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          if (!activeSudokuCell) return;
+          if (!cursor.sudokuCell) return;
           const symIdx = Number(btn.dataset.sudSym);
-          handleOutcome(engine.submitSudokuPlace(activeSudokuCell[0], activeSudokuCell[1], symIdx), btn);
+          handleOutcome(engine.submitSudokuPlace(cursor.sudokuCell[0], cursor.sudokuCell[1], symIdx), btn);
         });
       });
     } else if (puzzle.kind === 'slot-build') {
@@ -1516,14 +744,14 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
           const sid = btn.dataset.slotId!;
           if (engine.getSnapshot().current.filledSlots[sid]) return;
           audioManager.playTap();
-          activeSlotId = sid;
+          cursor.slotId = sid;
           render();
         });
       });
       stageHost.querySelectorAll<HTMLButtonElement>('[data-tile-id]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          if (!activeSlotId) return;
-          handleOutcome(engine.submitSlotPlace(activeSlotId, btn.dataset.tileId!), btn);
+          if (!cursor.slotId) return;
+          handleOutcome(engine.submitSlotPlace(cursor.slotId, btn.dataset.tileId!), btn);
         });
       });
     }
@@ -1534,6 +762,7 @@ export function mountLogicPlayView(opts: LogicPlayViewOptions): () => void {
 
   return () => {
     unmounted = true;
+    releaseDialog?.();
     clearAllTimers();
     root.remove();
   };
