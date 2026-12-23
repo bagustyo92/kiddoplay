@@ -34,14 +34,31 @@ function grain(cover: number, scale: number): HTMLCanvasElement {
     seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
     return seed / 4294967296;
   };
-  const cells = Math.ceil(GRAIN / scale);
+  // Soft clumps with fine specks on top; the clumps wrap around so the tile repeats without a seam.
+  const cells = Math.round(GRAIN / scale);
   const noise = Float32Array.from({ length: cells * cells }, next);
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const values = new Float32Array(GRAIN * GRAIN);
   for (let y = 0; y < GRAIN; y++) {
+    const v = (y * cells) / GRAIN;
+    const top = Math.floor(v) * cells;
+    const bottom = ((Math.floor(v) + 1) % cells) * cells;
     for (let x = 0; x < GRAIN; x++) {
-      const cell = noise[Math.floor(y / scale) * cells + Math.floor(x / scale)];
-      if (cell * 0.72 + next() * 0.28 < cover) pixels[y * GRAIN + x] = 0xffffffff;
+      const u = (x * cells) / GRAIN;
+      const left = Math.floor(u);
+      const right = (left + 1) % cells;
+      const clump = mix(
+        mix(noise[top + left], noise[top + right], u - left),
+        mix(noise[bottom + left], noise[bottom + right], u - left),
+        v % 1
+      );
+      values[y * GRAIN + x] = clump * 0.6 + next() * 0.4;
     }
   }
+  const limit = values.slice().sort()[Math.floor(cover * (values.length - 1))];
+  values.forEach((value, i) => {
+    if (value < limit) pixels[i] = 0xffffffff;
+  });
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
@@ -93,8 +110,8 @@ function drawStartDot(size: number): HTMLCanvasElement {
 
 export function createChalk(ctx: CanvasRenderingContext2D, size: number, strokeW: number): ChalkSet {
   const px = Math.max(1, Math.round(size / 420));
-  const dense = grain(0.86, px * 2);
-  const loose = grain(0.46, px * 2);
+  const dense = grain(0.86, px * 3);
+  const loose = grain(0.46, px * 3);
 
   const tinted = (mask: HTMLCanvasElement): HTMLCanvasElement => {
     const [canvas, paint] = sheetCanvas(size);
