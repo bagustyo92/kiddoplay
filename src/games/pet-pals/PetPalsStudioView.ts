@@ -1,28 +1,27 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
-import type { PetAccessorySlot, PetId, PetStationId, ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
-import {
-  ALL_PET_ACCESSORY_IDS,
-  formatPetLabel,
-  getAccessorySpec,
-  getPetSpec,
-  PET_PALS_ACCESSORIES,
-  PET_PALS_FOODS,
-  PET_PALS_PETS,
-  PET_PALS_TOOLS,
-  STATION_META,
-} from './catalog';
+import type { PetId, ProfileId } from '../../core/types';
+import { getTheme, subscribeTheme } from '../../ui/theme';
+import { accessorySvg } from './accessoryArt';
+import { openAlbum } from './AlbumModal';
+import { ALL_PET_ACCESSORY_IDS, getPetSpec, PET_PALS_PETS } from './catalog';
+import { openCelebration, type CareReward } from './CelebrationModal';
+import type { PetOverlay } from './dialog';
+import { mountDock } from './dock';
 import { PetPalsEngine } from './engine';
+import { CONTROL_ICONS } from './icons';
+import { itemSvg, stationSvg } from './itemArt';
 import { petPalsMusic } from './music';
+import { paintFace } from './portrait';
 import {
   capturePetPolaroidDataUrl,
   computePetStageViewport,
-  renderPetPalsScene,
+  PetStage,
   screenToPetStage,
   type PetStageViewport,
 } from './renderer';
 import type { BathToolId, CareToolId, PetEngineEvent, PlayToolId } from './types';
+import { openWardrobe } from './WardrobeModal';
 
 export interface PetPalsViewOptions {
   container: HTMLElement;
@@ -30,8 +29,6 @@ export interface PetPalsViewOptions {
   onExitToHub: () => void;
   onOpenParentGate: () => void;
 }
-
-const STATIONS: readonly PetStationId[] = ['bath', 'bento', 'care', 'play'];
 
 export function mountPetPalsStudioView({
   container,
@@ -53,73 +50,69 @@ export function mountPetPalsStudioView({
 
   petPalsMusic.start('bath');
 
+  const stars = `<span class="pet-chip-stars">${CONTROL_ICONS.star.repeat(3)}</span>`;
   container.innerHTML = `
-    <div class="pp-studio-screen">
-      <header class="pp-topbar">
-        <div class="pp-topbar-left">
-          <button class="icon-btn pp-home-btn" type="button" aria-label="Home">
-            ${ICONS.home}
-          </button>
-          <button class="icon-btn pp-mute-btn" type="button" aria-label="Sound">
-            ${initialAppState.audio.muted ? ICONS.soundOff : ICONS.soundOn}
-          </button>
-          <button class="icon-btn pp-parent-btn" type="button" aria-label="Parent Settings">
-            ${ICONS.gear}
-          </button>
+    <div class="pet-root">
+      <header class="pet-bar">
+        <div class="pet-bar-group">
+          <button class="pet-btn pet-home" type="button" aria-label="Home">${CONTROL_ICONS.home}</button>
+          <button class="pet-btn pet-mute" type="button" aria-label="Sound"></button>
+          <button class="pet-btn pet-parent" type="button" aria-label="Parent Settings">${CONTROL_ICONS.gear}</button>
         </div>
-
-        <div class="pp-pet-strip" role="tablist" aria-label="Pets"></div>
-
-        <div class="pp-topbar-right">
-          <div class="pp-care-hearts" aria-label="Care Hearts"></div>
-          <button class="pp-action-pill pp-wardrobe-btn" type="button" aria-label="Dress Up">
-            <span>🎀</span>
-            <span class="pp-badge pp-wardrobe-badge" hidden></span>
+        <div class="pet-chips" role="group" aria-label="Pets">
+          ${PET_PALS_PETS.map(
+            (pet) => `
+            <button type="button" class="pet-chip" data-pet-id="${pet.id}">
+              <canvas width="112" height="112"></canvas>
+              ${stars}
+              <span class="pet-chip-lock">${CONTROL_ICONS.lock}${pet.unlockAtStars}${CONTROL_ICONS.star}</span>
+            </button>`
+          ).join('')}
+        </div>
+        <div class="pet-bar-group">
+          <button class="pet-btn pet-btn--art pet-open-wardrobe" type="button" aria-label="Dress Up">
+            ${itemSvg('bow')}<span class="pet-count" hidden></span>
           </button>
-          <button class="pp-action-pill pp-camera-btn" type="button" aria-label="Take Photo">
-            <span>📸</span>
-          </button>
-          <button class="pp-action-pill pp-album-btn" type="button" aria-label="Photo Album">
-            <span>🖼️</span>
-            <span class="pp-badge pp-album-count" hidden></span>
+          <button class="pet-btn pet-btn--art pet-camera" type="button" aria-label="Take Photo">${itemSvg('camera')}</button>
+          <button class="pet-btn pet-btn--art pet-open-album" type="button" aria-label="Photo Album">
+            ${itemSvg('photo')}<span class="pet-count" hidden></span>
           </button>
         </div>
       </header>
 
-      <main class="pp-stage-wrap">
-        <canvas class="pp-canvas"></canvas>
-        <div class="pp-flash-veil"></div>
-        <div class="pp-toast-host"></div>
+      <main class="pet-stage">
+        <canvas class="pet-canvas"></canvas>
+        <div class="pet-hearts" role="img">${`<span>${CONTROL_ICONS.heart}</span>`.repeat(3)}</div>
+        <div class="pet-flash"></div>
       </main>
 
-      <footer class="pp-dock">
-        <div class="pp-context-tray"></div>
-        <nav class="pp-station-tabs" aria-label="Stations"></nav>
+      <footer class="pet-dock">
+        <div class="pet-tray"></div>
+        <nav class="pet-tabs" aria-label="Stations"></nav>
       </footer>
 
-      <div class="pp-modal-host"></div>
+      <div class="pet-modals"></div>
+      <div class="pet-toasts" aria-hidden="true"></div>
     </div>
   `;
 
-  const screenEl = container.querySelector<HTMLElement>('.pp-studio-screen')!;
-  const stageWrap = container.querySelector<HTMLElement>('.pp-stage-wrap')!;
-  const canvas = container.querySelector<HTMLCanvasElement>('.pp-canvas')!;
+  const find = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
+  const root = find('.pet-root');
+  const stageWrap = find('.pet-stage');
+  const canvas = find<HTMLCanvasElement>('.pet-canvas');
   const ctx = canvas.getContext('2d')!;
-  const petStripEl = container.querySelector<HTMLElement>('.pp-pet-strip')!;
-  const heartsEl = container.querySelector<HTMLElement>('.pp-care-hearts')!;
-  const wardrobeBtn = container.querySelector<HTMLButtonElement>('.pp-wardrobe-btn')!;
-  const wardrobeBadge = container.querySelector<HTMLElement>('.pp-wardrobe-badge')!;
-  const cameraBtn = container.querySelector<HTMLButtonElement>('.pp-camera-btn')!;
-  const albumBtn = container.querySelector<HTMLButtonElement>('.pp-album-btn')!;
-  const albumCountEl = container.querySelector<HTMLElement>('.pp-album-count')!;
-  const flashVeil = container.querySelector<HTMLElement>('.pp-flash-veil')!;
-  const toastHost = container.querySelector<HTMLElement>('.pp-toast-host')!;
-  const contextTray = container.querySelector<HTMLElement>('.pp-context-tray')!;
-  const stationTabs = container.querySelector<HTMLElement>('.pp-station-tabs')!;
-  const modalHost = container.querySelector<HTMLElement>('.pp-modal-host')!;
-  const homeBtn = container.querySelector<HTMLButtonElement>('.pp-home-btn')!;
-  const muteBtn = container.querySelector<HTMLButtonElement>('.pp-mute-btn')!;
-  const parentBtn = container.querySelector<HTMLButtonElement>('.pp-parent-btn')!;
+  const chips = [...container.querySelectorAll<HTMLButtonElement>('.pet-chip')];
+  const heartsEl = find('.pet-hearts');
+  const wardrobeCount = find('.pet-open-wardrobe .pet-count');
+  const albumCount = find('.pet-open-album .pet-count');
+  const muteBtn = find<HTMLButtonElement>('.pet-mute');
+  const flash = find('.pet-flash');
+  const toastHost = find('.pet-toasts');
+  const modalHost = find('.pet-modals');
+
+  const stage = new PetStage();
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const look = { dark: getTheme() === 'dark', still: motionQuery.matches };
 
   let viewWidth = 0;
   let viewHeight = 0;
@@ -131,566 +124,75 @@ export function mountPetPalsStudioView({
   let activePointerId: number | null = null;
   let celebrationOpen = false;
   let toastTimer: number | null = null;
-  let lastSuggestedKey = '';
+  let overlay: PetOverlay | null = null;
+  let chipsToPaint = [...chips];
+
+  const getProg = () => appStore.getProfile(profileId).petPals;
 
   const showToast = (html: string) => {
     if (toastTimer !== null) window.clearTimeout(toastTimer);
-    toastHost.innerHTML = `<div class="pp-toast">${html}</div>`;
+    toastHost.innerHTML = `<div class="pet-toast">${html}</div>`;
     toastTimer = window.setTimeout(() => {
       if (!unmounted) toastHost.innerHTML = '';
     }, 1700);
   };
-
-  const getProg = () => appStore.getProfile(profileId).petPals;
-  const getSettings = () => appStore.getState().petPalsSettings;
+  const pictures = (...ids: string[]) => ids.map(itemSvg).join('');
 
   const syncMusicRoom = () => {
-    const mode =
-      engine.state.station === 'play' && engine.state.lampDimmed
-        ? 'lullaby'
-        : engine.state.station;
-    petPalsMusic.setMode(mode);
+    const { station, lampDimmed } = engine.state;
+    petPalsMusic.setMode(station === 'play' && lampDimmed ? 'lullaby' : station);
     petPalsMusic.sync();
   };
 
-  const renderTopBars = () => {
+  const syncBar = () => {
     const prog = getProg();
-    const s = engine.state;
-
-    // 6-Pet Switcher Strip
-    petStripEl.innerHTML = PET_PALS_PETS.map((pet) => {
-      const unlocked = prog.unlockedPetIds.includes(pet.id);
-      const selected = s.petId === pet.id;
-      const stars = prog.starsByPet[pet.id] ?? 0;
-      return `
-        <button
-          type="button"
-          class="pp-pet-chip ${selected ? 'active' : ''} ${unlocked ? '' : 'locked'}"
-          data-pet-id="${pet.id}"
-          aria-label="${pet.name}"
-          aria-selected="${selected}"
-        >
-          <span class="pp-pet-emoji">${pet.emoji}</span>
-          ${
-            unlocked
-              ? `<span class="pp-pet-stars">${'⭐'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>`
-              : `<span class="pp-pet-lock">🔒${pet.unlockAtStars}⭐</span>`
-          }
-        </button>
-      `;
-    }).join('');
-
-    petStripEl.querySelectorAll<HTMLButtonElement>('[data-pet-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.unlock();
-        const pid = btn.dataset.petId as PetId;
-        const currentProg = getProg();
-        if (!currentProg.unlockedPetIds.includes(pid)) {
-          const pet = getPetSpec(pid);
-          audioManager.playTap();
-          showToast(`🔒 ${pet.emoji} ${pet.unlockAtStars} ⭐`);
-          return;
-        }
-        if (pid === engine.state.petId) {
-          audioManager.playPetVoice(pid, 'happy');
-          return;
-        }
-        appStore.selectPetPal(profileId, pid);
-        engine.setPet(pid, currentProg.equippedByPet[pid]);
-        audioManager.playPetVoice(pid, 'happy');
-        renderAllUi();
-      });
-    });
-
-    // 3-Heart Care Happiness Meter
-    heartsEl.innerHTML = [1, 2, 3]
-      .map(
-        (n) =>
-          `<span class="pp-care-heart ${s.careHearts >= n ? 'filled' : ''}">${
-            s.careHearts >= n ? '💖' : '🤍'
-          }</span>`
-      )
-      .join('');
-
-    // Wardrobe unseen badge
-    if (prog.unseenAccessoryIds.length > 0) {
-      wardrobeBadge.hidden = false;
-      wardrobeBadge.textContent = String(prog.unseenAccessoryIds.length);
-    } else {
-      wardrobeBadge.hidden = true;
+    for (const chip of chips) {
+      const { id, name, unlockAtStars } = getPetSpec(chip.dataset.petId as PetId);
+      const unlocked = prog.unlockedPetIds.includes(id);
+      const earned = prog.starsByPet[id] ?? 0;
+      chip.classList.toggle('is-locked', !unlocked);
+      chip.setAttribute('aria-pressed', String(engine.state.petId === id));
+      chip.setAttribute('aria-label', unlocked ? `${name}, ${earned} of 3 stars` : `${name}, needs ${unlockAtStars} stars`);
+      chip.querySelectorAll('.pet-chip-stars svg').forEach((star, i) => star.classList.toggle('is-won', i < earned));
     }
-
-    // Polaroid Album count badge
-    if (prog.photos.length > 0) {
-      albumCountEl.hidden = false;
-      albumCountEl.textContent = String(prog.photos.length);
-    } else {
-      albumCountEl.hidden = true;
+    const { careHearts } = engine.state;
+    heartsEl.setAttribute('aria-label', `${careHearts} of 3 hearts`);
+    heartsEl.querySelectorAll('span').forEach((heart, i) => heart.classList.toggle('is-full', i < careHearts));
+    for (const [el, count] of [[wardrobeCount, prog.unseenAccessoryIds.length], [albumCount, prog.photos.length]] as const) {
+      el.hidden = count === 0;
+      el.textContent = String(count);
     }
   };
 
-  const renderStationTabs = () => {
-    const s = engine.state;
-    const lang = getSettings().labelLang;
-    stationTabs.innerHTML = STATIONS.map((stId) => {
-      const meta = STATION_META[stId];
-      const active = s.station === stId;
-      const done = s.completedStationsThisCycle.includes(stId);
-      const urgent = stId === 'care' && s.stickyTeeth;
-      const label = formatPetLabel(meta.label, lang);
-      return `
-        <button
-          type="button"
-          class="pp-station-btn ${active ? 'active' : ''} ${done ? 'done' : ''} ${urgent ? 'urgent' : ''}"
-          data-station="${stId}"
-          style="--st-accent: ${meta.accent}"
-          aria-label="${meta.label.en}"
-        >
-          <span class="pp-st-emoji">${meta.emoji}</span>
-          ${label ? `<span class="pp-st-label">${label}</span>` : ''}
-          ${
-            urgent
-              ? '<span class="pp-st-dot urgent">🦷</span>'
-              : done
-                ? '<span class="pp-st-dot done">✓</span>'
-                : s.needs[stId]
-                  ? '<span class="pp-st-dot need"></span>'
-                  : ''
-          }
-        </button>
-      `;
-    }).join('');
-
-    stationTabs.querySelectorAll<HTMLButtonElement>('[data-station]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.unlock();
-        const stId = btn.dataset.station as PetStationId;
-        engine.setStation(stId);
-        audioManager.playTap();
-        syncMusicRoom();
-        renderAllUi();
-      });
-    });
+  const syncMute = (muted: boolean) => {
+    if (muteBtn.getAttribute('aria-pressed') === String(muted)) return;
+    muteBtn.setAttribute('aria-pressed', String(muted));
+    muteBtn.innerHTML = muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
   };
 
-  const renderContextTray = () => {
-    const s = engine.state;
-    const lang = getSettings().labelLang;
-
-    if (s.station === 'bento') {
-      const hasBites = s.bentoSlots.some((sl) => sl !== null && !sl.eaten);
-      const requestedIds = new Set(
-        s.bentoRequest.filter((r) => r.currentCount < r.targetCount).map((r) => r.foodId)
-      );
-      contextTray.innerHTML = `
-        <div class="pp-tray-scroll pp-food-tray">
-          ${
-            hasBites
-              ? `<button type="button" class="pp-tool-btn pp-feed-btn ${s.bentoPhase === 'feeding' ? 'suggested' : ''}" data-feed-bento="1">
-                  <span class="pp-tool-emoji">😋</span>
-                  ${lang !== 'off' ? `<span class="pp-tool-label">${lang === 'en' ? 'Feed!' : 'Suapi!'}</span>` : ''}
-                </button>`
-              : ''
-          }
-          ${PET_PALS_FOODS.map((food) => {
-            const label = formatPetLabel(food.label, lang);
-            const isSuggested = s.bentoPhase === 'packing' && requestedIds.has(food.id);
-            const isSweet = food.category === 'sweet';
-            return `
-              <button
-                type="button"
-                class="pp-tool-btn pp-food-btn ${isSuggested ? 'suggested' : ''} ${isSweet ? 'sweet' : ''}"
-                data-food-id="${food.id}"
-                style="--tool-bg: ${food.color}"
-                aria-label="${food.label.en}"
-              >
-                <span class="pp-tool-emoji">${food.emoji}</span>
-                ${label ? `<span class="pp-tool-label">${label}</span>` : ''}
-              </button>
-            `;
-          }).join('')}
-        </div>
-      `;
-
-      contextTray.querySelector<HTMLButtonElement>('[data-feed-bento]')?.addEventListener('click', () => {
-        audioManager.unlock();
-        const evs: PetEngineEvent[] = [];
-        if (engine.feedNextBentoBite(evs)) {
-          processEngineEvents(evs);
-          renderAllUi();
-        }
-      });
-
-      contextTray.querySelectorAll<HTMLButtonElement>('[data-food-id]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          audioManager.unlock();
-          const fid = btn.dataset.foodId!;
-          const evs: PetEngineEvent[] = [];
-          if (engine.addFoodToBento(fid, evs)) {
-            processEngineEvents(evs);
-            renderContextTray();
-          } else if (engine.state.bentoPhase === 'feeding') {
-            if (engine.feedNextBentoBite(evs)) {
-              processEngineEvents(evs);
-              renderAllUi();
-            }
-          }
-        });
-      });
-      return;
-    }
-
-    const stationTools = PET_PALS_TOOLS.filter((t) => t.station === s.station);
-    const activeId =
-      s.station === 'bath'
-        ? s.bathTool
-        : s.station === 'care'
-          ? s.careTool
-          : s.playTool;
-    const suggested = engine.getSuggestedTool();
-    lastSuggestedKey = `${s.station}:${suggested ?? ''}:${activeId}:${s.lampDimmed}`;
-
-    contextTray.innerHTML = `
-      <div class="pp-tray-scroll">
-        ${stationTools
-          .map((tool) => {
-            const isSelected =
-              tool.id === 'lamp' ? s.lampDimmed : activeId === tool.id;
-            const isSuggested = suggested === tool.id && !isSelected;
-            const label = formatPetLabel(tool.label, lang);
-            return `
-              <button
-                type="button"
-                class="pp-tool-btn ${isSelected ? 'active' : ''} ${isSuggested ? 'suggested' : ''}"
-                data-tool-id="${tool.id}"
-                style="--tool-bg: ${tool.color}"
-                aria-label="${tool.label.en}"
-              >
-                <span class="pp-tool-emoji">${tool.emoji}</span>
-                ${label ? `<span class="pp-tool-label">${label}</span>` : ''}
-              </button>
-            `;
-          })
-          .join('')}
-      </div>
-    `;
-
-    contextTray.querySelectorAll<HTMLButtonElement>('[data-tool-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        audioManager.unlock();
-        const tid = btn.dataset.toolId!;
-        audioManager.playTap();
-        const evs: PetEngineEvent[] = [];
-        if (s.station === 'bath') {
-          engine.setBathTool(tid as BathToolId);
-        } else if (s.station === 'care') {
-          engine.setCareTool(tid as CareToolId);
-        } else {
-          engine.setPlayTool(tid as PlayToolId, evs);
-          syncMusicRoom();
-        }
-        processEngineEvents(evs);
-        renderContextTray();
-      });
-    });
+  const syncDock = () => dock.sync(appStore.getState().petPalsSettings.labelLang, look.dark);
+  const syncAll = () => {
+    syncBar();
+    syncDock();
   };
 
-  const renderAllUi = () => {
-    renderTopBars();
-    renderStationTabs();
-    renderContextTray();
-  };
-
-  const openWardrobeModal = () => {
-    appStore.markPetAccessoriesSeen(profileId);
-    renderTopBars();
-
-    let activeSlot: PetAccessorySlot = 'hat';
-
-    const drawModal = () => {
-      const prog = getProg();
-      const petId = engine.state.petId;
-      const pet = getPetSpec(petId);
-      const eq = prog.equippedByPet[petId];
-      const lang = getSettings().labelLang;
-      const items = PET_PALS_ACCESSORIES.filter((a) => a.slot === activeSlot);
-
-      modalHost.innerHTML = `
-        <div class="pp-modal-backdrop">
-          <div class="pp-modal-card pp-wardrobe-card" role="dialog" aria-modal="true" aria-label="Wardrobe">
-            <div class="pp-modal-head">
-              <div class="pp-modal-title">🎀 ${pet.emoji} ${pet.name}</div>
-              <button type="button" class="modal-close-btn pp-close-modal" aria-label="Close">✕</button>
-            </div>
-            <div class="pp-slot-tabs">
-              <button type="button" class="pp-slot-tab ${activeSlot === 'hat' ? 'active' : ''}" data-slot="hat">👒</button>
-              <button type="button" class="pp-slot-tab ${activeSlot === 'face' ? 'active' : ''}" data-slot="face">🕶️</button>
-              <button type="button" class="pp-slot-tab ${activeSlot === 'neck' ? 'active' : ''}" data-slot="neck">🧣</button>
-            </div>
-            <div class="pp-acc-grid">
-              <button type="button" class="pp-acc-card ${eq[activeSlot] === null ? 'equipped' : ''}" data-acc-id="">
-                <span class="pp-acc-emoji">🚫</span>
-                ${lang !== 'off' ? `<span class="pp-acc-lbl">${lang === 'en' ? 'None' : 'Lepas'}</span>` : ''}
-              </button>
-              ${items
-                .map((acc) => {
-                  const unlocked = prog.unlockedAccessoryIds.includes(acc.id);
-                  const equipped = eq[activeSlot] === acc.id;
-                  const lbl = formatPetLabel(acc.label, lang);
-                  return `
-                    <button
-                      type="button"
-                      class="pp-acc-card ${equipped ? 'equipped' : ''} ${unlocked ? '' : 'locked'}"
-                      data-acc-id="${acc.id}"
-                      style="--acc-tint: ${acc.primaryColor}"
-                    >
-                      <span class="pp-acc-emoji">${unlocked ? acc.emoji : '🎁'}</span>
-                      ${lbl ? `<span class="pp-acc-lbl">${unlocked ? lbl : '🔒'}</span>` : ''}
-                    </button>
-                  `;
-                })
-                .join('')}
-            </div>
-          </div>
-        </div>
-      `;
-
-      modalHost.querySelector('.pp-close-modal')?.addEventListener('click', () => {
-        audioManager.playTap();
-        modalHost.innerHTML = '';
-      });
-      modalHost.querySelector('.pp-modal-backdrop')?.addEventListener('click', (e) => {
-        if (e.target === e.currentTarget) modalHost.innerHTML = '';
-      });
-      modalHost.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          audioManager.playTap();
-          activeSlot = btn.dataset.slot as PetAccessorySlot;
-          drawModal();
-        });
-      });
-      modalHost.querySelectorAll<HTMLButtonElement>('[data-acc-id]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const aid = btn.dataset.accId || null;
-          if (aid && !getProg().unlockedAccessoryIds.includes(aid)) {
-            audioManager.playTap();
-            showToast('🎁 💖 💖 💖');
-            return;
-          }
-          appStore.equipPetAccessory(profileId, petId, activeSlot, aid);
-          engine.setEquipped(getProg().equippedByPet[petId]);
-          audioManager.playSlotSnap();
-          drawModal();
-        });
-      });
-    };
-
-    drawModal();
-  };
-
-  const openAlbumModal = () => {
-    const drawModal = () => {
-      const photos = getProg().photos;
-      modalHost.innerHTML = `
-        <div class="pp-modal-backdrop">
-          <div class="pp-modal-card pp-album-card" role="dialog" aria-modal="true" aria-label="Polaroid Album">
-            <div class="pp-modal-head">
-              <div class="pp-modal-title">📸 🖼️ (${photos.length})</div>
-              <button type="button" class="modal-close-btn pp-close-modal" aria-label="Close">✕</button>
-            </div>
-            ${
-              photos.length === 0
-                ? `<div class="pp-album-empty">
-                    <div class="pp-empty-icon">📸✨</div>
-                    <button type="button" class="pill-btn pp-snap-now-btn">📸</button>
-                  </div>`
-                : `<div class="pp-polaroid-grid">
-                    ${photos
-                      .map(
-                        (ph, idx) => `
-                        <div class="pp-polaroid-item" style="--tilt: ${(idx % 2 === 0 ? -1 : 1) * (1.2 + (idx % 3) * 0.7)}deg">
-                          <img src="${ph.dataUrl}" alt="${ph.petId}" class="pp-polaroid-img" data-boop-pet="${ph.petId}" />
-                          <button type="button" class="pp-photo-del" data-del-photo="${ph.id}" aria-label="Delete Photo">✕</button>
-                        </div>
-                      `
-                      )
-                      .join('')}
-                  </div>`
-            }
-          </div>
-        </div>
-      `;
-
-      modalHost.querySelector('.pp-close-modal')?.addEventListener('click', () => {
-        audioManager.playTap();
-        modalHost.innerHTML = '';
-      });
-      modalHost.querySelector('.pp-modal-backdrop')?.addEventListener('click', (e) => {
-        if (e.target === e.currentTarget) modalHost.innerHTML = '';
-      });
-      modalHost.querySelector('.pp-snap-now-btn')?.addEventListener('click', () => {
-        modalHost.innerHTML = '';
-        takePolaroidPhoto();
-      });
-      modalHost.querySelectorAll<HTMLElement>('[data-boop-pet]').forEach((img) => {
-        img.addEventListener('click', () => {
-          const pid = img.dataset.boopPet as PetId;
-          audioManager.playPetVoice(pid, 'giggle');
-          img.classList.remove('boop');
-          void img.offsetWidth;
-          img.classList.add('boop');
-        });
-      });
-      modalHost.querySelectorAll<HTMLButtonElement>('[data-del-photo]').forEach((btn) => {
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          audioManager.playTap();
-          appStore.deletePetPhoto(profileId, btn.dataset.delPhoto!);
-          renderTopBars();
-          drawModal();
-        });
-      });
-    };
-
-    drawModal();
-  };
-
-  const openCareCelebrationModal = (
-    petId: PetId,
-    reward: {
-      petStars: number;
-      totalStarsEarned: number;
-      newlyUnlockedPetIds: PetId[];
-      unlockedAccessoryId: string | null;
-    }
-  ) => {
+  const openCareCelebration = (petId: PetId, reward: CareReward) => {
     celebrationOpen = true;
-    const pet = getPetSpec(petId);
-    const unlockedAcc = reward.unlockedAccessoryId
-      ? getAccessorySpec(reward.unlockedAccessoryId)
-      : null;
-    let giftTaps = 0;
-    const balloons = ['#FF758F', '#FFD166', '#80ED99', '#7CC6E8', '#C77DFF'];
-
-    audioManager.playVictory();
-    for (let i = 0; i < reward.petStars; i++) {
-      window.setTimeout(() => {
-        if (!unmounted) audioManager.playStar(i);
-      }, 220 + i * 180);
-    }
-
-    const drawCelebration = () => {
-      const opened = giftTaps >= 3 || !unlockedAcc;
-      modalHost.innerHTML = `
-        <div class="pp-modal-backdrop pp-celebrate-backdrop">
-          <div class="pp-balloons-row">
-            ${balloons
-              .map(
-                (color, idx) =>
-                  `<button type="button" class="pp-balloon" data-balloon="${idx}" style="--b-color:${color}; --b-delay:${idx * 0.25}s">🎈</button>`
-              )
-              .join('')}
-          </div>
-          <div class="pp-modal-card pp-celebrate-card" role="dialog" aria-modal="true" aria-label="Celebration">
-            <div class="pp-celeb-pet">${pet.emoji} ✨</div>
-            <div class="pp-celeb-stars">
-              ${[1, 2, 3]
-                .map((n) => `<span class="pp-celeb-star">${reward.petStars >= n ? ICONS.starFilled : ICONS.starEmpty}</span>`)
-                .join('')}
-            </div>
-
-            ${
-              reward.newlyUnlockedPetIds.length > 0
-                ? `<div class="pp-new-pet-banner">
-                    🎉 ${reward.newlyUnlockedPetIds.map((id) => `${getPetSpec(id).emoji} ${getPetSpec(id).name}`).join(' & ')}!
-                  </div>`
-                : ''
-            }
-
-            ${
-              unlockedAcc && !opened
-                ? `<div class="pp-gift-zone">
-                    <button type="button" class="pp-gift-box tap-${giftTaps}" data-tap-gift="1">
-                      <span class="pp-gift-emoji">🎁</span>
-                      <span class="pp-gift-pips">${'⭐'.repeat(giftTaps)}${'○'.repeat(3 - giftTaps)}</span>
-                    </button>
-                  </div>`
-                : unlockedAcc && opened
-                  ? `<div class="pp-gift-reveal">
-                      <div class="pp-reveal-badge">${unlockedAcc.emoji}</div>
-                      <button type="button" class="pill-btn pp-wear-now-btn" data-wear-acc="${unlockedAcc.id}">
-                        🎀 ${unlockedAcc.emoji}
-                      </button>
-                    </div>`
-                  : ''
-            }
-
-            <div class="pp-celeb-actions">
-              <button type="button" class="big-circle-btn next pp-continue-btn" aria-label="Keep Playing">
-                ${ICONS.play}
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
-
-      modalHost.querySelectorAll<HTMLButtonElement>('[data-balloon]').forEach((b) => {
-        b.addEventListener('click', () => {
-          audioManager.playBubblePop();
-          b.classList.add('popped');
-        });
-      });
-
-      modalHost.querySelector<HTMLButtonElement>('[data-tap-gift]')?.addEventListener('click', () => {
-        giftTaps++;
-        if (giftTaps < 3) {
-          audioManager.playChestKnock(giftTaps - 1);
-        } else {
-          audioManager.playChestKnock(2);
-          audioManager.playAchievementUnlock();
-        }
-        drawCelebration();
-      });
-
-      modalHost.querySelector<HTMLButtonElement>('[data-wear-acc]')?.addEventListener('click', () => {
-        if (!unlockedAcc) return;
-        appStore.equipPetAccessory(profileId, petId, unlockedAcc.slot, unlockedAcc.id);
+    overlay?.close();
+    overlay = openCelebration(modalHost, profileId, petId, reward, {
+      onWear: ({ id, slot }) => {
+        appStore.equipPetAccessory(profileId, petId, slot, id);
         engine.setEquipped(getProg().equippedByPet[petId]);
         audioManager.playSlotSnap();
-        showToast(`🎀 ${unlockedAcc.emoji} ✨`);
-      });
-
-      modalHost.querySelector<HTMLButtonElement>('.pp-continue-btn')?.addEventListener('click', () => {
-        audioManager.playTap();
+        showToast(itemSvg('bow') + accessorySvg(id) + itemSvg('star'));
+      },
+      onContinue: () => {
+        overlay = null;
         celebrationOpen = false;
-        modalHost.innerHTML = '';
         engine.startFreshCycleAfterCelebration();
-        renderAllUi();
-      });
-    };
-
-    drawCelebration();
-  };
-
-  const takePolaroidPhoto = () => {
-    audioManager.unlock();
-    audioManager.playCameraShutter();
-    flashVeil.classList.remove('flashing');
-    void flashVeil.offsetWidth;
-    flashVeil.classList.add('flashing');
-
-    const dataUrl = capturePetPolaroidDataUrl(engine.state);
-    if (dataUrl) {
-      appStore.savePetPhoto(profileId, {
-        id: `snap-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-        petId: engine.state.petId,
-        station: engine.state.station,
-        dataUrl,
-        createdAt: Date.now(),
-      });
-      renderTopBars();
-      showToast('📸 🖼️ ✨');
-    }
+        syncAll();
+      },
+    });
   };
 
   const processEngineEvents = (events: PetEngineEvent[]) => {
@@ -714,25 +216,102 @@ export function mountPetPalsStudioView({
       } else if (ev.type === 'slot_snap') {
         audioManager.playSlotSnap();
       } else if (ev.type === 'sticky_teeth') {
-        showToast('🦷 🪥 ✨');
-        renderStationTabs();
+        showToast(pictures('tooth', 'toothbrush', 'star'));
+        syncDock();
       } else if (ev.type === 'station_complete') {
         audioManager.playStar(ev.careHearts - 1);
-        const stMeta = STATION_META[ev.station];
-        showToast(`${stMeta.emoji} 💖`);
-        renderTopBars();
-        renderStationTabs();
+        showToast(stationSvg(ev.station) + itemSvg('heart'));
+        syncAll();
       } else if (ev.type === 'care_cycle_complete' && !celebrationOpen) {
-        const reward = appStore.recordPetCareCycle(
-          profileId,
-          ev.petId,
-          ALL_PET_ACCESSORY_IDS
-        );
-        renderTopBars();
+        const reward = appStore.recordPetCareCycle(profileId, ev.petId, ALL_PET_ACCESSORY_IDS);
+        syncBar();
         window.setTimeout(() => {
-          if (!unmounted) openCareCelebrationModal(ev.petId, reward);
+          if (!unmounted) openCareCelebration(ev.petId, reward);
         }, 550);
       }
+    }
+  };
+
+  const dock = mountDock(find('.pet-tray'), find('.pet-tabs'), engine, {
+    onStation: (id) => {
+      audioManager.unlock();
+      engine.setStation(id);
+      audioManager.playTap();
+      syncMusicRoom();
+      syncAll();
+    },
+    onTool: (id) => {
+      audioManager.unlock();
+      audioManager.playTap();
+      const evs: PetEngineEvent[] = [];
+      if (engine.state.station === 'bath') {
+        engine.setBathTool(id as BathToolId);
+      } else if (engine.state.station === 'care') {
+        engine.setCareTool(id as CareToolId);
+      } else {
+        engine.setPlayTool(id as PlayToolId, evs);
+        syncMusicRoom();
+      }
+      processEngineEvents(evs);
+      syncDock();
+    },
+    onFood: (id) => {
+      audioManager.unlock();
+      const evs: PetEngineEvent[] = [];
+      if (
+        engine.addFoodToBento(id, evs) ||
+        (engine.state.bentoPhase === 'feeding' && engine.feedNextBentoBite(evs))
+      ) {
+        processEngineEvents(evs);
+        syncAll();
+      }
+    },
+    onFeed: () => {
+      audioManager.unlock();
+      const evs: PetEngineEvent[] = [];
+      if (engine.feedNextBentoBite(evs)) {
+        processEngineEvents(evs);
+        syncAll();
+      }
+    },
+  });
+
+  const onChip = (chip: HTMLButtonElement) => {
+    audioManager.unlock();
+    const id = chip.dataset.petId as PetId;
+    const prog = getProg();
+    if (!prog.unlockedPetIds.includes(id)) {
+      audioManager.playTap();
+      showToast(`${CONTROL_ICONS.lock}<b>${getPetSpec(id).unlockAtStars}</b>${itemSvg('star')}`);
+      return;
+    }
+    if (id !== engine.state.petId) {
+      appStore.selectPetPal(profileId, id);
+      engine.setPet(id, prog.equippedByPet[id]);
+      syncAll();
+    }
+    audioManager.playPetVoice(id, 'happy');
+  };
+  chips.forEach((chip) => chip.addEventListener('click', () => onChip(chip)));
+
+  const takePolaroidPhoto = () => {
+    audioManager.unlock();
+    audioManager.playCameraShutter();
+    flash.classList.remove('is-on');
+    void flash.offsetWidth;
+    flash.classList.add('is-on');
+
+    const dataUrl = capturePetPolaroidDataUrl(engine.state);
+    if (dataUrl) {
+      appStore.savePetPhoto(profileId, {
+        id: `snap-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        petId: engine.state.petId,
+        station: engine.state.station,
+        dataUrl,
+        createdAt: Date.now(),
+      });
+      syncBar();
+      showToast(pictures('camera', 'photo'));
     }
   };
 
@@ -741,23 +320,18 @@ export function mountPetPalsStudioView({
     const nextW = Math.max(200, Math.round(rect.width || canvas.clientWidth || window.innerWidth));
     const nextH = Math.max(180, Math.round(rect.height || canvas.clientHeight || 360));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const targetPixW = Math.round(nextW * dpr);
-    const targetPixH = Math.round(nextH * dpr);
-    if (
-      nextW === viewWidth &&
-      nextH === viewHeight &&
-      dpr === lastDpr &&
-      canvas.width === targetPixW &&
-      canvas.height === targetPixH
-    ) {
-      return;
-    }
+    if (nextW === viewWidth && nextH === viewHeight && dpr === lastDpr) return;
     viewWidth = nextW;
     viewHeight = nextH;
     lastDpr = dpr;
-    canvas.width = targetPixW;
-    canvas.height = targetPixH;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.width = Math.round(nextW * dpr);
+    canvas.height = Math.round(nextH * dpr);
+    draw();
+  };
+
+  const draw = () => {
+    ctx.setTransform(lastDpr, 0, 0, lastDpr, 0, 0);
+    lastVp = stage.draw(ctx, engine.state, viewWidth, viewHeight, lastDpr, look);
   };
 
   const getStageCoords = (e: PointerEvent) => {
@@ -772,7 +346,7 @@ export function mountPetPalsStudioView({
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore
+      // The pointer can be gone already; the tap still counts.
     }
     const pt = getStageCoords(e);
     const evs: PetEngineEvent[] = [];
@@ -799,16 +373,11 @@ export function mountPetPalsStudioView({
   canvas.addEventListener('pointerup', onPointerEnd);
   canvas.addEventListener('pointercancel', onPointerEnd);
   window.addEventListener('resize', syncCanvasSize);
-  window.addEventListener('orientationchange', syncCanvasSize);
-  window.visualViewport?.addEventListener('resize', syncCanvasSize);
+  // Covers tray height, rotation and Fold changes without reading the layout every frame.
+  const resizeObserver = new ResizeObserver(syncCanvasSize);
+  resizeObserver.observe(stageWrap);
 
-  const resizeObserver =
-    typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => syncCanvasSize())
-      : null;
-  resizeObserver?.observe(stageWrap);
-
-  homeBtn.addEventListener('click', () => {
+  find('.pet-home').addEventListener('click', () => {
     audioManager.unlock();
     audioManager.playTap();
     onExitToHub();
@@ -819,41 +388,61 @@ export function mountPetPalsStudioView({
     const muted = appStore.toggleMute();
     audioManager.applySettings(appStore.getState().audio);
     if (!muted) audioManager.playTap();
-    muteBtn.innerHTML = muted ? ICONS.soundOff : ICONS.soundOn;
+    syncMute(muted);
     petPalsMusic.sync();
   });
 
-  parentBtn.addEventListener('click', () => {
+  find('.pet-parent').addEventListener('click', () => {
     audioManager.unlock();
     audioManager.playTap();
     onOpenParentGate();
   });
 
-  wardrobeBtn.addEventListener('click', () => {
+  const onClose = () => {
+    overlay = null;
+  };
+
+  find('.pet-open-wardrobe').addEventListener('click', () => {
     audioManager.unlock();
     audioManager.playTap();
-    openWardrobeModal();
+    appStore.markPetAccessoriesSeen(profileId);
+    syncBar();
+    const { petId } = engine.state;
+    overlay = openWardrobe(modalHost, profileId, petId, {
+      onEquip: () => engine.setEquipped(getProg().equippedByPet[petId]),
+      onLocked: () => showToast(pictures('gift', 'heart', 'heart', 'heart')),
+      onClose,
+    });
   });
 
-  cameraBtn.addEventListener('click', takePolaroidPhoto);
+  find('.pet-camera').addEventListener('click', takePolaroidPhoto);
 
-  albumBtn.addEventListener('click', () => {
+  find('.pet-open-album').addEventListener('click', () => {
     audioManager.unlock();
     audioManager.playTap();
-    openAlbumModal();
+    overlay = openAlbum(modalHost, profileId, { onTakePhoto: takePolaroidPhoto, onChange: syncBar, onClose });
   });
 
   const unsubStore = appStore.subscribe((next) => {
-    muteBtn.innerHTML = next.audio.muted ? ICONS.soundOff : ICONS.soundOn;
+    syncMute(next.audio.muted);
     engine.setLabelLang(next.petPalsSettings.labelLang);
-    const nextProg = next.profiles[profileId].petPals;
-    engine.setEquipped(nextProg.equippedByPet[engine.state.petId]);
+    engine.setEquipped(next.profiles[profileId].petPals.equippedByPet[engine.state.petId]);
     petPalsMusic.sync();
-    renderAllUi();
+    syncAll();
   });
+  const unsubTheme = subscribeTheme((mode) => {
+    look.dark = mode === 'dark';
+    chipsToPaint = [...chips];
+    syncDock();
+  });
+  const onMotionChange = () => {
+    look.still = motionQuery.matches;
+  };
+  motionQuery.addEventListener('change', onMotionChange);
 
-  // Populate topbar & dock FIRST, then measure stageWrap so initial frame NEVER stretches!
-  renderAllUi();
+  syncMute(initialAppState.audio.muted);
+  // The bars are filled before the stage is measured, so the first frame has its final size.
+  syncAll();
   syncCanvasSize();
 
   const loop = (now: number) => {
@@ -866,25 +455,13 @@ export function mountPetPalsStudioView({
     if (evs.length > 0) {
       processEngineEvents(evs);
     }
+    if (dock.isStale()) syncDock();
 
-    // Keep suggested tool highlight synced dynamically as steps finish!
-    if (engine.state.station !== 'bento') {
-      const sug = engine.getSuggestedTool();
-      const activeId =
-        engine.state.station === 'bath'
-          ? engine.state.bathTool
-          : engine.state.station === 'care'
-            ? engine.state.careTool
-            : engine.state.playTool;
-      const nextKey = `${engine.state.station}:${sug ?? ''}:${activeId}:${engine.state.lampDimmed}`;
-      if (nextKey !== lastSuggestedKey) {
-        renderContextTray();
-      }
-    }
-
-    // Guard every frame against Fold unfold, iPad rotation, or dock height changes!
-    syncCanvasSize();
-    lastVp = renderPetPalsScene(ctx, engine.state, viewWidth, viewHeight);
+    draw();
+    overlay?.draw(look.still ? 0 : now / 1000, look.dark);
+    // One face per frame keeps the opening free of a long task.
+    const chip = chipsToPaint.shift();
+    if (chip) paintFace(chip.querySelector('canvas')!, chip.dataset.petId as PetId, look.dark);
     rafId = requestAnimationFrame(loop);
   };
 
@@ -895,15 +472,14 @@ export function mountPetPalsStudioView({
     cancelAnimationFrame(rafId);
     petPalsMusic.stop();
     unsubStore();
-    resizeObserver?.disconnect();
-    if (toastTimer !== null) window.clearTimeout(toastTimer);
-    canvas.removeEventListener('pointerdown', onPointerDown);
-    canvas.removeEventListener('pointermove', onPointerMove);
-    canvas.removeEventListener('pointerup', onPointerEnd);
-    canvas.removeEventListener('pointercancel', onPointerEnd);
+    unsubTheme();
+    motionQuery.removeEventListener('change', onMotionChange);
+    resizeObserver.disconnect();
     window.removeEventListener('resize', syncCanvasSize);
-    window.removeEventListener('orientationchange', syncCanvasSize);
-    window.visualViewport?.removeEventListener('resize', syncCanvasSize);
-    screenEl.remove();
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    overlay?.close();
+    stage.dispose();
+    canvas.width = canvas.height = 0;
+    root.remove();
   };
 }
