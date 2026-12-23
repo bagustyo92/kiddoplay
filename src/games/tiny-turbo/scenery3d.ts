@@ -49,8 +49,9 @@ interface StartFinishHandles {
 interface WorldSceneryHandles {
   animatedScenery: AnimatedSceneryItem[];
   roadsideFlags: THREE.Object3D[];
-  lampMat: THREE.MeshStandardMaterial;
-  cloudMat: THREE.MeshStandardMaterial;
+  lampMat: THREE.MeshLambertMaterial;
+  cloudMat: THREE.MeshLambertMaterial;
+  chunks: THREE.InstancedMesh[];
 }
 
 export function orientToTrack(obj: THREE.Object3D, sample: TurboTrackSample): void {
@@ -352,16 +353,14 @@ export function buildCraftedStartAndFinish(params: {
   startArch.add(bannerBox, botRail, topRail);
 
   const crestTex = createNumberRoundelTexture(tracker, 'GO', PADDOCK_ACCENT[theme.sceneryKind], true);
-  const crestMat = finishes.gloss(
-    tracker.trackMat(
+  const crestMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       map: crestTex,
       transparent: true,
       alphaTest: 0.18,
       roughness: 0.28,
     })
-    )
-  );
+    );
   const plaqueGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.76, 0.76, 0.14, 20));
   plaqueGeo.rotateX(Math.PI / 2);
   const decalGeo = tracker.trackGeo(new THREE.PlaneGeometry(1.42, 1.42));
@@ -436,7 +435,7 @@ export function buildCraftedStartAndFinish(params: {
   podGroup.add(housing, housingTrim, housingBot);
 
   const bulbGeo = tracker.trackGeo(new THREE.SphereGeometry(0.42, 16, 12));
-  const bezelGeo = tracker.trackGeo(new THREE.TorusGeometry(0.46, 0.065, 8, 20));
+  const bezelGeo = tracker.trackGeo(new THREE.TorusGeometry(0.46, 0.065, 6, 18));
   // An arc of tube stretched along the track makes a visor with real thickness.
   const hoodGeo = tracker.trackGeo(new THREE.TorusGeometry(0.6, 0.05, 6, 18, Math.PI * 1.08));
   hoodGeo.rotateZ(-Math.PI * 0.04);
@@ -644,78 +643,73 @@ export function buildCraftedWorldScenery(params: {
   const kind = theme.sceneryKind;
   const palette = theme.sceneryColors;
 
-  const sphereGeo = tracker.trackGeo(new THREE.SphereGeometry(1, 14, 10));
-  const puffGeo = tracker.trackGeo(new THREE.SphereGeometry(1, 12, 7));
+  const sphereGeo = tracker.trackGeo(new THREE.SphereGeometry(1, 14, 9));
+  const puffGeo = tracker.trackGeo(new THREE.SphereGeometry(1, 10, 6));
   const hillGeo = tracker.trackGeo(
-    new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI * 0.6)
+    new THREE.SphereGeometry(1, 22, 7, 0, Math.PI * 2, 0, Math.PI * 0.6)
   );
   const barkTex = createWoodBarkTexture(tracker);
   const trunkMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.85 })
+    new THREE.MeshLambertMaterial({ map: barkTex })
   );
   const stickMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#FAF8F4', roughness: 0.36 })
+    new THREE.MeshLambertMaterial({ color: '#FAF8F4' })
   );
   const darkMetalMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#46536E', roughness: 0.45 })
+    new THREE.MeshLambertMaterial({ color: '#46536E' })
   );
   const tireRedMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#D93832', roughness: 0.68 })
+    new THREE.MeshLambertMaterial({ color: '#D93832' })
   );
   const tireWhiteMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#F5F6F8', roughness: 0.68 })
+    new THREE.MeshLambertMaterial({ color: '#F5F6F8' })
   );
   const lampBulbMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       color: '#FFF9DE',
       emissive: '#FFD666',
-      roughness: 0.2,
     })
   );
 
   const cloudMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       color: kind === 'candy' ? '#FFF0F8' : '#FFFFFF',
       emissive: kind === 'candy' ? '#FFD6EB' : '#DCEEFF',
       emissiveIntensity: 0.2,
-      roughness: 0.88,
     })
   );
 
-  const tireWallGeo = tracker.trackGeo(new THREE.TorusGeometry(0.46, 0.22, 6, 12));
+  const tireWallGeo = tracker.trackGeo(new THREE.TorusGeometry(0.46, 0.22, 5, 10));
   tireWallGeo.rotateX(Math.PI / 2);
-  const flagPoleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.075, 0.09, 4.6, 8));
+  const flagPoleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.075, 0.09, 4.6, 6, 1, true));
   const flagFinialGeo = tracker.trackGeo(new THREE.SphereGeometry(0.14, 8, 6));
   const flagBannerGeo = tracker.trackGeo(new THREE.BoxGeometry(1.45, 0.92, 0.06));
   const checkFlagMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: createCheckeredTexture(tracker, 6, 4, '#202533'),
-      roughness: 0.4,
     })
   );
   const accentFlagMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: PADDOCK_ACCENT[kind], roughness: 0.4 })
+    new THREE.MeshLambertMaterial({ color: PADDOCK_ACCENT[kind] })
   );
   const goldFlagMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#FFC72C', roughness: 0.36 })
+    new THREE.MeshLambertMaterial({ color: '#FFC72C' })
   );
-  const lampPostGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.09, 0.13, 5.2, 8));
-  const lampGlobeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.36, 12, 8));
+  const lampPostGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.09, 0.13, 5.2, 6, 1, true));
+  const lampGlobeGeo = tracker.trackGeo(new THREE.SphereGeometry(0.36, 10, 6));
   const lampCapGeo = tracker.trackGeo(new THREE.ConeGeometry(0.48, 0.26, 10));
 
   const hillMats =
     kind === 'hills'
       ? [
           tracker.trackMat(
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshLambertMaterial({
               map: createFoliageTexture(tracker, '#8CE062', '#64C247', '#489E35'),
-              roughness: 0.82,
             })
           ),
           tracker.trackMat(
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshLambertMaterial({
               map: createFoliageTexture(tracker, '#77D458', '#52B13A', '#3D8C2B'),
-              roughness: 0.84,
             })
           ),
         ]
@@ -725,21 +719,18 @@ export function buildCraftedWorldScenery(params: {
     kind === 'hills'
       ? [
           tracker.trackMat(
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshLambertMaterial({
               map: createFoliageTexture(tracker, '#8FE668', '#4FC448', '#2E8B32'),
-              roughness: 0.64,
             })
           ),
           tracker.trackMat(
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshLambertMaterial({
               map: createFoliageTexture(tracker, '#A3EC6A', '#6DD44E', '#3E9B34'),
-              roughness: 0.64,
             })
           ),
           tracker.trackMat(
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshLambertMaterial({
               map: createFoliageTexture(tracker, '#60C764', '#389E44', '#236E2E'),
-              roughness: 0.66,
             })
           ),
         ]
@@ -751,13 +742,13 @@ export function buildCraftedWorldScenery(params: {
     kind === 'hills' ? tracker.trackGeo(new THREE.ConeGeometry(2.15, 2.8, 11)) : null;
 
   let balloonEnvGeo: THREE.LatheGeometry | null = null;
-  let balloonEnvMats: THREE.MeshStandardMaterial[] = [];
-  let wickerMat: THREE.MeshStandardMaterial | null = null;
+  let balloonEnvMats: THREE.MeshLambertMaterial[] = [];
+  let wickerMat: THREE.MeshLambertMaterial | null = null;
   let balloonBasketGeo: THREE.CylinderGeometry | null = null;
   let balloonRopeGeo: THREE.CylinderGeometry | null = null;
   let burnerGlowMat: THREE.MeshBasicMaterial | null = null;
   let burnerGeo: THREE.SphereGeometry | null = null;
-  let tentRoofMats: THREE.MeshStandardMaterial[] = [];
+  let tentRoofMats: THREE.MeshLambertMaterial[] = [];
   let tentRoofGeo: THREE.ConeGeometry | null = null;
   let tentPoleGeo: THREE.CylinderGeometry | null = null;
 
@@ -775,26 +766,23 @@ export function buildCraftedWorldScenery(params: {
     balloonEnvGeo = tracker.trackGeo(new THREE.LatheGeometry(bPts, 20));
     balloonEnvMats = [
       tracker.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           map: createBalloonGoreTexture(tracker, '#E84A3C', '#FFFDF4', '#FFC72C'),
-          roughness: 0.36,
         })
       ),
       tracker.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           map: createBalloonGoreTexture(tracker, '#2F9CE8', '#FFE159', '#E84A3C'),
-          roughness: 0.36,
         })
       ),
       tracker.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           map: createBalloonGoreTexture(tracker, '#3DDC97', '#FFFDF4', '#FF7EB6'),
-          roughness: 0.36,
         })
       ),
     ];
     wickerMat = tracker.trackMat(
-      new THREE.MeshStandardMaterial({ map: createWickerTexture(tracker), roughness: 0.78 })
+      new THREE.MeshLambertMaterial({ map: createWickerTexture(tracker) })
     );
     balloonBasketGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.56, 0.92, 10));
     balloonRopeGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 1.5, 6));
@@ -804,15 +792,13 @@ export function buildCraftedWorldScenery(params: {
     tentPoleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 2.4, 6));
     tentRoofMats = [
       tracker.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           map: createUmbrellaTexture(tracker, '#D93832', '#FFFFFF', 2.5),
-          roughness: 0.45,
         })
       ),
       tracker.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           map: createUmbrellaTexture(tracker, '#2B8BC6', '#FFFFFF', 2.5),
-          roughness: 0.45,
         })
       ),
     ];
@@ -820,34 +806,31 @@ export function buildCraftedWorldScenery(params: {
 
   const sandMat =
     kind === 'beach'
-      ? tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#FCE0A2', roughness: 0.86 }))
+      ? tracker.trackMat(new THREE.MeshLambertMaterial({ color: '#FCE0A2' }))
       : null;
   const frondMat =
     kind === 'beach'
       ? tracker.trackMat(
-          new THREE.MeshStandardMaterial({
+          new THREE.MeshLambertMaterial({
             map: createFoliageTexture(tracker, '#54D668', '#2EB34D', '#1F7D36'),
-            roughness: 0.55,
           })
         )
       : null;
   const coconutMat =
     kind === 'beach'
-      ? tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#6E4222', roughness: 0.75 }))
+      ? tracker.trackMat(new THREE.MeshLambertMaterial({ color: '#6E4222' }))
       : null;
   const umbrellaMats =
     kind === 'beach'
       ? [
           tracker.trackMat(
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshLambertMaterial({
               map: createUmbrellaTexture(tracker, '#FF5A5A', '#FFFFFF'),
-              roughness: 0.4,
             })
           ),
           tracker.trackMat(
-            new THREE.MeshStandardMaterial({
+            new THREE.MeshLambertMaterial({
               map: createUmbrellaTexture(tracker, '#2B9CE8', '#FFD93D'),
-              roughness: 0.4,
             })
           ),
         ]
@@ -872,7 +855,7 @@ export function buildCraftedWorldScenery(params: {
   if (gullBeakGeo) gullBeakGeo.rotateX(Math.PI / 2);
   const beakMat =
     kind === 'beach'
-      ? tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#FF9A2E', roughness: 0.4 }))
+      ? tracker.trackMat(new THREE.MeshLambertMaterial({ color: '#FF9A2E' }))
       : null;
 
   const candySwirlMats =
@@ -900,10 +883,10 @@ export function buildCraftedWorldScenery(params: {
       : [];
   const donutDoughMat =
     kind === 'candy'
-      ? tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#E8B26A', roughness: 0.55 }))
+      ? tracker.trackMat(new THREE.MeshLambertMaterial({ color: '#E8B26A' }))
       : null;
   const donutGeo =
-    kind === 'candy' ? tracker.trackGeo(new THREE.TorusGeometry(2.6, 1.05, 14, 24)) : null;
+    kind === 'candy' ? tracker.trackGeo(new THREE.TorusGeometry(2.6, 1.05, 10, 20)) : null;
   const lolliDiskGeo =
     kind === 'candy' ? tracker.trackGeo(new THREE.CylinderGeometry(2.45, 2.45, 0.62, 22)) : null;
   const candyFrostMats =
@@ -919,9 +902,8 @@ export function buildCraftedWorldScenery(params: {
   const cupcakeWrapperMat =
     kind === 'candy'
       ? tracker.trackMat(
-          new THREE.MeshStandardMaterial({
+          new THREE.MeshLambertMaterial({
             map: createStripeTexture(tracker, '#FFB3D8', '#FFF2F8'),
-            roughness: 0.52,
           })
         )
       : null;
@@ -938,7 +920,7 @@ export function buildCraftedWorldScenery(params: {
   const caneStemGeo =
     kind === 'candy' ? tracker.trackGeo(new THREE.CylinderGeometry(0.46, 0.46, 7.2, 12)) : null;
   const caneHookGeo =
-    kind === 'candy' ? tracker.trackGeo(new THREE.TorusGeometry(1.38, 0.46, 10, 18, Math.PI)) : null;
+    kind === 'candy' ? tracker.trackGeo(new THREE.TorusGeometry(1.38, 0.46, 8, 14, Math.PI)) : null;
   let caneMat: THREE.MeshStandardMaterial | null = null;
   if (kind === 'candy') {
     const caneTex = createStripeTexture(tracker, '#FF4D6D', '#FFFFFF');
@@ -1474,7 +1456,7 @@ export function buildCraftedWorldScenery(params: {
     }
   }
 
-  instanceStatic(statics, scene, tracker, finishes);
+  const chunks = instanceStatic(statics, scene, tracker, finishes);
 
-  return { animatedScenery, roadsideFlags, lampMat: lampBulbMat, cloudMat };
+  return { animatedScenery, roadsideFlags, lampMat: lampBulbMat, cloudMat, chunks };
 }

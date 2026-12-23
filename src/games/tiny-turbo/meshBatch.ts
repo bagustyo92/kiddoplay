@@ -10,53 +10,33 @@ import type { ArtResourceTracker } from './textures3d';
 export interface ToyFinishes {
   baked: FinishSet;
   instanced: FinishSet;
-  /** Makes a surface reflect the light tent. */
-  gloss(mat: THREE.MeshStandardMaterial, strength?: number): THREE.MeshStandardMaterial;
-  setGloss(level: number): void;
 }
 
 interface FinishSet {
   enamel: THREE.MeshStandardMaterial;
-  matte: THREE.MeshStandardMaterial;
+  matte: THREE.MeshLambertMaterial;
   metal: THREE.MeshStandardMaterial;
 }
 
-export function createToyFinishes(
-  tracker: ArtResourceTracker,
-  reflection: THREE.Texture
-): ToyFinishes {
-  const glossy: Array<{ mat: THREE.MeshStandardMaterial; strength: number }> = [];
-  const gloss = (mat: THREE.MeshStandardMaterial, strength = 1): THREE.MeshStandardMaterial => {
-    mat.envMap = reflection;
-    glossy.push({ mat, strength });
-    return mat;
+export function createToyFinishes(tracker: ArtResourceTracker): ToyFinishes {
+  const make = (vertexColors: boolean): FinishSet => {
+    const finish = (roughness: number, metalness: number) =>
+      tracker.trackMat(new THREE.MeshStandardMaterial({ vertexColors, roughness, metalness }));
+    const matte = tracker.trackMat(new THREE.MeshLambertMaterial({ vertexColors }));
+    return { enamel: finish(0.3, 0.02), matte, metal: finish(0.26, 0.3) };
   };
-  const make = (vertexColors: boolean): FinishSet => ({
-    enamel: gloss(
-      tracker.trackMat(new THREE.MeshStandardMaterial({ vertexColors, roughness: 0.3, metalness: 0.02 }))
-    ),
-    // Barely reflective, but still mapped: one shader program for all three finishes.
-    matte: gloss(
-      tracker.trackMat(new THREE.MeshStandardMaterial({ vertexColors, roughness: 0.78, metalness: 0 })),
-      0.35
-    ),
-    metal: gloss(
-      tracker.trackMat(new THREE.MeshStandardMaterial({ vertexColors, roughness: 0.24, metalness: 0.85 })),
-      2.4
-    ),
-  });
-  const setGloss = (level: number): void => {
-    for (const { mat, strength } of glossy) mat.envMapIntensity = level * strength;
-  };
-  return { baked: make(true), instanced: make(false), gloss, setGloss };
+  return { baked: make(true), instanced: make(false) };
 }
 
-function finishFor(mat: THREE.Material, set: FinishSet): THREE.MeshStandardMaterial | null {
-  if (!(mat instanceof THREE.MeshStandardMaterial)) return null;
+type SolidMaterial = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
+
+function finishFor(mat: THREE.Material, set: FinishSet): SolidMaterial | null {
+  const glossy = mat instanceof THREE.MeshStandardMaterial;
+  if (!glossy && !(mat instanceof THREE.MeshLambertMaterial)) return null;
   if (mat.map || mat.transparent || mat.side !== THREE.FrontSide) return null;
   if (mat.emissive.getHex() !== 0) return null;
-  if (mat.metalness > 0.35) return set.metal;
-  return mat.roughness > 0.5 ? set.matte : set.enamel;
+  if (!glossy || (mat.metalness <= 0.35 && mat.roughness > 0.5)) return set.matte;
+  return mat.metalness > 0.35 ? set.metal : set.enamel;
 }
 
 interface BakePart {
@@ -65,10 +45,6 @@ interface BakePart {
   start: number;
   count: number;
   color: THREE.Color | null;
-}
-
-interface BakeBucket {
-  parts: BakePart[];
   castShadow: boolean;
 }
 
@@ -81,7 +57,7 @@ export function bakeStatic(
 ): void {
   root.updateMatrixWorld(true);
   const toRoot = root.matrixWorld.clone().invert();
-  const buckets = new Map<THREE.Material, BakeBucket>();
+  const buckets = new Map<THREE.Material, BakePart[]>();
   const merged: THREE.Object3D[] = [];
 
   const visit = (obj: THREE.Object3D): void => {
@@ -101,14 +77,14 @@ export function bakeStatic(
       for (const { mat, start, count } of slots) {
         const finish = finishFor(mat, finishes.baked);
         const target = finish ?? mat;
-        const bucket = buckets.get(target) ?? { parts: [], castShadow: false };
-        bucket.castShadow ||= obj.castShadow;
-        bucket.parts.push({
+        const bucket = buckets.get(target) ?? [];
+        bucket.push({
           geometry,
           matrix,
           start,
           count,
-          color: finish ? (mat as THREE.MeshStandardMaterial).color : null,
+          color: finish ? (mat as SolidMaterial).color : null,
+          castShadow: obj.castShadow,
         });
         buckets.set(target, bucket);
       }
@@ -118,11 +94,20 @@ export function bakeStatic(
   for (const child of [...root.children]) visit(child);
 
   for (const mesh of merged) mesh.removeFromParent();
-  for (const [material, { parts, castShadow }] of buckets) {
+  for (const [material, parts] of buckets) {
+    parts.sort((a, b) => Number(b.castShadow) - Number(a.castShadow));
     const mesh = new THREE.Mesh(tracker.trackGeo(mergeParts(parts)), material);
-    mesh.castShadow = castShadow;
+    const casting = parts.reduce((sum, p) => sum + (p.castShadow ? p.count : 0), 0);
+    mesh.castShadow = casting > 0;
+    if (casting > 0) limitShadowTo(mesh, casting);
     root.add(mesh);
   }
+}
+
+/** Bolts and lamps make no visible shadow, so the shadow pass draws only the leading, casting parts. */
+function limitShadowTo(mesh: THREE.Mesh, indexCount: number): void {
+  mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(0, indexCount);
+  mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, Infinity);
 }
 
 function mergeParts(parts: readonly BakePart[]): THREE.BufferGeometry {
@@ -178,11 +163,14 @@ function mergeParts(parts: readonly BakePart[]): THREE.BufferGeometry {
   return geo;
 }
 
+/** Every instanced prop gets an instance colour, so plain and textured props need fewer shaders. */
+export const UNTINTED = new THREE.Color(1, 1, 1);
+
 interface InstanceBucket {
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   matrices: THREE.Matrix4[];
-  colors: THREE.Color[] | null;
+  colors: THREE.Color[];
 }
 
 /**
@@ -194,23 +182,24 @@ export function instanceStatic(
   scene: THREE.Scene,
   tracker: ArtResourceTracker,
   finishes: ToyFinishes
-): void {
+): THREE.InstancedMesh[] {
+  const chunks: THREE.InstancedMesh[] = [];
   const buckets = new Map<string, InstanceBucket>();
   for (const { root, chunk } of props) {
     root.updateMatrixWorld(true);
     root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      const mat = obj.material as THREE.MeshStandardMaterial;
+      const mat = obj.material as SolidMaterial;
       const finish = finishFor(mat, finishes.instanced);
       const material = finish ?? mat;
       const key = `${chunk}|${obj.geometry.uuid}|${material.uuid}`;
       let bucket = buckets.get(key);
       if (!bucket) {
-        bucket = { geometry: obj.geometry, material, matrices: [], colors: finish ? [] : null };
+        bucket = { geometry: obj.geometry, material, matrices: [], colors: [] };
         buckets.set(key, bucket);
       }
       bucket.matrices.push(obj.matrixWorld.clone());
-      bucket.colors?.push(mat.color);
+      bucket.colors.push(finish ? mat.color : UNTINTED);
     });
   }
   for (const { geometry, material, matrices, colors } of buckets.values()) {
@@ -218,8 +207,10 @@ export function instanceStatic(
       new THREE.InstancedMesh(geometry, material, matrices.length)
     );
     matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-    colors?.forEach((c, i) => mesh.setColorAt(i, c));
+    colors.forEach((c, i) => mesh.setColorAt(i, c));
     mesh.computeBoundingSphere();
     scene.add(mesh);
+    chunks.push(mesh);
   }
+  return chunks;
 }

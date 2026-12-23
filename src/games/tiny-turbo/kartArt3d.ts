@@ -68,18 +68,15 @@ interface BuiltDriverResult {
   scarfSegments: THREE.Object3D[];
 }
 
-export function createKartArtShared(
-  tracker: ArtResourceTracker,
-  finishes: ToyFinishes
-): KartArtShared {
+export function createKartArtShared(tracker: ArtResourceTracker): KartArtShared {
   const tireTreadTex = createTireTreadTexture(tracker, false);
   tireTreadTex.repeat.set(1, 3);
   const chunkyTreadTex = createTireTreadTexture(tracker, true);
   chunkyTreadTex.repeat.set(1, 3);
 
-  const exhaustPipeGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.115, 0.105, 0.52, 12));
+  const exhaustPipeGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.115, 0.105, 0.52, 9));
   exhaustPipeGeo.rotateX(Math.PI / 2);
-  const exhaustBoreGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.082, 0.082, 0.14, 10));
+  const exhaustBoreGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.082, 0.082, 0.14, 8));
   exhaustBoreGeo.rotateX(Math.PI / 2);
 
   const headlightPoolGeo = new THREE.PlaneGeometry(3.4, 6.4).rotateX(-Math.PI / 2);
@@ -107,17 +104,14 @@ export function createKartArtShared(
         metalness: 0.06,
       })
     ),
-    grilleMat: finishes.gloss(
-      tracker.trackMat(
+    grilleMat: tracker.trackMat(
         new THREE.MeshStandardMaterial({
           map: createRadiatorGrilleTexture(tracker),
           roughness: 0.28,
           metalness: 0.48,
         })
-      )
-    ),
-    windshieldMat: finishes.gloss(
-      tracker.trackMat(
+      ),
+    windshieldMat: tracker.trackMat(
         new THREE.MeshStandardMaterial({
           map: createWindshieldTexture(tracker),
           emissive: '#3FA9FF',
@@ -125,8 +119,7 @@ export function createKartArtShared(
           roughness: 0.12,
           metalness: 0.25,
         })
-      )
-    ),
+      ),
     dashboardMat: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: createDashboardDialTexture(tracker),
@@ -139,8 +132,7 @@ export function createKartArtShared(
         roughness: 0.58,
       })
     ),
-    policeStarMat: finishes.gloss(
-      tracker.trackMat(
+    policeStarMat: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: createPoliceStarCrestTexture(tracker),
         transparent: true,
@@ -148,8 +140,7 @@ export function createKartArtShared(
         roughness: 0.28,
         metalness: 0.25,
       })
-      )
-    ),
+      ),
     cockpitMat: tracker.trackMat(
       new THREE.MeshStandardMaterial({
         color: '#242934',
@@ -221,14 +212,14 @@ export function createKartArtShared(
         roughness: 0.32,
       })
     ),
-    headlampBezelGeo: tracker.trackGeo(new THREE.TorusGeometry(0.165, 0.036, 8, 16)),
-    headlampLensGeo: tracker.trackGeo(new THREE.SphereGeometry(0.145, 12, 8)),
-    taillampBezelGeo: tracker.trackGeo(new THREE.TorusGeometry(0.15, 0.036, 8, 18)),
-    taillampLensGeo: tracker.trackGeo(new THREE.SphereGeometry(0.138, 14, 8)),
+    headlampBezelGeo: tracker.trackGeo(new THREE.TorusGeometry(0.165, 0.036, 5, 12)),
+    headlampLensGeo: tracker.trackGeo(new THREE.SphereGeometry(0.145, 10, 6)),
+    taillampBezelGeo: tracker.trackGeo(new THREE.TorusGeometry(0.15, 0.036, 5, 14)),
+    taillampLensGeo: tracker.trackGeo(new THREE.SphereGeometry(0.138, 11, 6)),
     exhaustPipeGeo,
     exhaustBoreGeo,
     headlightPoolGeo,
-    driverHeadGeo: tracker.trackGeo(new THREE.SphereGeometry(0.45, 20, 16)),
+    driverHeadGeo: tracker.trackGeo(new THREE.SphereGeometry(0.45, 16, 12)),
     faceMats: new Map(),
   };
 }
@@ -252,7 +243,7 @@ function createExtrudedProfile(
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: innerDepth,
     bevelEnabled: true,
-    bevelSegments: 3,
+    bevelSegments: 2,
     steps: 1,
     bevelSize,
     bevelOffset: -bevelSize,
@@ -309,12 +300,12 @@ function createCraftedWheel(
   const shoulder = Math.min(width * 0.24, radius * 0.2);
   const treadWidth = width - shoulder * 1.4;
   add(
-    onAxle(new THREE.CylinderGeometry(radius, radius, treadWidth, 20, 1, true)),
+    onAxle(new THREE.CylinderGeometry(radius, radius, treadWidth, 15, 1, true)),
     chunkyTread ? shared.chunkyTireTreadMat : shared.tireTreadMat
   ).castShadow = true;
   for (const side of [-1, 1] as const) {
     add(
-      facing(new THREE.TorusGeometry(radius - shoulder * 0.85, shoulder, 6, 20)),
+      facing(new THREE.TorusGeometry(radius - shoulder * 0.85, shoulder, 4, 15)),
       shared.tireSidewallMat
     ).position.x = side * (treadWidth * 0.5 - shoulder * 0.1);
   }
@@ -323,11 +314,11 @@ function createCraftedWheel(
   const rimR = radius * 0.62;
   const rimMat = paint(rimColor);
   const capMat = paint(capColor);
-  add(onAxle(new THREE.CylinderGeometry(rimR, rimR, width * 0.72, 18)), shared.cockpitMat);
-  add(facing(new THREE.TorusGeometry(rimR * 0.95, radius * 0.075, 6, 20)), rimMat).position.x = face;
+  add(onAxle(new THREE.CylinderGeometry(rimR, rimR, width * 0.72, 14)), shared.cockpitMat);
+  add(facing(new THREE.TorusGeometry(rimR * 0.95, radius * 0.075, 4, 15)), rimMat).position.x = face;
 
   const spokeGeo = new THREE.BoxGeometry(width * 0.16, rimR * 0.84, radius * 0.16);
-  const lugGeo = onAxle(new THREE.CylinderGeometry(radius * 0.05, radius * 0.05, 0.05, 6));
+  const lugGeo = onAxle(new THREE.CylinderGeometry(radius * 0.05, radius * 0.05, 0.05, 5, 1, true));
   for (let i = 0; i < 5; i++) {
     const ang = (i / 5) * Math.PI * 2;
     const spoke = add(spokeGeo, rimMat);
@@ -339,8 +330,8 @@ function createCraftedWheel(
       Math.sin(ang + 0.63) * radius * 0.2
     );
   }
-  add(onAxle(new THREE.CylinderGeometry(radius * 0.26, radius * 0.28, width * 0.92, 14)), rimMat);
-  add(onAxle(new THREE.CylinderGeometry(radius * 0.13, radius * 0.15, width * 1.06, 12)), capMat);
+  add(onAxle(new THREE.CylinderGeometry(radius * 0.26, radius * 0.28, width * 0.92, 10)), rimMat);
+  add(onAxle(new THREE.CylinderGeometry(radius * 0.13, radius * 0.15, width * 1.06, 9)), capMat);
 
   if (chunkyTread) {
     const lugBlock = new THREE.BoxGeometry(width * 0.88, 0.13, 0.21);
@@ -396,11 +387,11 @@ function addCockpitControls(
   wheelGrp.position.set(0, 0.19, -0.09);
   wheelGrp.rotation.x = -0.55;
   const rim = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(0.17, 0.032, 8, 16)),
+    tracker.trackGeo(new THREE.TorusGeometry(0.17, 0.032, 5, 12)),
     shared.darkRubberMat
   );
   const hub = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 10)),
+    tracker.trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 8)),
     shared.chromeMat
   );
   hub.rotation.x = Math.PI / 2;
@@ -425,7 +416,7 @@ function addFenderArches(
   yOffset = 0
 ): void {
   const archGeo = tracker.trackGeo(
-    new THREE.TorusGeometry(wheelR + 0.1, 0.075, 8, 14, Math.PI)
+    new THREE.TorusGeometry(wheelR + 0.1, 0.075, 5, 10, Math.PI)
   );
   archGeo.rotateY(Math.PI / 2);
   const specs: Array<[number, number]> = [
@@ -524,9 +515,7 @@ export function buildCraftedKartShape(params: {
 
   const addRearPanel = (width: number, height: number, y: number, z: number, tilt = 0): void => {
     const map = createRearPanelTexture(tracker, shape, paint, racingNumber, isBoss, width, height);
-    const mat = finishes.gloss(
-      tracker.trackMat(new THREE.MeshStandardMaterial({ map, roughness: 0.3 }))
-    );
+    const mat = tracker.trackMat(new THREE.MeshStandardMaterial({ map, roughness: 0.3 }));
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(width, height).rotateY(Math.PI), mat);
     panel.position.set(0, y, z);
     panel.rotation.x = tilt;
@@ -534,15 +523,13 @@ export function buildCraftedKartShape(params: {
   };
 
   const liveryTex = createKartLiveryTexture(tracker, paint, shape);
-  const bodyMat = finishes.gloss(
-    tracker.trackMat(
+  const bodyMat = tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: liveryTex,
         roughness: 0.24,
         metalness: 0.14,
       })
-    )
-  );
+    );
   const solidBodyMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: paint.body,
@@ -571,16 +558,14 @@ export function buildCraftedKartShape(params: {
       metalness: 0.14,
     })
   );
-  const roundelMat = finishes.gloss(
-    tracker.trackMat(
+  const roundelMat = tracker.trackMat(
       new THREE.MeshStandardMaterial({
         map: createNumberRoundelTexture(tracker, racingNumber, paint.trim, isBoss),
         transparent: true,
         alphaTest: 0.18,
         roughness: 0.26,
       })
-    )
-  );
+    );
 
   const addWheels = (
     r: number,
@@ -689,7 +674,7 @@ export function buildCraftedKartShape(params: {
     bodyGroup.add(bell, bellCap);
 
     const turntable = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.48, 0.18, 14)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.48, 0.18, 10)),
       shared.chromeMat
     );
     turntable.position.set(0, 1.38, -0.78);
@@ -718,7 +703,7 @@ export function buildCraftedKartShape(params: {
     ladderGrp.rotation.x = -0.14;
     bodyGroup.add(ladderGrp);
 
-    const reelGeo = tracker.trackGeo(new THREE.TorusGeometry(0.2, 0.06, 8, 14));
+    const reelGeo = tracker.trackGeo(new THREE.TorusGeometry(0.2, 0.06, 5, 10));
     reelGeo.rotateY(Math.PI / 2);
     for (const s of [-1, 1] as const) {
       const reel = new THREE.Mesh(reelGeo, shared.brassMat);
@@ -744,12 +729,12 @@ export function buildCraftedKartShape(params: {
       })
     );
     const beaconBase = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.1, 14)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.1, 10)),
       shared.chromeMat
     );
     beaconBase.position.set(0, 1.75, 1.44);
     const beaconDome = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 0.24, 14)),
+      tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 0.24, 10)),
       beaconMatA
     );
     beaconDome.position.set(0, 1.9, 1.44);
@@ -783,7 +768,7 @@ export function buildCraftedKartShape(params: {
     frame.position.set(0, 0.76, 0);
     bodyGroup.add(frame);
 
-    const axleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 2.2, 10));
+    const axleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 2.2, 8));
     axleGeo.rotateZ(Math.PI / 2);
     for (const az of [1.12, -1.08]) {
       const axle = new THREE.Mesh(axleGeo, shared.darkRubberMat);
@@ -791,7 +776,7 @@ export function buildCraftedKartShape(params: {
       bodyGroup.add(axle);
     }
 
-    const coilGeo = tracker.trackGeo(new THREE.TorusGeometry(0.12, 0.036, 6, 12));
+    const coilGeo = tracker.trackGeo(new THREE.TorusGeometry(0.12, 0.036, 4, 9));
     coilGeo.rotateX(Math.PI / 2);
     const pistonGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.56, 8));
     for (const sx of [-0.62, 0.62]) {
@@ -877,7 +862,7 @@ export function buildCraftedKartShape(params: {
     );
     grille.position.set(0, 1.24, 1.7);
     const bullbar = new THREE.Mesh(
-      tracker.trackGeo(new THREE.TorusGeometry(0.68, 0.07, 8, 16, Math.PI)),
+      tracker.trackGeo(new THREE.TorusGeometry(0.68, 0.07, 5, 12, Math.PI)),
       shared.chromeMat
     );
     bullbar.position.set(0, 1.0, 1.76);
@@ -885,12 +870,12 @@ export function buildCraftedKartShape(params: {
     bodyGroup.add(blower, blowerIntake, wind, grille, bullbar);
 
     const rollBar = new THREE.Mesh(
-      tracker.trackGeo(new THREE.TorusGeometry(0.74, 0.095, 8, 18, Math.PI)),
+      tracker.trackGeo(new THREE.TorusGeometry(0.74, 0.095, 5, 14, Math.PI)),
       shared.chromeMat
     );
     rollBar.position.set(0, 1.52, -0.66);
     bodyGroup.add(rollBar);
-    const kcLampGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.14, 12));
+    const kcLampGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.14, 9));
     kcLampGeo.rotateX(Math.PI / 2);
     for (const lx of [-0.34, 0.34]) {
       const kcHousing = new THREE.Mesh(kcLampGeo, shared.chromeMat);
@@ -1044,13 +1029,13 @@ export function buildCraftedKartShape(params: {
     );
     centerPod.position.set(0, 1.65, 0.46);
     const redPod = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CapsuleGeometry(0.13, 0.28, 6, 12)),
+      tracker.trackGeo(new THREE.CapsuleGeometry(0.13, 0.28, 3, 8)),
       beaconMatA
     );
     redPod.rotation.z = Math.PI / 2;
     redPod.position.set(0.56, 1.67, 0.46);
     const bluePod = new THREE.Mesh(
-      tracker.trackGeo(new THREE.CapsuleGeometry(0.13, 0.28, 6, 12)),
+      tracker.trackGeo(new THREE.CapsuleGeometry(0.13, 0.28, 3, 8)),
       beaconMatB
     );
     bluePod.rotation.z = Math.PI / 2;
@@ -1159,12 +1144,12 @@ export function buildCraftedKartShape(params: {
     coneMesh.rotation.x = Math.PI;
     coneMesh.position.y = 0.46;
     const scoop1 = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.5, 16, 12)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.5, 13, 9)),
       detailMat
     );
     scoop1.position.y = 1.06;
     const scoop2 = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.36, 14, 10)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.36, 11, 8)),
       shared.whiteMat
     );
     scoop2.position.set(0.06, 1.44, -0.04);
@@ -1179,7 +1164,7 @@ export function buildCraftedKartShape(params: {
       new THREE.MeshStandardMaterial({ color: '#FF2E55', roughness: 0.16, metalness: 0.1 })
     );
     const cherry = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.15, 12, 8)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.15, 10, 6)),
       cherryMat
     );
     cherry.position.set(0.06, 1.82, -0.04);
@@ -1235,7 +1220,7 @@ export function buildCraftedKartShape(params: {
     bodyGroup.add(fuselage);
 
     const noseCollar = new THREE.Mesh(
-      tracker.trackGeo(new THREE.TorusGeometry(0.62, 0.055, 8, 20)),
+      tracker.trackGeo(new THREE.TorusGeometry(0.62, 0.055, 5, 15)),
       shared.chromeMat
     );
     noseCollar.position.set(0, 0.84, 1.16);
@@ -1247,9 +1232,9 @@ export function buildCraftedKartShape(params: {
     noseTip.position.set(0, 0.84, 2.24);
     bodyGroup.add(noseCollar, noseTip);
 
-    const podGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.26, 0.29, 1.32, 14));
+    const podGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.26, 0.29, 1.32, 10));
     podGeo.rotateX(Math.PI / 2);
-    const intakeRingGeo = tracker.trackGeo(new THREE.TorusGeometry(0.28, 0.055, 8, 18));
+    const intakeRingGeo = tracker.trackGeo(new THREE.TorusGeometry(0.28, 0.055, 5, 14));
     const fanGeo = tracker.trackGeo(new THREE.CircleGeometry(0.22, 12));
     for (const s of [-1, 1] as const) {
       const pod = new THREE.Mesh(podGeo, trimMat);
@@ -1306,13 +1291,13 @@ export function buildCraftedKartShape(params: {
     bodyGroup.add(dorsal);
 
     const canopyRim = new THREE.Mesh(
-      tracker.trackGeo(new THREE.TorusGeometry(0.56, 0.08, 8, 20)),
+      tracker.trackGeo(new THREE.TorusGeometry(0.56, 0.08, 5, 15)),
       shared.chromeMat
     );
     canopyRim.rotation.x = Math.PI / 2;
     canopyRim.position.set(0, 1.36, 0.24);
     const screenGeo = tracker.trackGeo(
-      new THREE.SphereGeometry(0.56, 14, 10, 0, Math.PI, 0, Math.PI * 0.45)
+      new THREE.SphereGeometry(0.56, 11, 8, 0, Math.PI, 0, Math.PI * 0.45)
     );
     const screen = new THREE.Mesh(screenGeo, shared.windshieldMat);
     screen.position.set(0, 1.34, 0.28);
@@ -1321,24 +1306,24 @@ export function buildCraftedKartShape(params: {
 
     addCockpitControls(tracker, shared, bodyGroup, 0, 1.34, 0.56, 0.78);
 
-    const nozzleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.44, 0.64, 0.58, 18));
+    const nozzleGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.44, 0.64, 0.58, 14));
     nozzleGeo.rotateX(Math.PI / 2);
     const nozzle = new THREE.Mesh(nozzleGeo, shared.chromeMat);
     nozzle.position.set(0, 0.84, -1.52);
     const nozzleCollar = new THREE.Mesh(
-      tracker.trackGeo(new THREE.TorusGeometry(0.62, 0.06, 8, 18)),
+      tracker.trackGeo(new THREE.TorusGeometry(0.62, 0.06, 5, 14)),
       trimMat
     );
     nozzleCollar.position.set(0, 0.84, -1.78);
     const throat = new THREE.Mesh(new THREE.CircleGeometry(0.6, 24).rotateY(Math.PI), shared.cockpitMat);
     throat.position.set(0, 0.84, -1.82);
-    const throatRing = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.045, 8, 24), shared.chromeMat);
+    const throatRing = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.045, 5, 18), shared.chromeMat);
     throatRing.position.set(0, 0.84, -1.83);
     rocketCoreMat = tracker.trackMat(
       new THREE.MeshBasicMaterial({ color: '#5CF2FF', toneMapped: false })
     );
     const core = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.3, 18, 12)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.3, 14, 9)),
       rocketCoreMat
     );
     core.position.set(0, 0.84, -1.74);
@@ -1462,7 +1447,7 @@ export function buildCraftedKartShape(params: {
   addCockpitControls(tracker, shared, bodyGroup, 0, 0.86, 0.28, 0.86);
 
   const rollHoop = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(0.42, 0.055, 8, 16, Math.PI)),
+    tracker.trackGeo(new THREE.TorusGeometry(0.42, 0.055, 5, 12, Math.PI)),
     shared.chromeMat
   );
   rollHoop.position.set(0, 0.98, -0.64);
@@ -1566,20 +1551,20 @@ export function buildCraftedAnimalDriver(
   );
 
   const torso = new THREE.Mesh(
-    tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 0.42, 14)),
+    tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 0.42, 10)),
     jacketMat
   );
   torso.position.set(0, -0.46, -0.02);
   torso.castShadow = true;
 
   const collar = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(0.26, 0.065, 8, 16)),
+    tracker.trackGeo(new THREE.TorusGeometry(0.26, 0.065, 5, 12)),
     shared.whiteMat
   );
   collar.rotation.x = Math.PI / 2;
   collar.position.set(0, -0.28, -0.01);
 
-  const armGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.085, 0.24, 6, 8));
+  const armGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.085, 0.24, 3, 8));
   for (const s of [-1, 1] as const) {
     const arm = new THREE.Mesh(armGeo, jacketMat);
     arm.position.set(s * 0.31, -0.4, 0.16);
@@ -1590,7 +1575,7 @@ export function buildCraftedAnimalDriver(
   grp.add(torso, collar);
 
   const scarfNeck = new THREE.Mesh(
-    tracker.trackGeo(new THREE.TorusGeometry(0.28, 0.078, 8, 16)),
+    tracker.trackGeo(new THREE.TorusGeometry(0.28, 0.078, 5, 12)),
     scarfMat
   );
   scarfNeck.rotation.x = Math.PI / 2;
@@ -1621,7 +1606,7 @@ export function buildCraftedAnimalDriver(
   grp.add(head);
 
   // Goggles pushed up on the brow: from the chase camera the head keeps its animal colours.
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.455, 0.022, 6, 28), shared.leatherMat);
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.455, 0.022, 4, 21), shared.leatherMat);
   strap.scale.z = 2.2;
   strap.rotation.x = Math.PI / 2 - 0.34;
   strap.position.set(0, 0.12, 0);
@@ -1630,8 +1615,8 @@ export function buildCraftedAnimalDriver(
   buckle.rotation.x = -0.3;
   grp.add(strap, buckle);
 
-  const goggleRimGeo = new THREE.TorusGeometry(0.13, 0.034, 8, 18);
-  const goggleLensGeo = new THREE.SphereGeometry(0.12, 12, 8);
+  const goggleRimGeo = new THREE.TorusGeometry(0.13, 0.034, 5, 14);
+  const goggleLensGeo = new THREE.SphereGeometry(0.12, 10, 6);
   for (const s of [-1, 1] as const) {
     const goggle = new THREE.Group();
     const lens = new THREE.Mesh(goggleLensGeo, shared.goggleGlassMat);
@@ -1653,7 +1638,7 @@ export function buildCraftedAnimalDriver(
       new THREE.MeshStandardMaterial({ color: '#FFD23F', roughness: 0.3 })
     );
     const snout = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.24, 12, 10)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.24, 10, 8)),
       greenMat
     );
     snout.scale.set(1.12, 0.72, 1.15);
@@ -1676,8 +1661,8 @@ export function buildCraftedAnimalDriver(
     const pinkMat = tracker.trackMat(
       new THREE.MeshStandardMaterial({ color: '#FFA3C7', roughness: 0.42 })
     );
-    const earGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.12, 0.56, 8, 12));
-    const innerGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.065, 0.42, 6, 8));
+    const earGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.12, 0.56, 4, 8));
+    const innerGeo = tracker.trackGeo(new THREE.CapsuleGeometry(0.065, 0.42, 3, 8));
     for (const s of [-1, 1] as const) {
       const ear = new THREE.Mesh(earGeo, furMat);
       ear.position.set(s * 0.24, 0.74, -0.06);
@@ -1733,15 +1718,15 @@ export function buildCraftedAnimalDriver(
       new THREE.MeshStandardMaterial({ color: '#F0CFA3', roughness: 0.48 })
     );
     const muzzle = new THREE.Mesh(
-      tracker.trackGeo(new THREE.SphereGeometry(0.18, 12, 10)),
+      tracker.trackGeo(new THREE.SphereGeometry(0.18, 10, 8)),
       tanMat
     );
     muzzle.scale.set(1.15, 0.85, 0.9);
     muzzle.position.set(0, -0.08, 0.4);
     grp.add(muzzle);
 
-    const earGeo = tracker.trackGeo(new THREE.SphereGeometry(0.19, 12, 10));
-    const innerGeo = tracker.trackGeo(new THREE.SphereGeometry(0.11, 10, 8));
+    const earGeo = tracker.trackGeo(new THREE.SphereGeometry(0.19, 10, 8));
+    const innerGeo = tracker.trackGeo(new THREE.SphereGeometry(0.11, 8, 6));
     for (const s of [-1, 1] as const) {
       const ear = new THREE.Mesh(earGeo, brownMat);
       ear.scale.set(1, 1, 0.65);
@@ -1752,7 +1737,7 @@ export function buildCraftedAnimalDriver(
       grp.add(ear, inner);
     }
   } else if (driverId === 'panda') {
-    const earGeo = tracker.trackGeo(new THREE.SphereGeometry(0.2, 12, 10));
+    const earGeo = tracker.trackGeo(new THREE.SphereGeometry(0.2, 10, 8));
     for (const s of [-1, 1] as const) {
       const ear = new THREE.Mesh(earGeo, shared.darkRubberMat);
       ear.scale.set(1, 1, 0.68);

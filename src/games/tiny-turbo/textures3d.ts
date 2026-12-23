@@ -1816,25 +1816,3 @@ export function createHeadlightPoolTexture(tracker: ArtResourceTracker): THREE.C
   }
   return toTex(tracker, c);
 }
-
-/** Painted light tent that karts and chrome reflect, so sides facing the camera are never unlit. */
-export function createReflectionTexture(theme: TurboWorldTheme): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 128);
-  if (ctx) {
-    const neon = theme.id === 'neon';
-    const g = ctx.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0, neon ? '#8E7BFF' : '#BFE0F7');
-    g.addColorStop(0.44, neon ? '#D7CBFF' : '#FFFFFF');
-    g.addColorStop(0.52, neon ? '#6A55C4' : '#B9B4AC');
-    g.addColorStop(0.6, neon ? '#3A2C8A' : '#6E6C70');
-    g.addColorStop(1, neon ? '#241B5C' : '#4A4A52');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 256, 128);
-    ctx.fillStyle = '#FFFFFF';
-    for (let i = 0; i < 6; i++) ctx.fillRect(8 + i * 43, 30, 24, 16);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  return tex;
-}

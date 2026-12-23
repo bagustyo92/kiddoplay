@@ -10,7 +10,8 @@ import {
   createKartArtShared,
 } from './kartArt3d';
 import { getTurboWorldTheme } from './levels';
-import { type ToyFinishes, bakeStatic, createToyFinishes } from './meshBatch';
+import { type ToyFinishes, UNTINTED, bakeStatic, createToyFinishes } from './meshBatch';
+import { ResolutionGovernor } from './resolution';
 import {
   type AnimatedSceneryItem,
   type PennantString,
@@ -33,7 +34,6 @@ import {
   createCraftedRoadTexture,
   createCraftedRoadblockTexture,
   createStarTexture,
-  createReflectionTexture,
   createStripeTexture,
   seeded,
 } from './textures3d';
@@ -216,6 +216,8 @@ interface SharedDynamicAssets {
 
 /* ---------------------------------- Pure Helpers ---------------------------------- */
 
+/** Track slices in one length of guardrail. */
+const RAIL_SLICES = 60;
 const RAINBOW_HEX = [0xff5a5a, 0xffa53d, 0xffe14d, 0x4ddb7a, 0x4db8ff, 0x9b6bff] as const;
 const CONFETTI_COLORS = ['#FF4D6D', '#FFD93D', '#4DDB7A', '#3FA9FF', '#FF7EB6', '#B388FF', '#FFFFFF'] as const;
 
@@ -225,6 +227,7 @@ function clamp(v: number, lo: number, hi: number): number {
 
 export class TinyTurboRenderer implements TurboRendererLike {
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly resolution: ResolutionGovernor;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly hemiLight: THREE.HemisphereLight;
@@ -240,19 +243,19 @@ export class TinyTurboRenderer implements TurboRendererLike {
   private readonly disposableTextures: THREE.Texture[] = [];
   private readonly disposableInstances: THREE.InstancedMesh[] = [];
   private readonly particleMats = new Map<string, THREE.MeshLambertMaterial>();
-  private readonly lampMats: THREE.MeshStandardMaterial[] = [];
+  private readonly lampMats: Array<THREE.MeshStandardMaterial | THREE.MeshLambertMaterial> = [];
+  private sceneryChunks: readonly THREE.InstancedMesh[] = [];
   private readonly bunting: PennantString[] = [];
   private readonly roadsideFlags: THREE.Object3D[] = [];
   private coins: THREE.InstancedMesh | null = null;
   private coinMats: THREE.Material[] = [];
   private readonly coinPose = new THREE.Object3D();
-  private groundMat: THREE.MeshStandardMaterial | null = null;
-  private cloudMat: THREE.MeshStandardMaterial | null = null;
+  private groundMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | null = null;
+  private cloudMat: THREE.MeshLambertMaterial | null = null;
   private skyTex: THREE.CanvasTexture | null = null;
   private nightStarfield: THREE.Points | null = null;
 
   private readonly artTracker: ArtResourceTracker;
-  private readonly reflection: THREE.WebGLRenderTarget;
   private readonly finishes: ToyFinishes;
   private readonly kartShared: KartArtShared;
   private readonly shared: SharedDynamicAssets;
@@ -302,7 +305,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.resolution = new ResolutionGovernor(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -353,13 +356,8 @@ export class TinyTurboRenderer implements TurboRendererLike {
       trackTex: <T extends THREE.Texture>(t: T): T => this.trackTex(t),
       trackInstanced: <T extends THREE.InstancedMesh>(m: T): T => this.trackInstanced(m),
     };
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const lightTent = createReflectionTexture(this.theme);
-    this.reflection = pmrem.fromEquirectangular(lightTent);
-    lightTent.dispose();
-    pmrem.dispose();
-    this.finishes = createToyFinishes(this.artTracker, this.reflection.texture);
-    this.kartShared = createKartArtShared(this.artTracker, this.finishes);
+    this.finishes = createToyFinishes(this.artTracker);
+    this.kartShared = createKartArtShared(this.artTracker);
     this.shared = this.createSharedDynamicAssets();
 
     // Static world & course geometry
@@ -468,7 +466,6 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.kartShared.headlightMat.emissiveIntensity = headGlow;
     this.kartShared.taillightMat.emissiveIntensity = tailGlow;
     this.kartShared.beamMat.visible = dark;
-    this.finishes.setGloss(0.32);
     this.fillLight.intensity = dark ? 0.75 : 0.55;
     for (const mat of this.lampMats) mat.emissiveIntensity = lampGlow;
 
@@ -500,7 +497,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.camera.aspect = this.aspect;
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(safeW, safeH, false);
+    this.resolution.resize(safeW, safeH);
   }
 
   render(state: TurboRaceState, dt: number, events: readonly TurboRaceEvent[]): void {
@@ -555,14 +552,24 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.updateCamera(state, safeDt, false);
     this.updateSun(state.player);
 
+    this.hideFoggedScenery();
+    this.resolution.sample(performance.now());
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Fog already hides far props; skipping them saves the GPU the work of drawing fog-coloured shapes. */
+  private hideFoggedScenery(): void {
+    const reach = this.theme.fogFar * 0.92;
+    for (const mesh of this.sceneryChunks) {
+      const sphere = mesh.boundingSphere;
+      if (sphere) mesh.visible = sphere.distanceToPoint(this.camera.position) < reach;
+    }
   }
 
   dispose(): void {
     this.unsubscribeTheme();
     this.skyTex?.dispose();
     this.skyTex = null;
-    this.reflection.dispose();
 
     for (const p of this.particles) {
       this.scene.remove(p.mesh);
@@ -611,6 +618,18 @@ export class TinyTurboRenderer implements TurboRendererLike {
   private trackInstanced<T extends THREE.InstancedMesh>(m: T): T {
     this.disposableInstances.push(m);
     return m;
+  }
+
+  /** Ground and road fill most of the screen, so only wet or neon ones pay for the glossy shader. */
+  private createSurface(
+    look: THREE.MeshLambertMaterialParameters,
+    gloss: { roughness: number; metalness: number } | null
+  ): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+    return this.trackMat(
+      gloss
+        ? new THREE.MeshStandardMaterial({ ...look, ...gloss })
+        : new THREE.MeshLambertMaterial(look)
+    );
   }
 
   private getParticleMat(color: string): THREE.MeshLambertMaterial {
@@ -725,7 +744,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     const rainbowColors = ['#FF4D6D', '#FFA53D', '#FFE14D', '#4DDB7A', '#4DB8FF'];
     const rainbowRadii = [1.46, 1.31, 1.16, 1.01, 0.86];
     const rainbowArchGeos = rainbowRadii.map((rad) =>
-      this.trackGeo(new THREE.TorusGeometry(rad, 0.085, 8, 22, Math.PI))
+      this.trackGeo(new THREE.TorusGeometry(rad, 0.085, 6, 18, Math.PI))
     );
     const rainbowArchMats = rainbowColors.map((col) =>
       this.trackMat(
@@ -781,7 +800,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
       barCapGeo: this.trackGeo(new THREE.SphereGeometry(0.44, 12, 10)),
       unitCylinderGeo: this.trackGeo(new THREE.CylinderGeometry(0.3, 0.3, 1, 12)),
       unitBoxGeo: this.trackGeo(new THREE.BoxGeometry(1, 1, 1)),
-      unitSphereGeo: this.trackGeo(new THREE.SphereGeometry(1, 20, 14)),
+      unitSphereGeo: this.trackGeo(new THREE.SphereGeometry(1, 16, 11)),
       hazardTextures,
       ballTextures,
       roadblockTex,
@@ -1185,14 +1204,13 @@ export class TinyTurboRenderer implements TurboRendererLike {
       this.oceanTex = tex;
     }
 
-    const groundMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+    const groundMat = this.createSurface(
+      {
         map: tex,
-        roughness: this.theme.sceneryKind === 'beach' ? 0.28 : 0.85,
-        metalness: this.theme.sceneryKind === 'beach' ? 0.14 : 0.02,
         emissive: this.theme.sceneryKind === 'neon' ? 0x1e1860 : 0x000000,
         emissiveIntensity: this.theme.sceneryKind === 'neon' ? 0.65 : 0,
-      })
+      },
+      this.theme.sceneryKind === 'beach' ? { roughness: 0.28, metalness: 0.14 } : null
     );
     this.groundMat = groundMat;
     const groundGeo = this.trackGeo(new THREE.PlaneGeometry(width, depth));
@@ -1327,14 +1345,13 @@ export class TinyTurboRenderer implements TurboRendererLike {
     }
 
     const roadTex = createCraftedRoadTexture(this.artTracker, this.theme);
-    const roadMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+    const roadMat = this.createSurface(
+      {
         map: roadTex,
-        roughness: this.theme.id === 'neon' ? 0.35 : 0.62,
-        metalness: this.theme.id === 'neon' ? 0.14 : 0.04,
         emissive: this.theme.glow > 0 ? new THREE.Color(this.theme.roadColor).getHex() : 0x000000,
         emissiveIntensity: this.theme.glow * 0.25,
-      })
+      },
+      this.theme.id === 'neon' ? { roughness: 0.35, metalness: 0.14 } : null
     );
     const roadGeo = this.trackGeo(new THREE.BufferGeometry());
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(topPos, 3));
@@ -1346,9 +1363,8 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.scene.add(roadMesh);
 
     const sideMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: this.theme.roadEdge,
-        roughness: 0.55,
         emissive: this.theme.glow > 0 ? new THREE.Color(this.theme.roadEdge).getHex() : 0x000000,
         emissiveIntensity: this.theme.glow * 0.22,
       })
@@ -1364,9 +1380,8 @@ export class TinyTurboRenderer implements TurboRendererLike {
     // Alternating colored curbs
     const curbTex = createCraftedCurbTexture(this.artTracker, this.theme.curbA, this.theme.curbB);
     const curbMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         map: curbTex,
-        roughness: 0.42,
         emissive: this.theme.glow > 0 ? new THREE.Color(this.theme.curbA).getHex() : 0x000000,
         emissiveIntensity: this.theme.glow * 0.32,
       })
@@ -1402,11 +1417,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
 
     // 3. Guardrail posts in a single InstancedMesh (omitted wherever edge is open!)
     const postSpacing = 4; // every 4 slices = 8 units
-    const postGeo = this.trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 0.92, 8));
+    const postGeo = this.trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 0.92, 6, 1, true));
     const postMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: this.theme.guardrailPost,
-        roughness: 0.42,
       })
     );
     const postEntries: Array<{ smp: TurboTrackSample; side: -1 | 1 }> = [];
@@ -1443,6 +1457,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         posts.setMatrixAt(pIdx, dummy.matrix);
+        posts.setColorAt(pIdx, UNTINTED);
       }
       posts.count = postEntries.length;
       posts.instanceMatrix.needsUpdate = true;
@@ -1453,11 +1468,10 @@ export class TinyTurboRenderer implements TurboRendererLike {
     const groundY = minTrackY - 5.2;
     const pillarStep = 14; // every 28 units
     const pillarCount = Math.ceil(sliceCount / pillarStep) * 2;
-    const pillarGeo = this.trackGeo(new THREE.CylinderGeometry(0.55, 0.72, 1, 8));
+    const pillarGeo = this.trackGeo(new THREE.CylinderGeometry(0.55, 0.72, 1, 7, 1, true));
     const pillarMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: this.theme.id === 'beach' ? '#8C5A2B' : this.theme.id === 'neon' ? '#3B2F8A' : '#DCE4F0',
-        roughness: 0.65,
       })
     );
     const pillars = this.trackInstanced(
@@ -1473,6 +1487,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, h, 1);
         dummy.updateMatrix();
+        pillars.setColorAt(pilIdx, UNTINTED);
         pillars.setMatrixAt(pilIdx++, dummy.matrix);
       }
     }
@@ -1501,15 +1516,21 @@ export class TinyTurboRenderer implements TurboRendererLike {
       } else if (!closed && runStart !== -1) {
         const runEnd = i - 1;
         if (runEnd - runStart >= 1) {
-          this.buildGuardrailTubeSegment(
-            samples.slice(runStart, runEnd + 1),
-            runStart,
-            side,
-            edgeOffset,
-            railHeight,
-            radius,
-            mat
-          );
+          // One tube around the whole course could never be culled, so lay it in lengths.
+          for (let from = runStart; from < runEnd; from += RAIL_SLICES) {
+            const to = Math.min(runEnd, from + RAIL_SLICES);
+            this.buildGuardrailTubeSegment(
+              samples.slice(from, to + 1),
+              from,
+              side,
+              edgeOffset,
+              railHeight,
+              radius,
+              mat,
+              from === runStart,
+              to === runEnd
+            );
+          }
           for (let k = runStart; k <= runEnd; k++) {
             coverage[k] = true;
           }
@@ -1527,7 +1548,9 @@ export class TinyTurboRenderer implements TurboRendererLike {
     edgeOffset: number,
     railHeight: number,
     radius: number,
-    mat: THREE.Material
+    mat: THREE.Material,
+    capStart: boolean,
+    capEnd: boolean
   ): void {
     const radialSegs = 6;
     const ringStride = radialSegs + 1;
@@ -1575,21 +1598,19 @@ export class TinyTurboRenderer implements TurboRendererLike {
     }
 
     // Solid end-caps so open-edge transitions look cleanly capped instead of hollow
-    const startCenterIdx = positions.length / 3;
-    positions.push(centers[0].x, centers[0].y, centers[0].z);
-    uvs.push(0.5, centers[0].vCoord);
-    for (let j = 0; j < radialSegs; j++) {
-      indices.push(startCenterIdx, j, j + 1);
-    }
-
-    const lastRingOffset = (samples.length - 1) * ringStride;
-    const endCenter = centers[centers.length - 1];
-    const endCenterIdx = positions.length / 3;
-    positions.push(endCenter.x, endCenter.y, endCenter.z);
-    uvs.push(0.5, endCenter.vCoord);
-    for (let j = 0; j < radialSegs; j++) {
-      indices.push(endCenterIdx, lastRingOffset + j + 1, lastRingOffset + j);
-    }
+    const addCap = (sampleIdx: number, flip: boolean): void => {
+      const center = centers[sampleIdx];
+      const centerIdx = positions.length / 3;
+      const ring = sampleIdx * ringStride;
+      positions.push(center.x, center.y, center.z);
+      uvs.push(0.5, center.vCoord);
+      for (let j = 0; j < radialSegs; j++) {
+        if (flip) indices.push(centerIdx, ring + j + 1, ring + j);
+        else indices.push(centerIdx, ring + j, ring + j + 1);
+      }
+    };
+    if (capStart) addCap(0, false);
+    if (capEnd) addCap(samples.length - 1, true);
 
     const geo = this.trackGeo(new THREE.BufferGeometry());
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -1931,7 +1952,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
         ribGroup.position.set(center.x, center.y, center.z);
         orientToTrack(ribGroup, smp);
 
-        const torusGeo = this.trackGeo(new THREE.TorusGeometry(archR, 0.38, 10, 26, Math.PI));
+        const torusGeo = this.trackGeo(new THREE.TorusGeometry(archR, 0.38, 7, 24, Math.PI));
         const arch = new THREE.Mesh(torusGeo, mat);
         ribGroup.add(arch);
 
@@ -1976,7 +1997,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
 
   private buildCoins(state: TurboRaceState): void {
     if (state.coins.length === 0) return;
-    const coinGeo = this.trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.16, 24));
+    const coinGeo = this.trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.16, 18));
     coinGeo.rotateX(Math.PI / 2);
     const rimTex = createCoinMilledRimTexture(this.artTracker);
     rimTex.repeat.set(3, 1);
@@ -1995,6 +2016,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.coins = this.trackInstanced(
       new THREE.InstancedMesh(coinGeo, this.coinMats, state.coins.length)
     );
+    for (let i = 0; i < state.coins.length; i++) this.coins.setColorAt(i, UNTINTED);
     this.coins.castShadow = true;
     this.coins.frustumCulled = false;
     this.scene.add(this.coins);
@@ -2029,6 +2051,7 @@ export class TinyTurboRenderer implements TurboRendererLike {
     this.roadsideFlags.push(...handles.roadsideFlags);
     this.lampMats.push(handles.lampMat);
     this.cloudMat = handles.cloudMat;
+    this.sceneryChunks = handles.chunks;
   }
 
   /* ---------------------------------- 6 Toy Karts + 6 Animal Drivers + Boss Crowns ---------------------------------- */
