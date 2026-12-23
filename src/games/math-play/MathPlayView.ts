@@ -1,17 +1,15 @@
 import { audioManager } from '../../core/audio';
 import { appStore } from '../../core/storage';
-import type { ProfileId } from '../../core/types';
-import { ICONS } from '../../ui/icons';
+import type { MathPlaySkillId, ProfileId } from '../../core/types';
+import { tableProps } from './corners';
 import { MathPlaySession } from './engine';
-import { getMathWorld, getNextStageInWorld } from './levels';
-import {
-  renderChoiceDeck,
-  renderMascotBuddy,
-  renderQuestionScene,
-  renderSurpriseEggSvg,
-} from './scenes';
+import { BEAD, CONTROL_ICONS, dieSvg, HAND, OBJECT_ICONS, RAYS, surpriseEgg } from './icons';
+import { getNextStageInWorld } from './levels';
+import { renderBuddy, renderDeck, renderQuestionScene } from './scenes';
 import { ALL_MATH_STICKER_IDS, getMathSticker } from './stickers';
+import { toySheet } from './toys';
 import { mountTracingBoard } from './TracingBoard';
+import type { MascotMood, MathWorldId } from './types';
 
 export interface MathPlayViewOptions {
   container: HTMLElement;
@@ -21,6 +19,20 @@ export interface MathPlayViewOptions {
   onPlayStage: (stageId: number | null) => void;
   onOpenStickerWorld: (highlightStickerId?: string | null) => void;
 }
+
+/** A surprise mix changes corner with every question. */
+const CORNER_OF_SKILL: Record<MathPlaySkillId, MathWorldId> = {
+  counting: 1,
+  compare: 2,
+  addition: 3,
+  subtraction: 4,
+  sequence: 5,
+  tracing: 6,
+};
+
+const CONFETTI_COLORS = ['#E8463C', '#FFC83D', '#5AAE61', '#4FB0E0', '#8E7BE0', '#EE7FB0'];
+
+const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function mountMathPlayView({
   container,
@@ -42,7 +54,6 @@ export function mountMathPlayView({
     allowWritingToggle: settings.allowWritingToggle,
   });
 
-  const worldTheme = session.stageDef ? getMathWorld(session.stageDef.worldId) : null;
   let hatchedStickerId: string | null = null;
   let heartJustLost = false;
   let cleanupTracing: (() => void) | null = null;
@@ -63,21 +74,47 @@ export function mountMathPlayView({
     timers.push(id);
   };
 
+  container.innerHTML = `
+    <div class="mp-root mp-play">
+      ${toySheet()}
+      <header class="mp-hud">
+        <button class="mp-btn" type="button" data-act="map" aria-label="Back to the classroom">${CONTROL_ICONS.back}</button>
+        <div class="mp-rail">
+          <span class="mp-hearts" role="img"></span>
+          <span class="mp-beads" role="img"></span>
+        </div>
+        <button class="mp-btn mp-pencil" type="button" data-act="pencil" aria-label="Write the answer too">${CONTROL_ICONS.pencil}</button>
+        <button class="mp-btn" type="button" data-act="sound" aria-label="Sound"></button>
+      </header>
+      <main class="mp-stage"></main>
+    </div>
+  `;
+  const rootEl = container.querySelector<HTMLElement>('.mp-play')!;
+  const railEl = container.querySelector<HTMLElement>('.mp-rail')!;
+  const heartsEl = container.querySelector<HTMLElement>('.mp-hearts')!;
+  const beadsEl = container.querySelector<HTMLElement>('.mp-beads')!;
+  const pencilBtn = container.querySelector<HTMLButtonElement>('[data-act="pencil"]')!;
+  const soundBtn = container.querySelector<HTMLButtonElement>('[data-act="sound"]')!;
+  const stageEl = container.querySelector<HTMLElement>('.mp-stage')!;
+
+  const replayClass = (el: HTMLElement, className: string) => {
+    el.classList.remove(className);
+    void el.offsetWidth;
+    el.classList.add(className);
+  };
+
   const spawnConfettiBurst = () => {
+    if (calmMotion()) return;
     const burst = document.createElement('div');
-    burst.className = 'mp-confetti-layer';
-    const colors = ['#FF595E', '#FFD93D', '#4ADE80', '#38BDF8', '#A855F7', '#FF7EB6'];
-    for (let i = 0; i < 24; i++) {
-      const piece = document.createElement('span');
-      piece.className = 'mp-confetti-piece';
-      piece.style.setProperty('--cx', `${10 + Math.random() * 80}%`);
-      piece.style.setProperty('--dx', `${(Math.random() - 0.5) * 160}px`);
-      piece.style.setProperty('--rot', `${Math.floor(Math.random() * 540 - 270)}deg`);
-      piece.style.setProperty('--delay', `${Math.random() * 0.16}s`);
-      piece.style.background = colors[i % colors.length];
-      burst.appendChild(piece);
-    }
-    container.querySelector('.mp-play-screen')?.appendChild(burst);
+    burst.className = 'mp-confetti';
+    burst.innerHTML = Array.from({ length: 24 }, (_, i) => {
+      const left = 10 + Math.random() * 80;
+      const drift = (Math.random() - 0.5) * 160;
+      const turn = Math.floor(Math.random() * 540 - 270);
+      const delay = Math.random() * 0.16;
+      return `<i style="left:${left}%;--dx:${drift}px;--rot:${turn}deg;animation-delay:${delay}s;background:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]}"></i>`;
+    }).join('');
+    rootEl.appendChild(burst);
     schedule(() => burst.remove(), 1200);
   };
 
@@ -94,31 +131,27 @@ export function mountMathPlayView({
     }
   };
 
+  const showCount = (toy: HTMLElement, n: number) => {
+    toy.classList.add('is-counted');
+    const badge = toy.querySelector<HTMLElement>('.mp-toy-badge');
+    if (badge) badge.textContent = String(n);
+    audioManager.playCountNote(n);
+  };
+
   const runAutoCountAlong = () => {
     const q = session.currentQuestion;
-    const items = Array.from(container.querySelectorAll<HTMLElement>('[data-countable-idx]'));
+    const items = Array.from(stageEl.querySelectorAll<HTMLElement>('[data-countable-idx]'));
     if (items.length > 0) {
-      items.forEach((el, idx) => {
-        schedule(() => {
-          const num = idx + 1;
-          el.classList.add('is-counted');
-          const badge = el.querySelector<HTMLElement>('.mp-toy-badge');
-          if (badge) badge.textContent = String(num);
-          audioManager.playCountNote(num);
-        }, idx * 300);
-      });
+      items.forEach((el, idx) => schedule(() => showCount(el, idx + 1), idx * 300));
       return;
     }
 
-    // Compare pick scaffold: gently bounce items on the winning tray
+    // Compare has nothing to tap, so the toys on the right pan hop one by one instead.
     if (q.skill === 'compare' && q.mode !== 'make-equal') {
-      const winTray = container.querySelector<HTMLElement>(
-        `[data-compare-side="${q.correctSide}"]`
-      );
-      const toys = winTray ? Array.from(winTray.querySelectorAll<HTMLElement>('.mp-tray-toy')) : [];
+      const toys = stageEl.querySelectorAll<HTMLElement>(`[data-compare-side="${q.correctSide}"] .mp-tray-toy`);
       toys.forEach((el, idx) => {
         schedule(() => {
-          el.classList.add('is-scaffold-hop');
+          el.classList.add('is-hopping');
           audioManager.playCountNote(idx + 1);
         }, idx * 280);
       });
@@ -138,17 +171,10 @@ export function mountMathPlayView({
     }, 1050);
   };
 
-  const handleMissFeedback = (
-    kind: 'retry-gentle' | 'retry-scaffold' | 'stage-failed',
-    wobbleEl?: HTMLElement | null
-  ) => {
+  const handleMissFeedback = (kind: 'retry-gentle' | 'retry-scaffold' | 'stage-failed', missed: HTMLElement) => {
     audioManager.playWrongTetot();
     heartJustLost = true;
-    if (wobbleEl) {
-      wobbleEl.classList.remove('mp-wobble');
-      void wobbleEl.offsetWidth;
-      wobbleEl.classList.add('mp-wobble');
-    }
+    replayClass(missed, 'is-wobbling');
 
     if (kind === 'stage-failed') {
       schedule(() => {
@@ -168,318 +194,240 @@ export function mountMathPlayView({
     }, 280);
   };
 
+  const isEndPhase = () =>
+    session.phase === 'egg-hatch' || session.phase === 'stage-complete' || session.phase === 'stage-failed';
+
+  const renderSound = () => {
+    const { muted } = appStore.getState().audio;
+    soundBtn.innerHTML = muted ? CONTROL_ICONS.soundOff : CONTROL_ICONS.soundOn;
+    soundBtn.setAttribute('aria-pressed', String(!muted));
+  };
+
+  const renderHud = () => {
+    heartsEl.setAttribute('aria-label', `${session.hearts} of ${session.maxHearts} hearts`);
+    heartsEl.innerHTML = Array.from({ length: session.maxHearts }, (_, idx) => {
+      const full = idx < session.hearts;
+      const lost = heartJustLost && idx === session.hearts;
+      return `<span class="mp-heart ${lost ? 'is-lost' : ''}">${full ? OBJECT_ICONS.heart : OBJECT_ICONS.heartHollow}${lost ? OBJECT_ICONS.heart : ''}</span>`;
+    }).join('');
+    if (heartJustLost) replayClass(railEl, 'is-wobbling');
+
+    beadsEl.setAttribute('aria-label', `${session.completedQuestions} of ${session.totalQuestions} done`);
+    beadsEl.innerHTML = Array.from({ length: session.totalQuestions }, (_, idx) => {
+      if (idx < session.completedQuestions) return `<span class="mp-bead is-done">${BEAD}</span>`;
+      const current = idx === session.questionIndex && !isEndPhase();
+      return `<span class="mp-bead ${current ? 'is-current' : ''}"></span>`;
+    }).join('');
+
+    const canWrite =
+      appStore.getState().mathPlaySettings.allowWritingToggle &&
+      session.currentQuestion.skill !== 'tracing' &&
+      !isEndPhase();
+    pencilBtn.hidden = !canWrite;
+    pencilBtn.setAttribute('aria-pressed', String(session.pickAndTraceEnabled));
+  };
+
+  /** Keyboard focus survives a redraw: same button if it is still playable, else the first one that is. */
+  const drawStage = (html: string) => {
+    const active = document.activeElement as HTMLElement | null;
+    const hadFocus = active !== null && stageEl.contains(active) && active.matches(':focus-visible');
+    const key = hadFocus ? Object.entries(active.dataset)[0] : undefined;
+    stageEl.innerHTML = html;
+    if (!hadFocus) return;
+    const buttons = Array.from(stageEl.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const same = key && buttons.find((b) => b.dataset[key[0]] === key[1]);
+    const next = same || stageEl.querySelector<HTMLButtonElement>('.mp-deck button:not(:disabled)') || buttons[0];
+    next?.focus({ preventScroll: true });
+  };
+
   const render = () => {
     if (unmounted) return;
     cleanupTracing?.();
     cleanupTracing = null;
 
-    const appState = appStore.getState();
     const q = session.currentQuestion;
-    const isFeedScene = q.skill === 'counting' && q.variant === 'feed-mascot';
-    const isEndPhase =
-      session.phase === 'egg-hatch' ||
-      session.phase === 'stage-complete' ||
-      session.phase === 'stage-failed';
-    const showPencilToggle =
-      appState.mathPlaySettings.allowWritingToggle && q.skill !== 'tracing' && !isEndPhase;
-
-    const progressStarsHtml = Array.from({ length: session.totalQuestions }, (_, idx) => {
-      const filled = idx < session.completedQuestions;
-      const isCurrent = idx === session.questionIndex && !isEndPhase;
-      return `<span class="mp-prog-star ${filled ? 'is-filled' : ''} ${isCurrent ? 'is-current' : ''}">${
-        filled ? ICONS.starFilled : ICONS.starEmpty
-      }</span>`;
-    }).join('');
-
-    const heartsHtml = Array.from({ length: session.maxHearts }, (_, idx) => {
-      const full = idx < session.hearts;
-      const lostNow = heartJustLost && idx === session.hearts;
-      return `<span class="mp-heart-icon ${full ? 'is-full' : 'is-empty'} ${lostNow ? 'is-lost-pop' : ''}">${
-        full ? ICONS.heartFull : ICONS.heartEmpty
-      }</span>`;
-    }).join('');
-
-    const bgGrad =
-      worldTheme?.gradient ?? 'linear-gradient(150deg, #FFF5DB 0%, #FFD6EC 50%, #D4EEFF 100%)';
-
-    container.innerHTML = `
-      <div class="screen mp-play-screen" style="--mp-play-bg: ${bgGrad};">
-        <div class="top-bar mp-play-topbar">
-          <button class="icon-btn mp-back-map-btn" type="button" aria-label="Back to Worlds">
-            ${ICONS.back}
-          </button>
-
-          <div class="mp-hud-center">
-            <div class="mp-hearts-pill ${heartJustLost ? 'mp-wobble' : ''}" aria-label="Hearts ${session.hearts} of ${session.maxHearts}">
-              ${heartsHtml}
-            </div>
-            <div class="mp-progress-bar" aria-label="Stage Progress">
-              ${progressStarsHtml}
-            </div>
-          </div>
-
-          <div class="top-actions">
-            ${
-              showPencilToggle
-                ? `<button
-                     type="button"
-                     class="mp-pencil-toggle ${session.pickAndTraceEnabled ? 'is-on' : ''}"
-                     aria-label="Toggle Pick and Trace Writing Mode"
-                     aria-pressed="${session.pickAndTraceEnabled}"
-                   >✏️</button>`
-                : ''
-            }
-            <button class="icon-btn mute-btn" type="button" aria-label="Toggle Sound">
-              ${appState.audio.muted ? ICONS.soundOff : ICONS.soundOn}
-            </button>
-          </div>
-        </div>
-
-        <div class="mp-play-stage">
-          ${
-            session.phase === 'egg-hatch'
-              ? renderEggHatchOverlay()
-              : session.phase === 'stage-complete'
-                ? renderStageCompleteOverlay()
-                : session.phase === 'stage-failed'
-                  ? renderStageFailedOverlay()
-                  : `
-                    <div class="mp-arena-shell ${q.skill === 'tracing' ? 'is-tracing-layout' : ''}">
-                      ${!isFeedScene ? `<div class="mp-corner-mascot">${renderMascotBuddy(profileId, session.mascotMood)}</div>` : ''}
-                      <div class="mp-scene-card">
-                        ${renderQuestionScene(q, session, profileId)}
-                      </div>
-                      ${
-                        session.phase === 'pick-trace' && session.pickTraceTargetNumber !== null
-                          ? `<div class="mp-pick-trace-overlay">
-                               <div class="mp-tracing-mount"></div>
-                             </div>`
-                          : q.skill === 'tracing'
-                            ? `<div class="mp-tracing-mount"></div>`
-                            : renderChoiceDeck(q, session)
-                      }
-                    </div>
-                  `
-          }
-        </div>
-      </div>
-    `;
-
-    // Bind top bar controls
-    container.querySelector('.mp-back-map-btn')?.addEventListener('click', () => {
-      audioManager.playTap();
-      onBackToMap();
-    });
-
-    container.querySelector('.mute-btn')?.addEventListener('click', () => {
-      audioManager.unlock();
-      const muted = appStore.toggleMute();
-      audioManager.applySettings(appStore.getState().audio);
-      if (!muted) audioManager.playTap();
-      render();
-    });
-
-    container.querySelector('.mp-pencil-toggle')?.addEventListener('click', () => {
-      const next = !session.pickAndTraceEnabled;
-      session.setPickAndTraceEnabled(next);
-      appStore.setMathPickAndTrace(profileId, next);
-      audioManager.playTap();
-      render();
-    });
+    const corner = CORNER_OF_SKILL[q.skill];
+    rootEl.dataset.corner = String(session.stageDef?.worldId ?? corner);
+    renderHud();
 
     if (session.phase === 'egg-hatch') {
-      bindEggHatchEvents();
+      drawStage(renderEgg());
+      bindEgg();
       return;
     }
     if (session.phase === 'stage-complete') {
-      bindStageCompleteEvents();
+      drawStage(renderComplete());
+      bindComplete();
       return;
     }
     if (session.phase === 'stage-failed') {
-      bindStageFailedEvents();
+      drawStage(renderFailed());
+      bindFailed();
       return;
     }
 
-    // Bind interactive tap-to-count on all countable toys in the scene
-    let tappedCountOrder = 0;
-    const countableBtns = Array.from(
-      container.querySelectorAll<HTMLButtonElement>('[data-countable-idx]')
-    );
-    countableBtns.forEach((btn) => {
+    const tracing = q.skill === 'tracing' || session.phase === 'pick-trace';
+    const feeding = q.skill === 'counting' && q.variant === 'feed-mascot';
+    drawStage(`
+      <div class="mp-room ${tracing ? 'is-tracing' : ''} ${session.phase === 'pick-trace' ? 'is-writing' : ''} ${feeding ? 'is-feeding' : ''} ${q.skill === 'compare' && q.mode !== 'make-equal' ? 'has-bare-table' : ''}">
+        <div class="mp-table" aria-hidden="true">${tableProps(corner)}</div>
+        ${feeding ? '' : renderBuddy(profileId, session.mascotMood)}
+        <div class="mp-board"><div class="mp-felt">${renderQuestionScene(q, session, profileId)}</div></div>
+        ${tracing ? '<div class="mp-writing"></div>' : renderDeck(q, session)}
+      </div>
+    `);
+    bindCounting();
+
+    const traceMount = stageEl.querySelector<HTMLElement>('.mp-writing');
+    if (traceMount) {
+      mountWriting(traceMount);
+      return;
+    }
+    bindAnswers();
+  };
+
+  const bindCounting = () => {
+    let counted = 0;
+    stageEl.querySelectorAll<HTMLButtonElement>('[data-countable-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audioManager.unlock();
         if (!btn.classList.contains('is-counted')) {
-          tappedCountOrder += 1;
-          btn.classList.add('is-counted');
-          const badge = btn.querySelector<HTMLElement>('.mp-toy-badge');
-          if (badge) badge.textContent = String(tappedCountOrder);
-          audioManager.playCountNote(tappedCountOrder);
-        } else {
-          const badgeText = Number(btn.querySelector<HTMLElement>('.mp-toy-badge')?.textContent);
-          const n = Number.isFinite(badgeText) && badgeText > 0 ? badgeText : 1;
-          btn.classList.remove('mp-toy-rehop');
-          void btn.offsetWidth;
-          btn.classList.add('mp-toy-rehop');
-          audioManager.playCountNote(n);
+          counted += 1;
+          showCount(btn, counted);
+          return;
         }
+        const shown = Number(btn.querySelector<HTMLElement>('.mp-toy-badge')?.textContent);
+        replayClass(btn, 'is-hopping');
+        audioManager.playCountNote(Number.isFinite(shown) && shown > 0 ? shown : 1);
       });
     });
+  };
 
-    // Mount TracingBoard if World 6 tracing or Pick & Trace bonus phase
-    const traceMount = container.querySelector<HTMLElement>('.mp-tracing-mount');
-    if (traceMount) {
-      if (session.phase === 'pick-trace' && session.pickTraceTargetNumber !== null) {
-        cleanupTracing = mountTracingBoard({
-          container: traceMount,
-          targetNumber: session.pickTraceTargetNumber,
-          guidance: 'full-guide',
-          isBonusPickTrace: true,
-          onComplete: () => {
-            session.completePickAndTrace();
-            triggerQuestionCelebration();
-          },
-        });
-        return;
-      }
-      if (q.skill === 'tracing' && session.phase === 'answering') {
-        cleanupTracing = mountTracingBoard({
-          container: traceMount,
-          targetNumber: q.targetNumber,
-          guidance: q.guidance,
-          onFreehandMiss: () => {
-            const outcome = session.recordTracingMiss();
-            if (outcome.kind === 'stage-failed') {
-              heartJustLost = true;
-              schedule(() => {
-                heartJustLost = false;
-                audioManager.playTryAgainJingle();
-                render();
-              }, 360);
-            } else if (outcome.kind === 'retry-gentle' || outcome.kind === 'retry-scaffold') {
-              heartJustLost = true;
-              // Update hearts pill smoothly without tearing down the canvas mid-hint
-              const pill = container.querySelector<HTMLElement>('.mp-hearts-pill');
-              if (pill) {
-                pill.innerHTML = Array.from({ length: session.maxHearts }, (_, idx) => {
-                  const full = idx < session.hearts;
-                  return `<span class="mp-heart-icon ${full ? 'is-full' : 'is-empty'}">${
-                    full ? ICONS.heartFull : ICONS.heartEmpty
-                  }</span>`;
-                }).join('');
-                pill.classList.remove('mp-wobble');
-                void pill.offsetWidth;
-                pill.classList.add('mp-wobble');
-              }
-              heartJustLost = false;
-            }
-          },
-          onComplete: () => {
-            session.completeTracingQuestion();
-            triggerQuestionCelebration();
-          },
-        });
-        return;
-      }
+  const mountWriting = (mount: HTMLElement) => {
+    const q = session.currentQuestion;
+    if (session.phase === 'pick-trace' && session.pickTraceTargetNumber !== null) {
+      cleanupTracing = mountTracingBoard({
+        container: mount,
+        targetNumber: session.pickTraceTargetNumber,
+        guidance: 'full-guide',
+        isBonusPickTrace: true,
+        onComplete: () => {
+          session.completePickAndTrace();
+          triggerQuestionCelebration();
+        },
+      });
+      return;
     }
+    if (q.skill !== 'tracing' || session.phase !== 'answering') return;
+    cleanupTracing = mountTracingBoard({
+      container: mount,
+      targetNumber: q.targetNumber,
+      guidance: q.guidance,
+      onFreehandMiss: () => {
+        const outcome = session.recordTracingMiss();
+        if (outcome.kind === 'ignored') return;
+        // Only the hearts change here: a full redraw would wipe the board in the middle of a hint.
+        heartJustLost = true;
+        renderHud();
+        heartJustLost = false;
+        if (outcome.kind === 'stage-failed') {
+          schedule(() => {
+            audioManager.playTryAgainJingle();
+            render();
+          }, 360);
+        }
+      },
+      onComplete: () => {
+        session.completeTracingQuestion();
+        triggerQuestionCelebration();
+      },
+    });
+  };
 
-    // Bind feed-mascot treats
-    container.querySelectorAll<HTMLButtonElement>('[data-feed-treat]').forEach((btn) => {
+  const bindAnswers = () => {
+    stageEl.querySelectorAll<HTMLButtonElement>('[data-feed-treat]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audioManager.unlock();
         const res = session.feedMascotOne();
         audioManager.playCountNote(res.fedCount);
-        if (res.completed) {
-          if (res.outcome.kind === 'enter-pick-trace') {
-            audioManager.playCorrectPop();
-            render();
-          } else if (res.outcome.kind === 'correct') {
-            triggerQuestionCelebration();
-          }
-        } else {
+        if (!res.completed) {
           render();
-        }
-      });
-    });
-
-    // Bind Compare Make-Equal "+1" button
-    container.querySelector<HTMLButtonElement>('[data-add-equal]')?.addEventListener('click', () => {
-      audioManager.unlock();
-      const res = session.addEqualItem();
-      audioManager.playCountNote(res.currentCount);
-      if (res.balanced) {
-        if (res.outcome.kind === 'enter-pick-trace') {
+        } else if (res.outcome.kind === 'enter-pick-trace') {
           audioManager.playCorrectPop();
           render();
         } else if (res.outcome.kind === 'correct') {
           triggerQuestionCelebration();
         }
-      } else {
+      });
+    });
+
+    stageEl.querySelector<HTMLButtonElement>('[data-add-equal]')?.addEventListener('click', () => {
+      audioManager.unlock();
+      const res = session.addEqualItem();
+      audioManager.playCountNote(res.currentCount);
+      if (!res.balanced) {
         render();
+      } else if (res.outcome.kind === 'enter-pick-trace') {
+        audioManager.playCorrectPop();
+        render();
+      } else if (res.outcome.kind === 'correct') {
+        triggerQuestionCelebration();
       }
     });
 
-    // Bind Compare Pick (Left / Right Seesaw Trays)
-    container.querySelectorAll<HTMLButtonElement>('[data-compare-side]').forEach((btn) => {
+    const settle = (outcome: ReturnType<MathPlaySession['submitChoice']>, btn: HTMLElement) => {
+      if (outcome.kind === 'correct') {
+        triggerQuestionCelebration();
+      } else if (outcome.kind === 'enter-pick-trace') {
+        audioManager.playCorrectPop();
+        render();
+      } else if (outcome.kind !== 'ignored') {
+        handleMissFeedback(outcome.kind, btn);
+      }
+    };
+
+    stageEl.querySelectorAll<HTMLButtonElement>('[data-compare-side]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audioManager.unlock();
-        const side = btn.dataset.compareSide as 'left' | 'right';
-        const outcome = session.submitCompareSide(side);
-        if (outcome.kind === 'correct') {
-          triggerQuestionCelebration();
-        } else if (outcome.kind === 'enter-pick-trace') {
-          audioManager.playCorrectPop();
-          render();
-        } else if (
-          outcome.kind === 'retry-gentle' ||
-          outcome.kind === 'retry-scaffold' ||
-          outcome.kind === 'stage-failed'
-        ) {
-          handleMissFeedback(outcome.kind, btn);
-        }
+        settle(session.submitCompareSide(btn.dataset.compareSide as 'left' | 'right'), btn);
       });
     });
 
-    // Bind Numeric Choice Buttons (Balloons / Fish / Blocks / Candy Tiles)
-    container.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => {
+    stageEl.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audioManager.unlock();
-        const val = Number(btn.dataset.choice);
-        const outcome = session.submitChoice(val);
-        if (outcome.kind === 'correct') {
-          triggerQuestionCelebration();
-        } else if (outcome.kind === 'enter-pick-trace') {
-          audioManager.playCorrectPop();
-          render();
-        } else if (
-          outcome.kind === 'retry-gentle' ||
-          outcome.kind === 'retry-scaffold' ||
-          outcome.kind === 'stage-failed'
-        ) {
-          handleMissFeedback(outcome.kind, btn);
-        }
+        settle(session.submitChoice(Number(btn.dataset.choice)), btn);
       });
     });
   };
 
-  const renderEggHatchOverlay = (): string => {
-    const dots = [1, 2, 3]
-      .map((n) => `<span class="mp-egg-dot ${session.eggTaps >= n ? 'is-lit' : ''}"></span>`)
-      .join('');
-    return `
-      <div class="mp-egg-stage">
-        <div class="mp-egg-mascot">${renderMascotBuddy(profileId, 'excited')}</div>
-        <button type="button" class="mp-egg-btn" aria-label="Tap surprise egg">
-          ${renderSurpriseEggSvg(session.eggTaps)}
-          <span class="mp-egg-tap-hand">👆</span>
-        </button>
-        <div class="mp-egg-dots">${dots}</div>
-      </div>
-    `;
+  /** The end screens keep the room: same wall and table, with the result where the board stood. */
+  const room = (kind: string, middle: string, deck: string, mood?: MascotMood) => `
+    <div class="mp-room ${kind}">
+      <div class="mp-table" aria-hidden="true">${tableProps(session.stageDef?.worldId ?? null)}</div>
+      ${mood ? renderBuddy(profileId, mood) : ''}
+      ${middle}
+      <div class="mp-deck">${deck}</div>
+    </div>`;
+
+  const action = (act: string, label: string, icon: string, main = false, data = '') =>
+    `<button type="button" class="mp-btn mp-btn-big ${main ? 'is-main' : ''}" data-act="${act}" ${data} aria-label="${label}">${icon}</button>`;
+
+  const renderEgg = (): string => {
+    const taps = [1, 2, 3].map((n) => `<i class="${session.eggTaps >= n ? 'is-lit' : ''}"></i>`).join('');
+    return room(
+      'is-egg',
+      `<button type="button" class="mp-egg is-tap-${session.eggTaps}" data-act="egg" aria-label="Tap the surprise egg">
+        ${surpriseEgg(session.eggTaps)}
+        <span class="mp-hand" aria-hidden="true">${HAND}</span>
+      </button>`,
+      `<span class="mp-taps" role="img" aria-label="${session.eggTaps} of 3 taps">${taps}</span>`,
+      'excited'
+    );
   };
 
-  const bindEggHatchEvents = () => {
-    const eggBtn = container.querySelector<HTMLButtonElement>('.mp-egg-btn');
-    eggBtn?.addEventListener('click', () => {
+  const bindEgg = () => {
+    stageEl.querySelector('[data-act="egg"]')?.addEventListener('click', () => {
       audioManager.unlock();
       const res = session.tapSurpriseEgg();
       if (!res.hatched) {
@@ -488,7 +436,6 @@ export function mountMathPlayView({
         return;
       }
 
-      // Hatched! Persist stage completion & unlock new sticker
       audioManager.playPinataBurst();
       const saved = appStore.recordMathPlayStage({
         profileId,
@@ -505,59 +452,38 @@ export function mountMathPlayView({
     });
   };
 
-  const renderStageCompleteOverlay = (): string => {
-    const starsHtml = [1, 2, 3]
-      .map(
-        (k) =>
-          `<span class="mp-win-star ${k <= session.starsEarned ? 'is-lit' : ''}">${
-            k <= session.starsEarned ? ICONS.starFilled : ICONS.starEmpty
-          }</span>`
-      )
+  const renderComplete = (): string => {
+    const stars = [1, 2, 3]
+      .map((k) => `<span class="mp-win-star ${k <= session.starsEarned ? 'is-lit' : ''}">${k <= session.starsEarned ? OBJECT_ICONS.star : OBJECT_ICONS.starHollow}</span>`)
       .join('');
-
-    const stickerDef = hatchedStickerId ? getMathSticker(hatchedStickerId) : null;
-    const nextStage =
-      session.stageDef !== null ? getNextStageInWorld(session.stageDef.stageId) : null;
-
-    return `
-      <div class="mp-complete-card">
-        <div class="mp-win-stars-row">${starsHtml}</div>
-        <div class="mp-reward-showcase">
-          ${
-            stickerDef
-              ? `<div class="mp-hatched-sticker-pop">${stickerDef.renderSvg()}</div>`
-              : `<div class="mp-hatched-trophy">${ICONS.trophy}</div>`
-          }
-        </div>
-        <div class="mp-complete-actions">
-          <button type="button" class="mp-action-circle mp-action-stickers" aria-label="Open Sticker World">
-            🎨
-          </button>
-          <button type="button" class="mp-action-circle mp-action-replay" aria-label="Replay">
-            ${ICONS.replay}
-          </button>
-          ${
-            session.isSurpriseMix
-              ? `<button type="button" class="mp-action-circle mp-action-next" aria-label="Next Surprise Mix">🎲</button>`
-              : nextStage
-                ? `<button type="button" class="mp-action-circle mp-action-next" data-next-stage="${nextStage.stageId}" aria-label="Next Stage">${ICONS.next}</button>`
-                : `<button type="button" class="mp-action-circle mp-action-next" data-back-worlds="1" aria-label="Worlds">${ICONS.home}</button>`
-          }
-        </div>
-      </div>
-    `;
+    const sticker = hatchedStickerId ? getMathSticker(hatchedStickerId) : null;
+    const nextStage = session.stageDef !== null ? getNextStageInWorld(session.stageDef.stageId) : null;
+    const next = session.isSurpriseMix
+      ? action('next', 'Next Surprise Mix', dieSvg(), true)
+      : nextStage
+        ? action('next', 'Next Stage', CONTROL_ICONS.next, true, `data-next-stage="${nextStage.stageId}"`)
+        : action('next', 'Back to the classroom', CONTROL_ICONS.home, true);
+    return room(
+      'is-end',
+      `<div class="mp-board"><div class="mp-felt">
+        <div class="mp-win-stars" role="img" aria-label="${session.starsEarned} of 3 stars">${stars}</div>
+        <div class="mp-prize ${sticker ? 'is-sticker' : ''}" role="img" aria-label="${sticker ? sticker.label : 'Well done'}">${RAYS}<span>${sticker ? sticker.renderSvg() : OBJECT_ICONS.star}</span></div>
+      </div></div>`,
+      action('stickers', 'Stickers', CONTROL_ICONS.board) + action('replay', 'Play again', CONTROL_ICONS.replay) + next,
+      'cheering'
+    );
   };
 
-  const bindStageCompleteEvents = () => {
-    container.querySelector('.mp-action-stickers')?.addEventListener('click', () => {
+  const bindComplete = () => {
+    stageEl.querySelector('[data-act="stickers"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onOpenStickerWorld(hatchedStickerId);
     });
-    container.querySelector('.mp-action-replay')?.addEventListener('click', () => {
+    stageEl.querySelector('[data-act="replay"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onPlayStage(stageId);
     });
-    const nextBtn = container.querySelector<HTMLButtonElement>('.mp-action-next');
+    const nextBtn = stageEl.querySelector<HTMLButtonElement>('[data-act="next"]');
     nextBtn?.addEventListener('click', () => {
       audioManager.playTap();
       if (session.isSurpriseMix) {
@@ -573,41 +499,47 @@ export function mountMathPlayView({
     });
   };
 
-  const renderStageFailedOverlay = (): string => {
-    const emptyHearts = Array.from(
-      { length: session.maxHearts },
-      () => `<span class="mp-fail-heart">${ICONS.heartEmpty}</span>`
-    ).join('');
+  const renderFailed = (): string =>
+    room(
+      'is-end is-failed',
+      `<div class="mp-board"><div class="mp-felt">
+        <div class="mp-win-stars" role="img" aria-label="No hearts left">${Array.from({ length: session.maxHearts }, () => `<span class="mp-win-star">${OBJECT_ICONS.heartHollow}</span>`).join('')}</div>
+        <div class="mp-eater">${renderBuddy(profileId, 'oops')}</div>
+      </div></div>`,
+      action('home', 'Back to the classroom', CONTROL_ICONS.home) + action('retry', 'Try again', CONTROL_ICONS.replay, true)
+    );
 
-    return `
-      <div class="mp-complete-card mp-failed-card">
-        <div class="mp-fail-hearts-row">${emptyHearts}</div>
-        <div class="mp-fail-mascot-wrap">
-          ${renderMascotBuddy(profileId, 'oops')}
-        </div>
-        <div class="mp-complete-actions">
-          <button type="button" class="mp-action-circle mp-action-home" aria-label="Back to Worlds">
-            ${ICONS.home}
-          </button>
-          <button type="button" class="mp-action-circle mp-action-retry-big" aria-label="Try Again from Start">
-            ${ICONS.replay}
-          </button>
-        </div>
-      </div>
-    `;
-  };
-
-  const bindStageFailedEvents = () => {
-    container.querySelector('.mp-action-home')?.addEventListener('click', () => {
+  const bindFailed = () => {
+    stageEl.querySelector('[data-act="home"]')?.addEventListener('click', () => {
       audioManager.playTap();
       onBackToMap();
     });
-    container.querySelector('.mp-action-retry-big')?.addEventListener('click', () => {
+    stageEl.querySelector('[data-act="retry"]')?.addEventListener('click', () => {
       audioManager.playCorrectPop();
       onPlayStage(stageId);
     });
   };
 
+  container.querySelector('[data-act="map"]')?.addEventListener('click', () => {
+    audioManager.playTap();
+    onBackToMap();
+  });
+  soundBtn.addEventListener('click', () => {
+    audioManager.unlock();
+    const muted = appStore.toggleMute();
+    audioManager.applySettings(appStore.getState().audio);
+    if (!muted) audioManager.playTap();
+    renderSound();
+  });
+  pencilBtn.addEventListener('click', () => {
+    const next = !session.pickAndTraceEnabled;
+    session.setPickAndTraceEnabled(next);
+    appStore.setMathPickAndTrace(profileId, next);
+    audioManager.playTap();
+    renderHud();
+  });
+
+  renderSound();
   render();
 
   return () => {

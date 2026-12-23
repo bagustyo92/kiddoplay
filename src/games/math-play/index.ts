@@ -8,8 +8,8 @@ import { openStickerWorldModal } from './StickerWorldModal';
 export const mathPlayGame: MiniGameDefinition = {
   id: 'math-play',
   title: 'Math Play',
-  accentColor: '#EC4899',
-  cardGradient: 'linear-gradient(155deg, #FFF5CC 0%, #FFD6EC 52%, #C9EEFF 100%)',
+  accentColor: '#4E8C58',
+  cardGradient: 'linear-gradient(180deg, #5C9D63 0%, #4E8C58 100%)',
   getStarsSummary(profile) {
     const earned = Object.values(profile.mathPlay.starsByStage).reduce((sum, s) => sum + s, 0);
     return { earned, total: TOTAL_MATH_STARS };

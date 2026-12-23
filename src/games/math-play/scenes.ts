@@ -1,542 +1,359 @@
 import type { ProfileId } from '../../core/types';
-import { renderAvatarSvg } from '../../ui/icons';
+import { renderToySvg as renderFriendSvg } from '../../ui/icons';
+import { disc } from './draw';
 import type { MathPlaySession } from './engine';
-import type { MascotMood, MathQuestion, MathWorldId, ToyVisualId } from './types';
+import { blockTile, compareCue, fishTile, HAND, moodMark, RAYS, SCRIBBLE, SIGNS } from './icons';
+import { engine, wagon } from './props';
+import { renderLeftoverSvg, renderToySvg } from './toys';
+import type { MascotMood, MathQuestion, ToyVisualId } from './types';
 
-export function renderToySvg(toy: ToyVisualId): string {
-  switch (toy) {
-    case 'apple':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M32 16 Q34 8 42 7" fill="none" stroke="#7C4A1D" stroke-width="4" stroke-linecap="round"/>
-        <ellipse cx="42" cy="14" rx="8" ry="4.5" fill="#4ADE80" stroke="#15803D" stroke-width="2" transform="rotate(-22 42 14)"/>
-        <path d="M32 18 C20 14 10 24 12 38 C14 52 24 58 32 55 C40 58 50 52 52 38 C54 24 44 14 32 18 Z" fill="#FF595E" stroke="#B81D3D" stroke-width="3"/>
-        <ellipse cx="22" cy="28" rx="4" ry="7" fill="#FF9E9E" opacity="0.65" transform="rotate(-18 22 28)"/>
-        <circle cx="26" cy="36" r="2.6" fill="#2D3748"/><circle cx="38" cy="36" r="2.6" fill="#2D3748"/>
-        <path d="M27 43 Q32 47 37 43" fill="none" stroke="#2D3748" stroke-width="2.4" stroke-linecap="round"/>
-      </svg>`;
-    case 'strawberry':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M32 58 C15 50 11 28 19 20 C25 14 39 14 45 20 C53 28 49 50 32 58 Z" fill="#FF4D6D" stroke="#A61932" stroke-width="3"/>
-        <path d="M19 20 Q32 8 45 20 Q38 24 32 18 Q26 24 19 20 Z" fill="#4ADE80" stroke="#15803D" stroke-width="2.4"/>
-        <circle cx="22" cy="30" r="2" fill="#FFF199"/><circle cx="42" cy="30" r="2" fill="#FFF199"/>
-        <circle cx="26" cy="46" r="2" fill="#FFF199"/><circle cx="38" cy="46" r="2" fill="#FFF199"/>
-        <circle cx="27" cy="35" r="2.4" fill="#2D3748"/><circle cx="37" cy="35" r="2.4" fill="#2D3748"/>
-        <path d="M28 41 Q32 44 36 41" fill="none" stroke="#2D3748" stroke-width="2.2" stroke-linecap="round"/>
-      </svg>`;
-    case 'cupcake':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M16 36 L22 57 H42 L48 36 Z" fill="#FFB74D" stroke="#C67600" stroke-width="2.8" stroke-linejoin="round"/>
-        <path d="M13 36 C13 22 24 17 32 17 C40 17 51 22 51 36 Z" fill="#FF8FAB" stroke="#D63B7A" stroke-width="2.8"/>
-        <circle cx="32" cy="13" r="5.5" fill="#FF3B5C" stroke="#A61932" stroke-width="2"/>
-        <circle cx="24" cy="28" r="2" fill="#FFD93D"/><circle cx="40" cy="28" r="2" fill="#67DFEE"/>
-        <circle cx="27" cy="45" r="2.2" fill="#2D3748"/><circle cx="37" cy="45" r="2.2" fill="#2D3748"/>
-        <path d="M29 50 Q32 53 35 50" fill="none" stroke="#2D3748" stroke-width="2" stroke-linecap="round"/>
-      </svg>`;
-    case 'duck':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <ellipse cx="34" cy="43" rx="20" ry="14" fill="#FFD93D" stroke="#CA8A04" stroke-width="2.8"/>
-        <circle cx="26" cy="25" r="13" fill="#FFD93D" stroke="#CA8A04" stroke-width="2.8"/>
-        <path d="M14 26 L6 29 L14 32 Z" fill="#FF7A2F" stroke="#C65100" stroke-width="2" stroke-linejoin="round"/>
-        <circle cx="22" cy="23" r="2.6" fill="#2D3748"/><circle cx="21" cy="22" r="1" fill="#FFFFFF"/>
-        <path d="M30 40 Q42 36 46 44 Q38 49 30 45 Z" fill="#FDE047" stroke="#CA8A04" stroke-width="2"/>
-      </svg>`;
-    case 'fish':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M46 32 L60 18 V46 Z" fill="#FF9F1C" stroke="#C66B00" stroke-width="2.6" stroke-linejoin="round"/>
-        <ellipse cx="30" cy="32" rx="20" ry="14" fill="#38BDF8" stroke="#0369A1" stroke-width="2.8"/>
-        <path d="M26 19 V45 M36 20 V44" stroke="#E0F2FE" stroke-width="4.5"/>
-        <circle cx="19" cy="29" r="3" fill="#1E293B"/><circle cx="18" cy="28" r="1" fill="#FFFFFF"/>
-        <path d="M15 36 Q20 39 24 36" fill="none" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round"/>
-      </svg>`;
-    case 'balloon':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M32 48 Q28 54 34 61" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round"/>
-        <ellipse cx="32" cy="27" rx="18" ry="21" fill="#FF7EB6" stroke="#C92A6B" stroke-width="2.8"/>
-        <polygon points="28,47 36,47 32,52" fill="#FF7EB6" stroke="#C92A6B" stroke-width="2"/>
-        <ellipse cx="24" cy="20" rx="4" ry="7" fill="#FFFFFF" opacity="0.55" transform="rotate(-18 24 20)"/>
-        <circle cx="27" cy="28" r="2.4" fill="#2D3748"/><circle cx="37" cy="28" r="2.4" fill="#2D3748"/>
-        <path d="M28 34 Q32 38 36 34" fill="none" stroke="#2D3748" stroke-width="2.2" stroke-linecap="round"/>
-      </svg>`;
-    case 'star':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M32 6 L40 23 L58 25 L44 38 L48 56 L32 47 L16 56 L20 38 L6 25 L24 23 Z" fill="#FFD93D" stroke="#D98B00" stroke-width="2.8" stroke-linejoin="round"/>
-        <circle cx="27" cy="31" r="2.5" fill="#2D3748"/><circle cx="37" cy="31" r="2.5" fill="#2D3748"/>
-        <path d="M28 37 Q32 41 36 37" fill="none" stroke="#2D3748" stroke-width="2.2" stroke-linecap="round"/>
-      </svg>`;
-    case 'frog':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <circle cx="22" cy="19" r="9" fill="#4ADE80" stroke="#15803D" stroke-width="2.6"/>
-        <circle cx="42" cy="19" r="9" fill="#4ADE80" stroke="#15803D" stroke-width="2.6"/>
-        <circle cx="22" cy="19" r="4.5" fill="#FFFFFF"/><circle cx="22" cy="19" r="2.4" fill="#1E293B"/>
-        <circle cx="42" cy="19" r="4.5" fill="#FFFFFF"/><circle cx="42" cy="19" r="2.4" fill="#1E293B"/>
-        <ellipse cx="32" cy="40" rx="22" ry="16" fill="#4ADE80" stroke="#15803D" stroke-width="2.8"/>
-        <ellipse cx="32" cy="45" rx="13" ry="9" fill="#BBF7D0"/>
-        <path d="M22 39 Q32 46 42 39" fill="none" stroke="#14532D" stroke-width="2.6" stroke-linecap="round"/>
-      </svg>`;
-    case 'donut':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <circle cx="32" cy="32" r="23" fill="#FBBF24" stroke="#B45309" stroke-width="2.8"/>
-        <path d="M12 28 C14 14 50 14 52 28 C48 33 43 29 38 33 C33 37 28 30 22 33 C17 35 14 31 12 28 Z" fill="#F472B6" stroke="#BE185D" stroke-width="2.4"/>
-        <circle cx="32" cy="32" r="8" fill="#FFFDF7" stroke="#B45309" stroke-width="2.6"/>
-        <rect x="20" y="20" width="5" height="2.4" rx="1" fill="#FFD93D" transform="rotate(-20 20 20)"/>
-        <rect x="38" y="18" width="5" height="2.4" rx="1" fill="#67DFEE" transform="rotate(24 38 18)"/>
-        <rect x="30" y="15" width="5" height="2.4" rx="1" fill="#FFFFFF"/>
-      </svg>`;
-    case 'carrot':
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M28 16 Q22 6 30 9 M32 16 Q32 4 36 10 M36 16 Q44 6 40 14" fill="none" stroke="#22C55E" stroke-width="4" stroke-linecap="round"/>
-        <path d="M20 22 C20 15 44 15 44 22 L35 56 C34 59 30 59 29 56 Z" fill="#FB923C" stroke="#C2410C" stroke-width="2.8" stroke-linejoin="round"/>
-        <path d="M25 28 H33 M30 37 H38 M28 45 H34" stroke="#FDBA74" stroke-width="2.4" stroke-linecap="round"/>
-      </svg>`;
-  }
-}
-
-export function renderWorldIconSvg(worldId: MathWorldId): string {
-  switch (worldId) {
-    case 1: // Counting Garden
-      return `<svg viewBox="0 0 80 80" aria-hidden="true">
-        <circle cx="26" cy="30" r="13" fill="#FF595E" stroke="#B81D3D" stroke-width="2.8"/>
-        <circle cx="52" cy="30" r="13" fill="#FF595E" stroke="#B81D3D" stroke-width="2.8"/>
-        <circle cx="39" cy="48" r="13" fill="#FFD93D" stroke="#CA8A04" stroke-width="2.8"/>
-        <text x="26" y="35" text-anchor="middle" font-size="14" font-weight="900" fill="#FFF">1</text>
-        <text x="52" y="35" text-anchor="middle" font-size="14" font-weight="900" fill="#FFF">2</text>
-        <text x="39" y="53" text-anchor="middle" font-size="14" font-weight="900" fill="#78350F">3</text>
-      </svg>`;
-    case 2: // Compare Seesaw
-      return `<svg viewBox="0 0 80 80" aria-hidden="true">
-        <polygon points="40,46 30,66 50,66" fill="#F59E0B" stroke="#B45309" stroke-width="2.8" stroke-linejoin="round"/>
-        <g transform="rotate(-11 40 46)">
-          <rect x="10" y="42" width="60" height="8" rx="4" fill="#FF7A2F" stroke="#B45309" stroke-width="2.5"/>
-          <circle cx="20" cy="34" r="7" fill="#FF595E"/><circle cx="29" cy="24" r="7" fill="#FF595E"/><circle cx="30" cy="34" r="7" fill="#FFD93D"/>
-          <circle cx="60" cy="34" r="7" fill="#38BDF8"/>
-        </g>
-      </svg>`;
-    case 3: // Add Train
-      return `<svg viewBox="0 0 80 80" aria-hidden="true">
-        <rect x="10" y="26" width="24" height="24" rx="7" fill="#FF595E" stroke="#B81D3D" stroke-width="2.6"/>
-        <rect x="46" y="26" width="24" height="24" rx="7" fill="#3B82F6" stroke="#1D4ED8" stroke-width="2.6"/>
-        <text x="22" y="44" text-anchor="middle" font-size="16" font-weight="900" fill="#FFF">2</text>
-        <text x="58" y="44" text-anchor="middle" font-size="16" font-weight="900" fill="#FFF">1</text>
-        <circle cx="40" cy="38" r="9" fill="#FFD93D" stroke="#CA8A04" stroke-width="2.2"/>
-        <text x="40" y="44" text-anchor="middle" font-size="16" font-weight="900" fill="#78350F">+</text>
-        <circle cx="18" cy="56" r="5" fill="#1E293B"/><circle cx="28" cy="56" r="5" fill="#1E293B"/>
-        <circle cx="54" cy="56" r="5" fill="#1E293B"/><circle cx="64" cy="56" r="5" fill="#1E293B"/>
-      </svg>`;
-    case 4: // Fish Pond Subtract
-      return `<svg viewBox="0 0 80 80" aria-hidden="true">
-        <path d="M52 44 L66 32 V56 Z" fill="#FF9F1C" stroke="#C66B00" stroke-width="2.4" stroke-linejoin="round"/>
-        <ellipse cx="36" cy="44" rx="20" ry="14" fill="#38BDF8" stroke="#0369A1" stroke-width="2.8"/>
-        <text x="34" y="50" text-anchor="middle" font-size="18" font-weight="900" fill="#FFF">−</text>
-        <path d="M12 64 Q26 58 40 64 Q54 70 68 64" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-        <circle cx="24" cy="20" r="5" fill="#E0F2FE"/><circle cx="38" cy="14" r="3.5" fill="#E0F2FE"/>
-      </svg>`;
-    case 5: // Number Bridge
-      return `<svg viewBox="0 0 80 80" aria-hidden="true">
-        <rect x="8" y="28" width="20" height="24" rx="6" fill="#4ADE80" stroke="#15803D" stroke-width="2.5"/>
-        <rect x="30" y="24" width="20" height="28" rx="6" fill="#FFD93D" stroke="#CA8A04" stroke-width="2.8" stroke-dasharray="4 3"/>
-        <rect x="52" y="28" width="20" height="24" rx="6" fill="#38BDF8" stroke="#0369A1" stroke-width="2.5"/>
-        <text x="18" y="46" text-anchor="middle" font-size="15" font-weight="900" fill="#14532D">1</text>
-        <text x="40" y="45" text-anchor="middle" font-size="17" font-weight="900" fill="#B45309">?</text>
-        <text x="62" y="46" text-anchor="middle" font-size="15" font-weight="900" fill="#FFF">3</text>
-      </svg>`;
-    case 6: // Magic Tracing Board
-      return `<svg viewBox="0 0 80 80" aria-hidden="true">
-        <rect x="10" y="14" width="60" height="52" rx="12" fill="#FFFDF7" stroke="#EC4899" stroke-width="3.5"/>
-        <path d="M24 30 C32 18 52 20 50 32 C48 40 34 42 48 48 C56 52 44 60 26 55" fill="none" stroke="#EC4899" stroke-width="4.5" stroke-dasharray="5 5" stroke-linecap="round"/>
-        <path d="M52 20 L66 8 L72 14 L58 26 L50 28 Z" fill="#FFD93D" stroke="#CA8A04" stroke-width="2.2" stroke-linejoin="round"/>
-      </svg>`;
-  }
-}
-
-export function renderMascotBuddy(profileId: ProfileId, mood: MascotMood): string {
-  const bubbleIcon =
-    mood === 'cheering'
-      ? '⭐'
-      : mood === 'excited'
-        ? '✨'
-        : mood === 'eating'
-          ? '😋'
-          : mood === 'oops'
-            ? '💪'
-            : mood === 'curious'
-              ? '💫'
-              : '';
-
+/** The player's own shelf toy, watching from beside the board. */
+export function renderBuddy(profileId: ProfileId, mood: MascotMood): string {
+  const mark = moodMark(mood);
   return `
-    <div class="mp-mascot mp-mascot-${mood}">
-      <div class="mp-mascot-avatar">${renderAvatarSvg(profileId)}</div>
-      ${bubbleIcon ? `<div class="mp-mascot-spark">${bubbleIcon}</div>` : ''}
-    </div>
-  `;
+    <div class="mp-buddy is-${mood}" aria-hidden="true">
+      <div class="mp-buddy-toy">${renderFriendSvg(profileId)}</div>
+      ${mark ? `<span class="mp-buddy-mark">${mark}</span>` : ''}
+    </div>`;
 }
 
-function renderDotGroup(count: number, maxPerRow = 5): string {
-  const dots = Array.from({ length: count }, () => `<span class="mp-mini-dot"></span>`).join('');
-  return `<div class="mp-mini-dots" style="--dot-cols: ${Math.min(count, maxPerRow)};">${dots}</div>`;
+/** Beads on a wire in the colours of the Montessori bead stair, one colour per number. */
+function beadBar(count: number): string {
+  const beads = Array.from({ length: count }, () => '<i></i>').join('');
+  return `<span class="mp-beadbar" data-n="${count}" aria-hidden="true">${beads}</span>`;
 }
 
-function renderCountableToys(toy: ToyVisualId, count: number, startIdx = 0): string {
+const tile = (content: string | number, extra = '') =>
+  `<span class="mp-tile mp-tile-still ${extra}"><b class="mp-num">${content}</b></span>`;
+
+function countables(toy: ToyVisualId, count: number, from = 0): string {
   return Array.from({ length: count }, (_, i) => {
-    const idx = startIdx + i;
+    const idx = from + i;
     return `
-      <button
-        type="button"
-        class="mp-toy-item"
-        data-countable-idx="${idx}"
-        aria-label="Count item ${idx + 1}"
-      >
-        <span class="mp-toy-badge" aria-hidden="true"></span>
+      <button type="button" class="mp-toy" data-countable-idx="${idx}" aria-label="Count item ${idx + 1}" style="--i: ${idx}">
         <span class="mp-toy-art">${renderToySvg(toy)}</span>
-      </button>
-    `;
+        <span class="mp-toy-badge" aria-hidden="true"></span>
+      </button>`;
   }).join('');
 }
 
-export function renderQuestionScene(
-  q: MathQuestion,
-  session: MathPlaySession,
-  profileId: ProfileId
-): string {
+/** Columns and rows for a group: rows of up to five on a wide board, pairs like a ten frame on a tall one. */
+function groupSize(count: number): string {
+  const wide = count <= 5 ? count : count === 6 ? 3 : count <= 8 ? 4 : 5;
+  const narrow = count === 1 ? 1 : count === 9 ? 3 : 2;
+  const rows = (cols: number) => Math.ceil(count / cols);
+  return `--cols: ${wide}; --rows: ${rows(wide)}; --cols-narrow: ${narrow}; --rows-narrow: ${rows(narrow)}`;
+}
+
+/** Two groups share the board: side by side when it is wide, one above the other when it is narrow. */
+function podSize(count: number): string {
+  const beside = count <= 1 ? 1 : count <= 4 ? 2 : 3;
+  const stacked = Math.min(count, 5);
+  return `--cols: ${beside}; --rows: ${Math.ceil(count / beside)}; --cols-narrow: ${stacked}; --rows-narrow: ${Math.ceil(count / stacked)}`;
+}
+
+/** The writing prompt stands beside the slate, or lies flat above it. */
+function modelSize(count: number): string {
+  const tall = count <= 3 ? 1 : count === 9 ? 3 : 2;
+  const flat = count <= 3 ? count : count === 4 ? 2 : count <= 6 || count === 9 ? 3 : 4;
+  return `--cols: ${tall}; --rows: ${Math.ceil(count / tall)}; --cols-narrow: ${flat}; --rows-narrow: ${Math.ceil(count / flat)}`;
+}
+
+/** Same idea for a scale pan, which is narrower than the board. */
+function panSize(count: number): string {
+  const wide = count <= 2 ? count : count <= 6 ? 3 : 4;
+  const narrow = Math.min(count, 2);
+  return `--cols: ${wide}; --rows: ${Math.ceil(count / wide)}; --cols-narrow: ${narrow}; --rows-narrow: ${Math.ceil(count / narrow)}`;
+}
+
+function sum(left: number, op: 'plus' | 'minus', right: number, answer: number, solved: boolean): string {
+  const spoken = `${left} ${op} ${right} equals ${solved ? answer : 'what'}`;
+  return `
+    <div class="mp-sum" role="img" aria-label="${spoken}">
+      ${tile(left)}
+      <span class="mp-sign">${SIGNS[op]}</span>
+      ${tile(right)}
+      <span class="mp-sign">${SIGNS.equals}</span>
+      ${solved ? tile(answer, 'is-solved') : '<span class="mp-slot"><b class="mp-num">?</b></span>'}
+    </div>`;
+}
+
+export function renderQuestionScene(q: MathQuestion, session: MathPlaySession, profileId: ProfileId): string {
   const celebrating = session.phase === 'celebrate-q';
+  const cheer = celebrating ? 'is-celebrating' : '';
 
   if (q.skill === 'counting' && q.variant === 'feed-mascot') {
-    const remaining = Math.max(0, q.targetCount - session.fedCount);
-    const progressDots = Array.from({ length: q.targetCount }, (_, i) => {
-      const filled = i < session.fedCount;
-      return `<span class="mp-feed-dot ${filled ? 'filled' : ''}">${filled ? i + 1 : ''}</span>`;
-    }).join('');
-    // Always show enough tasty treats to tap (at least remaining, up to 6 visible at a time)
-    const trayCount = celebrating ? 0 : Math.max(remaining, Math.min(6, q.targetCount + 1));
-    const treats = Array.from({ length: trayCount }, (_, i) => {
-      return `
-        <button type="button" class="mp-feed-treat" data-feed-treat="${i}" aria-label="Feed treat">
-          ${renderToySvg(q.toy)}
-        </button>
-      `;
-    }).join('');
-
+    const plate = Array.from({ length: q.targetCount }, (_, i) =>
+      i < session.fedCount
+        ? `<span class="mp-bite is-eaten ${i === session.fedCount - 1 ? 'is-new' : ''}">${i + 1}</span>`
+        : '<span class="mp-bite"></span>'
+    ).join('');
     return `
-      <div class="mp-scene mp-scene-feed ${celebrating ? 'is-celebrating' : ''}">
-        <div class="mp-feed-hero">
-          <div class="mp-thought-bubble">
-            <span class="mp-thought-num">${q.targetCount}</span>
-            <span class="mp-thought-toy">${renderToySvg(q.toy)}</span>
-          </div>
-          <div class="mp-feed-mascot-wrap">
-            ${renderMascotBuddy(profileId, session.mascotMood)}
-          </div>
-          <div class="mp-feed-meter">${progressDots}</div>
+      <div class="mp-scene mp-feed ${cheer}">
+        <div class="mp-wish" role="img" aria-label="Feed ${q.targetCount}">
+          ${tile(q.targetCount)}
+          <span class="mp-wish-toy">${renderToySvg(q.toy)}</span>
         </div>
-        <div class="mp-feed-tray">
-          ${
-            celebrating
-              ? `<div class="mp-scene-yay-badge">🎉 ${q.targetCount}!</div>`
-              : treats
-          }
-        </div>
-      </div>
-    `;
+        <div class="mp-eater">${renderBuddy(profileId, session.mascotMood)}</div>
+        <div class="mp-plate" role="img" aria-label="${session.fedCount} of ${q.targetCount} eaten">${plate}</div>
+      </div>`;
   }
 
   if (q.skill === 'counting') {
-    const denseClass = q.count >= 8 ? 'is-dense' : '';
     return `
-      <div class="mp-scene mp-scene-counting mp-variant-${q.variant} ${celebrating ? 'is-celebrating' : ''}">
-        <div class="mp-toy-grid ${denseClass}">
-          ${renderCountableToys(q.toy, q.count)}
-        </div>
-      </div>
-    `;
+      <div class="mp-scene ${cheer}">
+        <div class="mp-group" style="${groupSize(q.count)}">${countables(q.toy, q.count)}</div>
+      </div>`;
   }
 
   if (q.skill === 'compare' && q.mode === 'make-equal') {
-    const diff = q.targetCount - session.equalCurrentCount;
-    const tiltDeg = Math.max(-14, Math.min(0, -diff * 4.5));
-    const isBalanced = diff <= 0;
-
+    const lean = (current: number) => Math.max(-10, Math.min(0, -(q.targetCount - current) * 3.4));
+    const current = session.equalCurrentCount;
+    const before = current > q.startCount ? lean(current - 1) : current === q.startCount ? 0 : lean(current);
     return `
-      <div class="mp-scene mp-scene-compare ${celebrating ? 'is-celebrating' : ''}">
-        <div class="mp-compare-cue mp-cue-equal">
-          <span class="mp-cue-symbol">=</span>
-        </div>
-        <div class="mp-seesaw-wrap">
-          <div class="mp-seesaw-beam ${isBalanced ? 'is-balanced' : ''}" style="--tilt: ${tiltDeg}deg;">
-            <div class="mp-seesaw-tray mp-tray-left">
-              <div class="mp-tray-items">${renderCountableToys(q.toy, q.targetCount, 0)}</div>
-              <div class="mp-tray-count-pill">${q.targetCount}</div>
-            </div>
-            <div class="mp-seesaw-tray mp-tray-right">
-              <div class="mp-tray-items">${renderCountableToys(q.toy, session.equalCurrentCount, q.targetCount)}</div>
-              <div class="mp-tray-count-pill">${session.equalCurrentCount}</div>
-            </div>
-          </div>
-          <div class="mp-seesaw-pivot"></div>
-        </div>
-        <div class="mp-equal-action-row">
-          ${
-            isBalanced
-              ? `<div class="mp-scene-yay-badge">🌈 ${q.targetCount} = ${q.targetCount}!</div>`
-              : `<button type="button" class="mp-add-equal-btn" data-add-equal="1" aria-label="Add one">
-                   <span class="mp-add-plus">+1</span>
-                   <span class="mp-add-toy-icon">${renderToySvg(q.toy)}</span>
-                 </button>`
-          }
-        </div>
-      </div>
-    `;
+      <div class="mp-scene mp-weigh ${cheer}">
+        <div class="mp-cue" role="img" aria-label="Make both the same">${compareCue('equal')}</div>
+        ${scale(
+          lean(current),
+          before,
+          q.targetCount,
+          pan('left', '', countables(q.toy, q.targetCount), q.targetCount),
+          pan('right', '', countables(q.toy, current, q.targetCount), current)
+        )}
+      </div>`;
   }
 
   if (q.skill === 'compare') {
-    const tiltDeg = q.leftCount > q.rightCount ? -10 : 10;
-    const leftDisabled = session.disabledSides.has('left');
-    const rightDisabled = session.disabledSides.has('right');
-    const hintLeft = session.hintHighlightActive && q.correctSide === 'left';
-    const hintRight = session.hintHighlightActive && q.correctSide === 'right';
-    const isMore = q.mode === 'more';
-
+    const biggest = Math.max(q.leftCount, q.rightCount);
+    const side = (name: 'left' | 'right', count: number) => {
+      const out = session.disabledSides.has(name);
+      const hint = session.hintHighlightActive && q.correctSide === name;
+      const won = celebrating && q.correctSide === name;
+      const toys = Array.from({ length: count }, (_, i) => `<span class="mp-toy mp-tray-toy" style="--i: ${i}"><span class="mp-toy-art">${renderToySvg(q.toy)}</span></span>`).join('');
+      return pan(
+        name,
+        `${out ? 'is-out' : ''} ${hint ? 'is-hint' : ''} ${won ? 'is-right' : ''}`,
+        toys,
+        session.autoCountAlongTriggered || celebrating ? count : null,
+        `type="button" data-compare-side="${name}" ${out ? 'disabled' : ''} aria-label="Choose ${name} group (${count})"`
+      );
+    };
+    const tilt = q.leftCount > q.rightCount ? -10 : 10;
     return `
-      <div class="mp-scene mp-scene-compare ${celebrating ? 'is-celebrating' : ''}">
-        <div class="mp-compare-cue ${isMore ? 'mp-cue-more' : 'mp-cue-less'}">
-          ${
-            isMore
-              ? `<span class="mp-cue-crown">👑</span><span class="mp-cue-dots-big">● ● ●</span>`
-              : `<span class="mp-cue-crown">🪶</span><span class="mp-cue-dots-small">●</span>`
-          }
-        </div>
-        <div class="mp-seesaw-wrap">
-          <div class="mp-seesaw-beam" style="--tilt: ${tiltDeg}deg;">
-            <button
-              type="button"
-              class="mp-seesaw-tray mp-tray-pick mp-tray-left ${leftDisabled ? 'is-dimmed' : ''} ${hintLeft ? 'is-hint-glow' : ''} ${celebrating && q.correctSide === 'left' ? 'is-win-tray' : ''}"
-              data-compare-side="left"
-              ${leftDisabled ? 'disabled' : ''}
-              aria-label="Choose left group (${q.leftCount})"
-            >
-              <div class="mp-tray-items">${Array.from({ length: q.leftCount }, (_, i) => `<span class="mp-tray-toy" data-scaffold-idx="${i}">${renderToySvg(q.toy)}</span>`).join('')}</div>
-              ${session.autoCountAlongTriggered || celebrating ? `<div class="mp-tray-count-pill">${q.leftCount}</div>` : ''}
-            </button>
-            <button
-              type="button"
-              class="mp-seesaw-tray mp-tray-pick mp-tray-right ${rightDisabled ? 'is-dimmed' : ''} ${hintRight ? 'is-hint-glow' : ''} ${celebrating && q.correctSide === 'right' ? 'is-win-tray' : ''}"
-              data-compare-side="right"
-              ${rightDisabled ? 'disabled' : ''}
-              aria-label="Choose right group (${q.rightCount})"
-            >
-              <div class="mp-tray-items">${Array.from({ length: q.rightCount }, (_, i) => `<span class="mp-tray-toy" data-scaffold-idx="${q.leftCount + i}">${renderToySvg(q.toy)}</span>`).join('')}</div>
-              ${session.autoCountAlongTriggered || celebrating ? `<div class="mp-tray-count-pill">${q.rightCount}</div>` : ''}
-            </button>
-          </div>
-          <div class="mp-seesaw-pivot"></div>
-        </div>
-      </div>
-    `;
+      <div class="mp-scene mp-weigh ${cheer}">
+        <div class="mp-cue" role="img" aria-label="${q.mode === 'more' ? 'Pick more' : 'Pick fewer'}">${compareCue(q.mode)}</div>
+        ${scale(tilt, session.currentMisses > 0 || celebrating ? tilt : 0, biggest, side('left', q.leftCount), side('right', q.rightCount))}
+      </div>`;
   }
 
   if (q.skill === 'addition') {
+    const biggest = Math.max(q.left, q.right);
+    const pod = (place: 'left' | 'right', toy: ToyVisualId, count: number, from: number) => `
+      <div class="mp-pod mp-pod-${q.scene} is-${place}">
+        ${q.scene === 'train' ? WAGON_WHEELS : ''}
+        <div class="mp-group" style="${podSize(count)}">${countables(toy, count, from)}</div>
+      </div>`;
     return `
-      <div class="mp-scene mp-scene-addition mp-add-${q.scene} ${celebrating ? 'is-celebrating' : ''}">
-        <div class="mp-add-groups">
-          <div class="mp-add-pod mp-pod-left">
-            <div class="mp-pod-items">${renderCountableToys(q.toyA, q.left, 0)}</div>
-          </div>
-          <div class="mp-operator-badge">+</div>
-          <div class="mp-add-pod mp-pod-right">
-            <div class="mp-pod-items">${renderCountableToys(q.toyB, q.right, q.left)}</div>
-          </div>
+      <div class="mp-scene mp-add ${cheer}">
+        <div class="mp-pods is-${q.scene}" style="${podSize(biggest)}">
+          ${pod('left', q.toyA, q.left, 0)}
+          <span class="mp-sign mp-sign-big" aria-hidden="true">${SIGNS.plus}</span>
+          ${pod('right', q.toyB, q.right, q.left)}
         </div>
-        <div class="mp-equation-strip">
-          <span class="mp-eq-num">${q.left}</span>
-          <span class="mp-eq-op">+</span>
-          <span class="mp-eq-num">${q.right}</span>
-          <span class="mp-eq-op">=</span>
-          <span class="mp-eq-ans ${celebrating ? 'is-solved' : ''}">${celebrating ? q.answer : '?'}</span>
-        </div>
-      </div>
-    `;
+        ${sum(q.left, 'plus', q.right, q.answer, celebrating)}
+      </div>`;
   }
 
   if (q.skill === 'subtraction') {
-    const remainingCount = q.start - q.removed;
-    const activeItems = renderCountableToys(q.toy, remainingCount, 0);
-    const removedItems = Array.from({ length: q.removed }, () => {
-      return `
-        <span class="mp-toy-item mp-toy-removed" aria-hidden="true">
-          <span class="mp-toy-art">${renderToySvg(q.toy)}</span>
-          <span class="mp-removed-mark">${q.scene === 'chomp' ? '😋' : '💨'}</span>
-        </span>
-      `;
-    }).join('');
-
+    const gone = Array.from({ length: q.removed }, () => `<span class="mp-toy is-gone" aria-hidden="true"><span class="mp-toy-art">${renderLeftoverSvg(q.scene)}</span></span>`).join('');
     return `
-      <div class="mp-scene mp-scene-subtraction mp-sub-${q.scene} ${celebrating ? 'is-celebrating' : ''}">
-        <div class="mp-sub-stage">
-          ${activeItems}
-          ${removedItems}
+      <div class="mp-scene mp-take ${cheer}">
+        <div class="mp-pool mp-pool-${q.scene}">
+          <div class="mp-group" style="${groupSize(q.start)}">${countables(q.toy, q.start - q.removed)}${gone}</div>
         </div>
-        <div class="mp-equation-strip">
-          <span class="mp-eq-num">${q.start}</span>
-          <span class="mp-eq-op">−</span>
-          <span class="mp-eq-num is-removed-num">${q.removed}</span>
-          <span class="mp-eq-op">=</span>
-          <span class="mp-eq-ans ${celebrating ? 'is-solved' : ''}">${celebrating ? q.answer : '?'}</span>
-        </div>
-      </div>
-    `;
+        ${sum(q.start, 'minus', q.removed, q.answer, celebrating)}
+      </div>`;
   }
 
   if (q.skill === 'sequence') {
+    const train = q.scene === 'train';
     const cars = q.items
-      .map((val, idx) => {
-        const isGap = val === null;
-        const displayVal = isGap ? (celebrating ? String(q.answer) : '?') : String(val);
+      .map((value, idx) => {
+        const gap = value === null;
+        const face = !gap ? tile(value) : celebrating ? tile(q.answer, 'is-solved') : '<span class="mp-slot"><b class="mp-num">?</b></span>';
         return `
-          <div class="mp-seq-slot ${isGap ? 'is-gap' : ''} ${isGap && celebrating ? 'is-filled' : ''}" data-seq-idx="${idx}">
-            <span class="mp-seq-num">${displayVal}</span>
-            ${q.scene === 'train' ? '<span class="mp-car-wheels"><i></i><i></i></span>' : ''}
-          </div>
-        `;
+          <div class="mp-car ${gap && !celebrating ? 'is-gap' : ''}" data-seq-idx="${idx}">
+            ${face}
+            ${train ? `<svg class="mp-car-base" viewBox="-42 -26 82 30" aria-hidden="true">${wagon(idx)}</svg>` : STONES[idx % STONES.length]}
+          </div>`;
       })
-      .join('<span class="mp-seq-link"></span>');
-
+      .join('');
     return `
-      <div class="mp-scene mp-scene-sequence mp-seq-${q.scene} ${celebrating ? 'is-celebrating' : ''}">
-        <div class="mp-seq-track">
-          ${q.scene === 'train' ? '<div class="mp-train-engine">🚂</div>' : ''}
-          <div class="mp-seq-row">${cars}</div>
+      ${LINE_GROUND[q.scene]}
+      <div class="mp-scene mp-line mp-line-${q.scene} ${cheer}">
+        <div class="mp-cars">
+          ${train ? `<svg class="mp-engine" viewBox="-64 -76 108 82" aria-hidden="true">${engine()}</svg>` : ''}
+          ${cars}
         </div>
-      </div>
-    `;
+      </div>`;
   }
 
-  // World 6 Tracing prompt header (actual interactive tracing board mounts below)
-  const dotsHtml =
+  const digit = celebrating || q.promptType === 'digit' ? tile(q.targetNumber, celebrating ? 'is-solved' : '') : '<span class="mp-slot"><b class="mp-num">?</b></span>';
+  const group =
     q.targetNumber >= 1
-      ? `<div class="mp-trace-prompt-toys">${renderCountableToys(q.toy, q.targetNumber, 0)}</div>`
-      : `<div class="mp-trace-zero-pill">0</div>`;
-
+      ? `<div class="mp-group" style="${modelSize(q.targetNumber)}">${countables(q.toy, q.targetNumber)}</div>`
+      : '<div class="mp-empty-dish" role="img" aria-label="Zero"></div>';
   return `
-    <div class="mp-scene mp-scene-tracing-prompt ${celebrating ? 'is-celebrating' : ''}">
-      ${
-        q.promptType === 'digit'
-          ? `<div class="mp-trace-prompt-row">
-               <div class="mp-trace-big-badge">${q.targetNumber}</div>
-               ${dotsHtml}
-             </div>`
-          : `<div class="mp-trace-prompt-row is-count-write">
-               ${dotsHtml}
-               <div class="mp-trace-arrow-eq">=</div>
-               <div class="mp-trace-big-badge ${celebrating ? 'is-solved' : 'is-mystery'}">${celebrating ? q.targetNumber : '?'}</div>
-             </div>`
-      }
-    </div>
-  `;
+    <div class="mp-scene mp-model ${cheer}">
+      ${q.promptType === 'digit' ? digit + group : `${group}<span class="mp-sign" aria-hidden="true">${SIGNS.equals}</span>${digit}`}
+    </div>`;
 }
 
-const BALLOON_COLORS = ['#FF595E', '#38BDF8', '#FFD93D', '#A855F7', '#4ADE80'];
-const FISH_COLORS = ['#FF7A2F', '#38BDF8', '#A855F7', '#EC4899', '#10B981'];
+/** Balance scale. The arm turns by --tilt; each pan turns back, so the toys stay upright. */
+function scale(tilt: number, from: number, biggest: number, left: string, right: string): string {
+  return `
+    <div class="mp-scale" style="--tilt: ${tilt}deg; --from: ${from}deg; ${panSize(biggest)}">
+      <span class="mp-scale-post" aria-hidden="true"></span>
+      <div class="mp-scale-arm ${tilt === from ? '' : 'is-moving'}">
+        <span class="mp-scale-beam" aria-hidden="true"></span>
+        ${left}${right}
+      </div>
+      <span class="mp-scale-cap" aria-hidden="true"></span>
+    </div>`;
+}
 
-export function renderChoiceDeck(q: MathQuestion, session: MathPlaySession): string {
-  if (
-    q.skill === 'tracing' ||
-    q.skill === 'compare' ||
-    (q.skill === 'counting' && q.variant === 'feed-mascot')
-  ) {
-    return '';
+const CORDS =
+  '<svg class="mp-pan-cords" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0L5 40M50 0L95 40" fill="none" stroke="var(--mp-cord)" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>';
+
+function pan(side: 'left' | 'right', state: string, toys: string, count: number | null, attrs = ''): string {
+  const tag = attrs ? 'button' : 'div';
+  return `
+    <${tag} class="mp-pan mp-pan-${side} ${state}" ${attrs}>
+      ${CORDS}
+      <span class="mp-pan-load">${toys}</span>
+      <span class="mp-pan-dish">${count === null ? '' : `<b class="mp-pan-num">${count}</b>`}</span>
+      ${state.includes('is-hint') ? `<span class="mp-hand" aria-hidden="true">${HAND}</span>` : ''}
+    </${tag}>`;
+}
+
+
+const WAGON_WHEELS = `<svg class="mp-pod-wheels" viewBox="0 0 200 30" aria-hidden="true">${[34, 166]
+  .map((x) => disc(x, 14, 14, '#C9303A', '#5A1216', 3) + disc(x, 14, 4.6, '#FFCB2E', '#5A1216', 2.4))
+  .join('')}</svg>`;
+
+const REEDS = (x: number) =>
+  `<g transform="translate(${x} 0)" fill="none" stroke-linecap="round"><path d="M12 176C12 130 6 112 0 88M36 172C38 132 46 118 54 102" stroke="#2F6B34" stroke-width="6"/><path d="M0 66V92M54 82V106" stroke="#5B3A1E" stroke-width="16"/><path d="M0 66V92M54 82V106" stroke="#A8713F" stroke-width="10"/></g>`;
+
+/** Felt cut-outs behind the number line, so the cars and stones have ground to stand on. */
+const LINE_GROUND = {
+  train: `<svg class="mp-line-ground" viewBox="0 0 800 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <path d="M-10 262C90 196 190 200 290 250C390 196 520 178 640 232C710 204 770 206 820 226V430H-10Z" fill="var(--mp-hill)" stroke="#2F5C3A" stroke-width="3"/>
+    <path d="M-10 316C140 280 270 306 410 300C560 294 690 276 820 306V430H-10Z" fill="var(--mp-hill-lo)" stroke="#2F5C3A" stroke-width="3"/>
+    <g transform="translate(76 0)"><path d="M58 250v-46M58 226l-14-12M58 220l14-12" stroke="#5B3A1E" stroke-width="7" stroke-linecap="round"/><path d="M58 150C84 150 96 172 88 190C98 208 78 224 58 218C38 224 18 208 28 190C20 172 32 150 58 150Z" fill="#3F8A4A" stroke="#1F4D2A" stroke-width="3"/></g>
+    <g transform="translate(-66 0)"><path d="M736 236v-40" stroke="#5B3A1E" stroke-width="7" stroke-linecap="round"/><path d="M736 118L770 176H756L778 212H694L716 176H702Z" fill="#3F8A4A" stroke="#1F4D2A" stroke-width="3" stroke-linejoin="round"/></g>
+  </svg>
+  <svg class="mp-line-sky" viewBox="0 0 300 70" aria-hidden="true">
+    <circle cx="262" cy="34" r="27" fill="#FFCB2E" stroke="#7F5200" stroke-width="2.6"/>
+    <path d="M18 44C18 30 36 26 44 35C50 18 78 19 81 38C97 35 104 53 90 58H26C14 58 9 47 18 44Z" fill="var(--mp-rim)" stroke="#5A4A7C" stroke-width="2.6" stroke-linejoin="round"/>
+  </svg>`,
+  stones: `<svg class="mp-line-ground" viewBox="0 0 800 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <path d="M-10 120C120 90 260 132 400 112C540 92 680 128 820 104V430H-10Z" fill="var(--mp-hill-lo)" stroke="#2F5C3A" stroke-width="3"/>
+    <path d="M-10 172C130 146 270 184 410 166C550 150 690 180 820 158V430H-10Z" fill="var(--mp-patch-water)" stroke="#123F58" stroke-width="3"/>
+    <path d="M60 214q26-12 52 0t52 0M610 206q26-12 52 0t52 0M330 392q26-12 52 0t52 0M40 366q22-10 44 0t44 0M660 372q22-10 44 0t44 0" fill="none" stroke="#DDF3F7" stroke-width="5" stroke-linecap="round"/>
+    ${REEDS(120)}${REEDS(632)}
+    <path d="M196 384C196 370 218 362 242 364L236 378L262 370C270 376 268 386 258 392C240 402 196 400 196 384ZM548 392C548 380 566 372 586 374L582 386L602 380C608 386 606 394 598 398C582 406 548 404 548 392Z" fill="#7DC46A" stroke="#1F4D2A" stroke-width="3" stroke-linejoin="round"/>
+  </svg>`,
+};
+
+const STONE_SHAPES = [
+  'M6 26C4 10 26 4 48 5C74 6 92 12 92 26C92 38 72 42 46 42C22 42 8 38 6 26Z',
+  'M5 24C8 8 32 6 54 4C78 3 95 14 92 28C89 40 66 43 42 42C20 41 3 36 5 24Z',
+  'M8 28C2 14 22 6 44 5C68 3 90 8 93 22C95 36 78 42 52 42C30 43 12 40 8 28Z',
+  'M5 25C6 12 24 3 50 5C72 6 94 10 93 25C92 38 74 43 50 42C24 42 4 38 5 25Z',
+];
+const STONES = STONE_SHAPES.map(
+  (d) =>
+    `<svg class="mp-car-base" viewBox="0 0 98 50" aria-hidden="true"><path d="${d}" transform="translate(0 6)" fill="#5D6E74"/><path d="${d}" fill="#C6D0D2" stroke="#3F4F55" stroke-width="2.6"/><path d="M16 34C34 40 66 40 84 32" fill="none" stroke="#93A3A8" stroke-width="3" stroke-linecap="round"/><path d="M14 20C20 13 30 10.6 40 10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-opacity=".8"/></svg>`
+);
+
+const BALLOON_PAINTS = [
+  ['#EE5A6F', '#7F1530'],
+  ['#4FB0E0', '#174E6E'],
+  ['#FFC83D', '#7F5200'],
+] as const;
+const FISH_PAINTS = [
+  ['#F9793A', '#7A2E08'],
+  ['#4FB0E0', '#174E6E'],
+  ['#EE7FB0', '#7A2350'],
+] as const;
+const BLOCK_PAINTS = [
+  ['#5AAE61', '#1F4D2A'],
+  ['#F2A33A', '#7A4210'],
+  ['#8E7BE0', '#392B78'],
+] as const;
+
+function balloonLift(paint: string, edge: string): string {
+  return `<svg class="mp-choice-lift" viewBox="0 0 100 92" aria-hidden="true"><path d="M50 74L24 91M50 74L76 91" stroke="${edge}" stroke-width="2.6" stroke-linecap="round"/><path d="M50 3C70 3 82 17 82 34C82 51 67 64 55 68L58 75H42L45 68C33 64 18 51 18 34C18 17 30 3 50 3Z" fill="${paint}"/><path d="M68 8C77 14 82 24 82 34C82 51 67 64 55 68L58 75H48C72 58 80 30 68 8Z" fill="#1D1420" fill-opacity=".16"/><path d="M50 3C70 3 82 17 82 34C82 51 67 64 55 68L58 75H42L45 68C33 64 18 51 18 34C18 17 30 3 50 3Z" fill="none" stroke="${edge}" stroke-width="3" stroke-linejoin="round"/><path d="M29 34C29 24 34 17 42 15" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="5" stroke-linecap="round"/></svg>`;
+}
+
+function choiceLook(q: MathQuestion): 'tile' | 'balloon' | 'fish' | 'block' {
+  if (q.skill === 'counting' && q.variant === 'balloon-pop') return 'balloon';
+  if (q.skill === 'subtraction') return 'fish';
+  return q.skill === 'sequence' ? 'block' : 'tile';
+}
+
+/** What lies on the table: answer tiles, treats to feed, or the next toy for the light pan. */
+export function renderDeck(q: MathQuestion, session: MathPlaySession): string {
+  const celebrating = session.phase === 'celebrate-q';
+
+  if (q.skill === 'counting' && q.variant === 'feed-mascot') {
+    if (celebrating) return `<div class="mp-deck">${reward(tile(q.targetCount, 'is-solved'))}</div>`;
+    const remaining = Math.max(0, q.targetCount - session.fedCount);
+    const treats = Math.max(remaining, Math.min(6, q.targetCount + 1));
+    return `<div class="mp-deck mp-treats ${treats > 5 ? 'is-many' : ''}">${Array.from(
+      { length: treats },
+      (_, i) => `<button type="button" class="mp-treat" data-feed-treat="${i}" aria-label="Feed treat">${renderToySvg(q.toy)}</button>`
+    ).join('')}</div>`;
   }
 
-  const isBalloon = q.skill === 'counting' && q.variant === 'balloon-pop';
-  const isFish = q.skill === 'subtraction';
-  const isBlock = q.skill === 'sequence';
-  const showDotHints =
-    (q.skill === 'counting' && q.count <= 5) || session.hintHighlightActive;
+  if (q.skill === 'compare' && q.mode === 'make-equal') {
+    if (session.equalCurrentCount >= q.targetCount) {
+      return `<div class="mp-deck">${reward(`${tile(q.targetCount)}<span class="mp-sign">${SIGNS.equals}</span>${tile(q.targetCount)}`)}</div>`;
+    }
+    return `<div class="mp-deck"><button type="button" class="mp-add-one" data-add-equal="1" aria-label="Add one"><span class="mp-sign">${SIGNS.plus}</span><b class="mp-num">1</b><span class="mp-add-toy">${renderToySvg(q.toy)}</span></button></div>`;
+  }
 
+  if (q.skill === 'tracing' || q.skill === 'compare') return '';
+
+  const look = choiceLook(q);
+  const showBeads = (q.skill === 'counting' && q.count <= 5) || session.hintHighlightActive;
   const buttons = q.choices
-    .map((val, idx) => {
-      const disabled = session.disabledChoices.has(val);
-      const isHint = session.hintHighlightActive && val === q.answer;
-      const isSolved = session.phase === 'celebrate-q' && val === q.answer;
-
-      if (isBalloon) {
-        const bg = BALLOON_COLORS[idx % BALLOON_COLORS.length];
-        return `
-          <button
-            type="button"
-            class="mp-choice-btn mp-choice-balloon ${disabled ? 'is-dimmed' : ''} ${isHint ? 'is-hint-glow' : ''} ${isSolved ? 'is-popped' : ''}"
-            data-choice="${val}"
-            style="--balloon-bg: ${bg};"
-            ${disabled ? 'disabled' : ''}
-            aria-label="Answer ${val}"
-          >
-            <span class="mp-choice-num">${val}</span>
-            ${showDotHints && val <= 5 ? renderDotGroup(val) : ''}
-          </button>
-        `;
-      }
-
-      if (isFish) {
-        const bg = FISH_COLORS[idx % FISH_COLORS.length];
-        return `
-          <button
-            type="button"
-            class="mp-choice-btn mp-choice-fish ${disabled ? 'is-dimmed' : ''} ${isHint ? 'is-hint-glow' : ''} ${isSolved ? 'is-caught' : ''}"
-            data-choice="${val}"
-            style="--fish-bg: ${bg};"
-            ${disabled ? 'disabled' : ''}
-            aria-label="Catch fish ${val}"
-          >
-            <span class="mp-fish-tail" aria-hidden="true"></span>
-            <span class="mp-fish-body">
-              <span class="mp-fish-eye" aria-hidden="true"></span>
-              <span class="mp-choice-num">${val}</span>
-            </span>
-          </button>
-        `;
-      }
-
+    .map((value, idx) => {
+      const out = session.disabledChoices.has(value);
+      const hint = session.hintHighlightActive && value === q.answer;
+      const right = celebrating && value === q.answer;
+      const state = `${out ? 'is-out' : ''} ${hint ? 'is-hint' : ''} ${right ? 'is-right' : ''}`;
+      const [paint, edge] = (look === 'fish' ? FISH_PAINTS : look === 'block' ? BLOCK_PAINTS : BALLOON_PAINTS)[idx % 3];
+      const art = look === 'fish' ? fishTile(paint, edge) : look === 'block' ? blockTile(paint, edge) : '';
+      const face = look === 'tile' || look === 'balloon' ? 'mp-tile' : '';
       return `
-        <button
-          type="button"
-          class="mp-choice-btn ${isBlock ? 'mp-choice-block' : 'mp-choice-tile'} ${disabled ? 'is-dimmed' : ''} ${isHint ? 'is-hint-glow' : ''} ${isSolved ? 'is-won' : ''}"
-          data-choice="${val}"
-          ${disabled ? 'disabled' : ''}
-          aria-label="Answer ${val}"
-        >
-          <span class="mp-choice-num">${val}</span>
-          ${showDotHints && val <= 5 ? renderDotGroup(val) : ''}
-        </button>
-      `;
+        <button type="button" class="mp-choice mp-choice-${look} ${state}" data-choice="${value}" ${out ? 'disabled' : ''}
+          aria-label="Answer ${value}" style="--i: ${idx}">
+          ${right ? RAYS : ''}
+          <span class="mp-choice-body">
+            ${look === 'balloon' ? balloonLift(paint, edge) : ''}
+            <span class="mp-choice-face ${face}">
+              ${art}
+              <b class="mp-num">${value}</b>
+              ${showBeads && value <= 5 && value > 0 ? beadBar(value) : ''}
+              ${out ? SCRIBBLE : ''}
+            </span>
+          </span>
+          ${hint ? `<span class="mp-hand" aria-hidden="true">${HAND}</span>` : ''}
+        </button>`;
     })
     .join('');
-
-  return `<div class="mp-choice-deck ${isFish ? 'is-pond' : ''}">${buttons}</div>`;
+  return `<div class="mp-deck mp-deck-${look} ${celebrating ? 'is-answered' : ''}">${buttons}</div>`;
 }
 
-export function renderSurpriseEggSvg(taps: number): string {
-  const crack1 =
-    taps >= 1
-      ? `<path d="M52 72 L66 84 L58 98 L74 110" fill="none" stroke="#78350F" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`
-      : '';
-  const crack2 =
-    taps >= 2
-      ? `<path d="M108 66 L94 82 L106 94 L86 108" fill="none" stroke="#78350F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-         <path d="M74 110 L86 108" stroke="#FFFBEB" stroke-width="4" stroke-linecap="round"/>`
-      : '';
-  const glow =
-    taps >= 2
-      ? `<circle cx="80" cy="92" r="32" fill="#FFFBEB" opacity="0.45"/>`
-      : '';
-
-  return `<svg viewBox="0 0 160 180" class="mp-egg-svg mp-egg-tap-${taps}" aria-hidden="true">
-    <ellipse cx="80" cy="166" rx="46" ry="10" fill="rgba(0,0,0,0.14)"/>
-    <path d="M80 14 C122 14 142 78 138 118 C134 150 110 164 80 164 C50 164 26 150 22 118 C18 78 38 14 80 14 Z" fill="#FFD93D" stroke="#D97706" stroke-width="5"/>
-    <circle cx="52" cy="56" r="11" fill="#FF7EB6"/>
-    <circle cx="108" cy="52" r="9" fill="#38BDF8"/>
-    <circle cx="46" cy="116" r="12" fill="#4ADE80"/>
-    <circle cx="110" cy="118" r="13" fill="#A855F7"/>
-    <circle cx="82" cy="88" r="10" fill="#FF595E"/>
-    <ellipse cx="58" cy="40" rx="8" ry="16" fill="#FFFFFF" opacity="0.45" transform="rotate(-18 58 40)"/>
-    ${glow}
-    ${crack1}
-    ${crack2}
-  </svg>`;
-}
+const reward = (content: string) => `<div class="mp-reward" aria-hidden="true">${RAYS}${content}</div>`;
