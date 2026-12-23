@@ -8,6 +8,8 @@ const WINDOW_MS = 700;
 const SETTLE_FRAMES = 6;
 const STEP = 0.84;
 const MIN_SCALE = 0.5;
+/** One window is too noisy to judge by: the race itself gets heavier and lighter. */
+const TRIAL_STEPS = 2;
 
 /** Kept between races, so a slow device does not have to rediscover its limit every level. */
 let learnedScale = 1;
@@ -23,7 +25,9 @@ export class ResolutionGovernor {
   private skip = SETTLE_FRAMES;
   private frames = 0;
   private total = 0;
-  private averageBeforeStep = 0;
+  private averageBeforeTrial = 0;
+  private scaleBeforeTrial = 1;
+  private trialSteps = 0;
   private settled = false;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
@@ -57,16 +61,23 @@ export class ResolutionGovernor {
     if (this.total < WINDOW_MS) return;
 
     const average = this.total / this.frames;
-    if (this.averageBeforeStep > 0 && average > this.averageBeforeStep * 0.95) {
-      learnedScale /= STEP;
-      this.settled = true;
-      this.apply();
+    if (this.trialSteps >= TRIAL_STEPS) {
+      if (average > this.averageBeforeTrial * 0.93) {
+        learnedScale = this.scaleBeforeTrial;
+        this.settled = true;
+        this.apply();
+      }
+      this.trialSteps = 0;
     } else if (average > SLOW_FRAME_MS && learnedScale * STEP >= MIN_SCALE) {
-      this.averageBeforeStep = average;
+      if (this.trialSteps === 0) {
+        this.averageBeforeTrial = average;
+        this.scaleBeforeTrial = learnedScale;
+      }
+      this.trialSteps++;
       learnedScale *= STEP;
       this.apply();
     } else {
-      this.averageBeforeStep = 0;
+      this.trialSteps = 0;
     }
     this.restartWindow();
   }
