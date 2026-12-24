@@ -19,6 +19,7 @@ import {
   DEFAULT_DISCOVERY_COSMETICS,
   DEFAULT_MATH_STARTER_STICKERS,
   DISCOVERY_STAR_MILESTONE_COSMETICS,
+  getIceBonkTotalStars,
   ROLL_CAPSULE_COST,
 } from './storage';
 import type { StorageLike } from './types';
@@ -865,7 +866,7 @@ describe('AppStore', () => {
     const mem = createMemoryStorage();
     const store = new AppStore(mem);
 
-    // Fresh / migrated profiles automatically detect post-baseline games (logic-land, pet-pals, tank-royale, discovery-world, brick-blitz)
+    // Fresh / migrated profiles automatically detect post-baseline games (including ice-bonk)
     const dinoUnseen = getUnseenNewGames(MINI_GAMES, store.getProfile('dino'));
     expect(dinoUnseen.map((g) => g.id)).toEqual([
       'logic-land',
@@ -873,12 +874,17 @@ describe('AppStore', () => {
       'tank-royale',
       'discovery-world',
       'brick-blitz',
+      'ice-bonk',
     ]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
-      'brick-blitz'
+      'ice-bonk'
     );
 
     // Dismissing latest banners hides them while keeping NEW badge on cards until opened
+    store.dismissGameAnnouncement('dino', 'ice-bonk');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
+      'brick-blitz'
+    );
     store.dismissGameAnnouncement('dino', 'brick-blitz');
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
       'discovery-world'
@@ -897,19 +903,21 @@ describe('AppStore', () => {
       'tank-royale',
       'discovery-world',
       'brick-blitz',
+      'ice-bonk',
     ]);
 
     // Sibling profile (bunny) still sees the latest banner independently
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe(
-      'brick-blitz'
+      'ice-bonk'
     );
 
-    // Opening all five post-baseline games marks them seen permanently for dino (clears badge & dismissed state)
+    // Opening all six post-baseline games marks them seen permanently for dino (clears badge & dismissed state)
     store.markGameSeen('dino', 'logic-land');
     store.markGameSeen('dino', 'pet-pals');
     store.markGameSeen('dino', 'tank-royale');
     store.markGameSeen('dino', 'discovery-world');
     store.markGameSeen('dino', 'brick-blitz');
+    store.markGameSeen('dino', 'ice-bonk');
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
     expect(store.getProfile('dino').dismissedAnnouncementIds).toEqual([]);
@@ -918,7 +926,7 @@ describe('AppStore', () => {
     const reloaded = new AppStore(mem);
     expect(getUnseenNewGames(MINI_GAMES, reloaded.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe(
-      'brick-blitz'
+      'ice-bonk'
     );
 
     // Future Game #15 appended to MINI_GAMES is automatically announced without any migration
@@ -1303,7 +1311,7 @@ describe('AppStore', () => {
     mem.setItem('kiddoplay_state_v1', JSON.stringify(v15State));
 
     const store = new AppStore(mem);
-    expect(store.getState().version).toBe(16);
+    expect(store.getState().version).toBeGreaterThanOrEqual(16);
     expect(store.getState().brickBlitzSettings).toEqual({
       kidsAssist: false,
       bgmEnabled: true,
@@ -1397,5 +1405,81 @@ describe('AppStore', () => {
     expect(reloaded.getProfile('dino').brickBlitz.highestUnlockedSegment).toBe(2);
     expect(reloaded.getProfile('dino').brickBlitz.selectedPaddleId).toBe('prism-cyan');
     expect(reloaded.getProfile('bunny').brickBlitz.highestUnlockedSegment).toBe(8);
+  });
+
+  it('persists Ice Bonk cup progress, arena wins, unlocks, and parent settings', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    const initial = store.getProfile('dino').iceBonk;
+    expect(store.getState().version).toBeGreaterThanOrEqual(17);
+    expect(initial.highestCupRound).toBe(1);
+    expect(initial.unlockedSkaterIds).toEqual(['pip', 'bibi', 'foxy', 'bubu', 'koko', 'mimi']);
+    expect(initial.unlockedGoalieIds).toEqual(['wally', 'frosty', 'ollie', 'santa']);
+    expect(getIceBonkTotalStars(initial)).toBe(0);
+
+    // Win Cup Round 1 with margin 3 -> 3 Cup stars + 1 Arena star + Hat Trick milestone = 5 stars -> unlocks pogo & tux!
+    const r1 = store.recordIceBonkMatch('dino', {
+      mode: 'cup-1p',
+      rule: 'classic',
+      arenaId: 'toybox-stadium',
+      cupRound: 1,
+      p1Won: true,
+      p1Goals: 4,
+      p2Goals: 1,
+      p1Bonks: 3,
+    });
+    expect(r1.cupStarsEarned).toBe(3);
+    expect(r1.unlockedNextCupRound).toBe(true);
+    expect(r1.newlyEarnedMilestones).toContain('hat-trick');
+    expect(r1.newlyUnlockedSkaters).toContain('pogo');
+    expect(r1.newlyUnlockedGoalies).toContain('tux');
+
+    const afterR1 = store.getProfile('dino').iceBonk;
+    expect(afterR1.highestCupRound).toBe(2);
+    expect(getIceBonkTotalStars(afterR1)).toBe(5);
+
+    // Select unlocked skater/goalie/arena/ambience, ignore locked skater
+    store.setIceBonkSelections('dino', {
+      skaterId: 'pogo',
+      goalieId: 'tux',
+      arenaId: 'polar-igloo',
+      ambienceId: 'aurora',
+    });
+    expect(store.getProfile('dino').iceBonk.selectedSkaterId).toBe('pogo');
+    expect(store.getProfile('dino').iceBonk.selectedGoalieId).toBe('tux');
+    expect(store.getProfile('dino').iceBonk.selectedArenaId).toBe('polar-igloo');
+    expect(store.getProfile('dino').iceBonk.selectedAmbienceId).toBe('aurora');
+    store.setIceBonkSelections('dino', { skaterId: 'rexy' });
+    expect(store.getProfile('dino').iceBonk.selectedSkaterId).toBe('pogo');
+
+    // 2P match grants two-player-match milestone
+    const versus = store.recordIceBonkMatch('dino', {
+      mode: 'versus-2p',
+      rule: 'bonk-battle',
+      arenaId: 'candy-carnival',
+      p1Won: true,
+      p1Goals: 2,
+      p2Goals: 1,
+      p1Bonks: 5,
+    });
+    expect(versus.newlyEarnedMilestones).toContain('two-player-match');
+
+    // Parent Gate settings & unlock-all on sibling profile
+    store.setIceBonkSettings({ kidsAssist: true, bgmEnabled: false });
+    store.unlockAllIceBonk('bunny');
+    expect(store.getProfile('bunny').iceBonk.highestCupRound).toBe(5);
+    expect(store.getProfile('bunny').iceBonk.unlockedSkaterIds).toHaveLength(10);
+    expect(store.getProfile('bunny').iceBonk.unlockedGoalieIds).toHaveLength(6);
+
+    // Reload persistence check
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().iceBonkSettings).toEqual({
+      kidsAssist: true,
+      bgmEnabled: false,
+    });
+    expect(reloaded.getProfile('dino').iceBonk.highestCupRound).toBe(2);
+    expect(reloaded.getProfile('dino').iceBonk.selectedSkaterId).toBe('pogo');
+    expect(reloaded.getProfile('bunny').iceBonk.unlockedSkaterIds).toHaveLength(10);
   });
 });

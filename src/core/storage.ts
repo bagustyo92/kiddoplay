@@ -12,6 +12,8 @@ import type {
   DiscoveryWorldProgress,
   DiscoveryWorldSettings,
   DiscoveryZoneId,
+  IceBonkProgress,
+  IceBonkSettings,
   JellyBlocksMode,
   JellyBlocksProgress,
   LogicIslandPlacement,
@@ -56,7 +58,7 @@ import type {
 } from './types';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 16;
+const CURRENT_VERSION = 17;
 
 /**
  * Legacy mini-games shipped before the New Game announcement system.
@@ -172,6 +174,76 @@ export const BRICK_BLITZ_TRAIL_MILESTONES: ReadonlyArray<{ id: string; stars: nu
   { id: 'ion-ribbon', stars: 125 },
   { id: 'solar-comet', stars: 165 },
   { id: 'citadel-crown', stars: 210 },
+];
+
+export const TOTAL_ICE_BONK_CUP_ROUNDS = 5;
+export const ICE_BONK_SKATER_IDS: readonly string[] = [
+  'pip',
+  'bibi',
+  'foxy',
+  'bubu',
+  'koko',
+  'mimi',
+  'pogo',
+  'robo',
+  'yeti',
+  'rexy',
+];
+export const ICE_BONK_GOALIE_IDS: readonly string[] = [
+  'wally',
+  'frosty',
+  'ollie',
+  'santa',
+  'tux',
+  'bobo',
+];
+export const ICE_BONK_ARENA_IDS: readonly string[] = [
+  'toybox-stadium',
+  'pinewood-pond',
+  'candy-carnival',
+  'polar-igloo',
+  'starlight-dome',
+];
+export const ICE_BONK_AMBIENCE_IDS: readonly string[] = ['sunny', 'sunset', 'aurora', 'snowy'];
+export const ICE_BONK_MILESTONE_IDS: readonly string[] = [
+  'first-bonk-win',
+  'hat-trick',
+  'cup-champion',
+  'two-player-match',
+];
+export const DEFAULT_ICE_BONK_UNLOCKED_SKATERS: readonly string[] = [
+  'pip',
+  'bibi',
+  'foxy',
+  'bubu',
+  'koko',
+  'mimi',
+];
+export const DEFAULT_ICE_BONK_UNLOCKED_GOALIES: readonly string[] = [
+  'wally',
+  'frosty',
+  'ollie',
+  'santa',
+];
+const ICE_BONK_SKATER_UNLOCKS: ReadonlyArray<{ id: string; cupRound: number; stars: number }> = [
+  { id: 'pip', cupRound: 0, stars: 0 },
+  { id: 'bibi', cupRound: 0, stars: 0 },
+  { id: 'foxy', cupRound: 0, stars: 0 },
+  { id: 'bubu', cupRound: 0, stars: 0 },
+  { id: 'koko', cupRound: 0, stars: 0 },
+  { id: 'mimi', cupRound: 0, stars: 0 },
+  { id: 'pogo', cupRound: 2, stars: 3 },
+  { id: 'robo', cupRound: 3, stars: 6 },
+  { id: 'yeti', cupRound: 4, stars: 9 },
+  { id: 'rexy', cupRound: 5, stars: 12 },
+];
+const ICE_BONK_GOALIE_UNLOCKS: ReadonlyArray<{ id: string; cupRound: number; stars: number }> = [
+  { id: 'wally', cupRound: 0, stars: 0 },
+  { id: 'frosty', cupRound: 0, stars: 0 },
+  { id: 'ollie', cupRound: 0, stars: 0 },
+  { id: 'santa', cupRound: 0, stars: 0 },
+  { id: 'tux', cupRound: 3, stars: 5 },
+  { id: 'bobo', cupRound: 4, stars: 9 },
 ];
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
@@ -496,6 +568,36 @@ export function createDefaultBrickBlitzSettings(): BrickBlitzSettings {
   };
 }
 
+export function createDefaultIceBonkProgress(): IceBonkProgress {
+  return {
+    highestCupRound: 1,
+    cupStarsByRound: {},
+    wonArenaIds: [],
+    milestoneIds: [],
+    unlockedSkaterIds: [...DEFAULT_ICE_BONK_UNLOCKED_SKATERS],
+    unlockedGoalieIds: [...DEFAULT_ICE_BONK_UNLOCKED_GOALIES],
+    selectedSkaterId: 'pip',
+    selectedGoalieId: 'wally',
+    selectedArenaId: 'toybox-stadium',
+    selectedAmbienceId: 'sunny',
+    totalGoals: 0,
+    totalBonks: 0,
+    totalWins: 0,
+  };
+}
+
+export function createDefaultIceBonkSettings(): IceBonkSettings {
+  return {
+    kidsAssist: false,
+    bgmEnabled: true,
+  };
+}
+
+export function getIceBonkTotalStars(progress: IceBonkProgress): number {
+  const cupStars = Object.values(progress.cupStarsByRound).reduce((sum, n) => sum + n, 0);
+  return Math.min(24, cupStars + progress.wonArenaIds.length + progress.milestoneIds.length);
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
@@ -515,6 +617,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     tankRoyale: createDefaultTankRoyaleProgress(),
     discoveryWorld: createDefaultDiscoveryWorldProgress(),
     brickBlitz: createDefaultBrickBlitzProgress(),
+    iceBonk: createDefaultIceBonkProgress(),
   };
 }
 
@@ -544,6 +647,7 @@ export function createDefaultState(): AppStorageState {
     tankRoyaleSettings: createDefaultTankRoyaleSettings(),
     discoveryWorldSettings: createDefaultDiscoveryWorldSettings(),
     brickBlitzSettings: createDefaultBrickBlitzSettings(),
+    iceBonkSettings: createDefaultIceBonkSettings(),
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -1686,6 +1790,120 @@ function sanitizeBrickBlitzProgress(raw: unknown): BrickBlitzProgress {
   };
 }
 
+function sanitizeIceBonkSettings(raw: unknown): IceBonkSettings {
+  const def = createDefaultIceBonkSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<IceBonkSettings>;
+  return {
+    kidsAssist: typeof obj.kidsAssist === 'boolean' ? obj.kidsAssist : def.kidsAssist,
+    bgmEnabled: typeof obj.bgmEnabled === 'boolean' ? obj.bgmEnabled : def.bgmEnabled,
+  };
+}
+
+function computeIceBonkUnlocks(
+  cupStarsByRound: Record<number, number>,
+  totalStars: number,
+  existingSkaters: readonly string[],
+  existingGoalies: readonly string[]
+): { skaters: string[]; goalies: string[] } {
+  const skaterSet = new Set<string>([...DEFAULT_ICE_BONK_UNLOCKED_SKATERS, ...existingSkaters]);
+  const goalieSet = new Set<string>([...DEFAULT_ICE_BONK_UNLOCKED_GOALIES, ...existingGoalies]);
+  for (const s of ICE_BONK_SKATER_UNLOCKS) {
+    const clearedRound = s.cupRound > 0 && (cupStarsByRound[s.cupRound] ?? 0) > 0;
+    if (clearedRound || totalStars >= s.stars) {
+      skaterSet.add(s.id);
+    }
+  }
+  for (const g of ICE_BONK_GOALIE_UNLOCKS) {
+    const clearedRound = g.cupRound > 0 && (cupStarsByRound[g.cupRound] ?? 0) > 0;
+    if (clearedRound || totalStars >= g.stars) {
+      goalieSet.add(g.id);
+    }
+  }
+  return {
+    skaters: ICE_BONK_SKATER_IDS.filter((id) => skaterSet.has(id)),
+    goalies: ICE_BONK_GOALIE_IDS.filter((id) => goalieSet.has(id)),
+  };
+}
+
+function sanitizeIceBonkProgress(raw: unknown): IceBonkProgress {
+  const def = createDefaultIceBonkProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<IceBonkProgress>;
+  const cleanNonNeg = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
+  const cupStarsByRound = sanitizeNumberMap(obj.cupStarsByRound, (round, val) => {
+    if (round < 1 || round > TOTAL_ICE_BONK_CUP_ROUNDS) return null;
+    return Math.max(1, Math.min(3, Math.round(val)));
+  });
+
+  const highestCupFromStars = Object.keys(cupStarsByRound).reduce((max, k) => {
+    const num = Number(k);
+    return Math.max(max, Math.min(TOTAL_ICE_BONK_CUP_ROUNDS, num + 1));
+  }, 1);
+  const rawCup =
+    typeof obj.highestCupRound === 'number' && Number.isFinite(obj.highestCupRound)
+      ? Math.max(1, Math.min(TOTAL_ICE_BONK_CUP_ROUNDS, Math.floor(obj.highestCupRound)))
+      : 1;
+  const highestCupRound = Math.max(rawCup, highestCupFromStars);
+
+  const wonArenaIds = sanitizeStringIdList(obj.wonArenaIds, []).filter((id) =>
+    ICE_BONK_ARENA_IDS.includes(id)
+  );
+  const milestoneIds = sanitizeStringIdList(obj.milestoneIds, []).filter((id) =>
+    ICE_BONK_MILESTONE_IDS.includes(id)
+  );
+  const cupStarSum = Object.values(cupStarsByRound).reduce((sum, n) => sum + n, 0);
+  const totalStars = cupStarSum + wonArenaIds.length + milestoneIds.length;
+
+  const rawSkaters = sanitizeStringIdList(obj.unlockedSkaterIds, DEFAULT_ICE_BONK_UNLOCKED_SKATERS).filter(
+    (id) => ICE_BONK_SKATER_IDS.includes(id)
+  );
+  const rawGoalies = sanitizeStringIdList(obj.unlockedGoalieIds, DEFAULT_ICE_BONK_UNLOCKED_GOALIES).filter(
+    (id) => ICE_BONK_GOALIE_IDS.includes(id)
+  );
+  const { skaters, goalies } = computeIceBonkUnlocks(
+    cupStarsByRound,
+    totalStars,
+    rawSkaters,
+    rawGoalies
+  );
+
+  const selectedSkaterId =
+    typeof obj.selectedSkaterId === 'string' && skaters.includes(obj.selectedSkaterId)
+      ? obj.selectedSkaterId
+      : def.selectedSkaterId;
+  const selectedGoalieId =
+    typeof obj.selectedGoalieId === 'string' && goalies.includes(obj.selectedGoalieId)
+      ? obj.selectedGoalieId
+      : def.selectedGoalieId;
+  const selectedArenaId =
+    typeof obj.selectedArenaId === 'string' && ICE_BONK_ARENA_IDS.includes(obj.selectedArenaId)
+      ? obj.selectedArenaId
+      : def.selectedArenaId;
+  const selectedAmbienceId =
+    typeof obj.selectedAmbienceId === 'string' && ICE_BONK_AMBIENCE_IDS.includes(obj.selectedAmbienceId)
+      ? obj.selectedAmbienceId
+      : def.selectedAmbienceId;
+
+  return {
+    highestCupRound,
+    cupStarsByRound,
+    wonArenaIds,
+    milestoneIds,
+    unlockedSkaterIds: skaters,
+    unlockedGoalieIds: goalies,
+    selectedSkaterId,
+    selectedGoalieId,
+    selectedArenaId,
+    selectedAmbienceId,
+    totalGoals: cleanNonNeg(obj.totalGoals),
+    totalBonks: cleanNonNeg(obj.totalBonks),
+    totalWins: cleanNonNeg(obj.totalWins),
+  };
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -1719,6 +1937,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.dino?.tankRoyale),
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.dino?.discoveryWorld),
       brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.dino?.brickBlitz),
+      iceBonk: sanitizeIceBonkProgress(obj.profiles?.dino?.iceBonk),
     },
     bunny: {
       id: 'bunny',
@@ -1738,6 +1957,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.bunny?.tankRoyale),
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.bunny?.discoveryWorld),
       brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.bunny?.brickBlitz),
+      iceBonk: sanitizeIceBonkProgress(obj.profiles?.bunny?.iceBonk),
     },
     fox: {
       id: 'fox',
@@ -1757,6 +1977,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       tankRoyale: sanitizeTankRoyaleProgress(obj.profiles?.fox?.tankRoyale),
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.fox?.discoveryWorld),
       brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.fox?.brickBlitz),
+      iceBonk: sanitizeIceBonkProgress(obj.profiles?.fox?.iceBonk),
     },
   };
 
@@ -1794,6 +2015,7 @@ function sanitizeState(raw: unknown): AppStorageState {
     tankRoyaleSettings: sanitizeTankRoyaleSettings(obj.tankRoyaleSettings),
     discoveryWorldSettings: sanitizeDiscoveryWorldSettings(obj.discoveryWorldSettings),
     brickBlitzSettings: sanitizeBrickBlitzSettings(obj.brickBlitzSettings),
+    iceBonkSettings: sanitizeIceBonkSettings(obj.iceBonkSettings),
     profiles,
   };
 }
@@ -3975,6 +4197,190 @@ export class AppStore {
       highestUnlockedSegment: TOTAL_BRICK_BLITZ_SEGMENTS,
       unlockedPaddleIds: allPaddles,
       unlockedTrailIds: allTrails,
+    });
+  }
+
+  // ---- Ice Bonk ----
+
+  setIceBonkSettings(patch: Partial<IceBonkSettings>): void {
+    this.state = {
+      ...this.state,
+      iceBonkSettings: sanitizeIceBonkSettings({
+        ...this.state.iceBonkSettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  private updateIceBonk(profileId: ProfileId, next: IceBonkProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          iceBonk: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  setIceBonkSelections(
+    profileId: ProfileId,
+    patch: {
+      skaterId?: string;
+      goalieId?: string;
+      arenaId?: string;
+      ambienceId?: string;
+    }
+  ): void {
+    const prev = this.state.profiles[profileId].iceBonk;
+    const selectedSkaterId =
+      patch.skaterId && prev.unlockedSkaterIds.includes(patch.skaterId)
+        ? patch.skaterId
+        : prev.selectedSkaterId;
+    const selectedGoalieId =
+      patch.goalieId && prev.unlockedGoalieIds.includes(patch.goalieId)
+        ? patch.goalieId
+        : prev.selectedGoalieId;
+    const selectedArenaId =
+      patch.arenaId && ICE_BONK_ARENA_IDS.includes(patch.arenaId)
+        ? patch.arenaId
+        : prev.selectedArenaId;
+    const selectedAmbienceId =
+      patch.ambienceId && ICE_BONK_AMBIENCE_IDS.includes(patch.ambienceId)
+        ? patch.ambienceId
+        : prev.selectedAmbienceId;
+    if (
+      selectedSkaterId === prev.selectedSkaterId &&
+      selectedGoalieId === prev.selectedGoalieId &&
+      selectedArenaId === prev.selectedArenaId &&
+      selectedAmbienceId === prev.selectedAmbienceId
+    ) {
+      return;
+    }
+    this.updateIceBonk(profileId, {
+      ...prev,
+      selectedSkaterId,
+      selectedGoalieId,
+      selectedArenaId,
+      selectedAmbienceId,
+    });
+  }
+
+  recordIceBonkMatch(
+    profileId: ProfileId,
+    opts: {
+      mode: 'quick-1p' | 'cup-1p' | 'versus-2p' | 'cpu-demo';
+      rule: 'classic' | 'bonk-battle';
+      arenaId: string;
+      cupRound?: number;
+      p1Won: boolean;
+      p1Goals: number;
+      p2Goals: number;
+      p1Bonks: number;
+    }
+  ): {
+    cupStarsEarned: number;
+    unlockedNextCupRound: boolean;
+    newlyUnlockedSkaters: string[];
+    newlyUnlockedGoalies: string[];
+    newlyEarnedMilestones: string[];
+  } {
+    const prev = this.state.profiles[profileId].iceBonk;
+    const cleanGoals = Math.max(0, Math.floor(opts.p1Goals));
+    const cleanBonks = Math.max(0, Math.floor(opts.p1Bonks));
+
+    const cupStarsByRound = { ...prev.cupStarsByRound };
+    let highestCupRound = prev.highestCupRound;
+    let cupStarsEarned = 0;
+
+    if (opts.mode === 'cup-1p' && opts.p1Won && typeof opts.cupRound === 'number') {
+      const round = Math.max(1, Math.min(TOTAL_ICE_BONK_CUP_ROUNDS, Math.floor(opts.cupRound)));
+      const margin = opts.p1Goals - opts.p2Goals;
+      cupStarsEarned = margin >= 3 ? 3 : margin >= 1 ? 2 : 1;
+      if (cupStarsEarned > (cupStarsByRound[round] ?? 0)) {
+        cupStarsByRound[round] = cupStarsEarned;
+      }
+      if (round < TOTAL_ICE_BONK_CUP_ROUNDS) {
+        highestCupRound = Math.max(highestCupRound, round + 1);
+      }
+    }
+
+    const wonArenaSet = new Set<string>(prev.wonArenaIds);
+    if (
+      opts.mode !== 'versus-2p' &&
+      opts.mode !== 'cpu-demo' &&
+      opts.p1Won &&
+      ICE_BONK_ARENA_IDS.includes(opts.arenaId)
+    ) {
+      wonArenaSet.add(opts.arenaId);
+    }
+    const wonArenaIds = ICE_BONK_ARENA_IDS.filter((id) => wonArenaSet.has(id));
+
+    const milestoneSet = new Set<string>(prev.milestoneIds);
+    if (
+      opts.mode !== 'versus-2p' &&
+      opts.mode !== 'cpu-demo' &&
+      opts.p1Won &&
+      opts.rule === 'bonk-battle'
+    ) {
+      milestoneSet.add('first-bonk-win');
+    }
+    if (opts.mode !== 'versus-2p' && opts.mode !== 'cpu-demo' && cleanGoals >= 3) {
+      milestoneSet.add('hat-trick');
+    }
+    if (opts.mode === 'cup-1p' && opts.p1Won && opts.cupRound === TOTAL_ICE_BONK_CUP_ROUNDS) {
+      milestoneSet.add('cup-champion');
+    }
+    if (opts.mode === 'versus-2p') {
+      milestoneSet.add('two-player-match');
+    }
+    const milestoneIds = ICE_BONK_MILESTONE_IDS.filter((id) => milestoneSet.has(id));
+    const newlyEarnedMilestones = milestoneIds.filter((id) => !prev.milestoneIds.includes(id));
+
+    const cupStarSum = Object.values(cupStarsByRound).reduce((sum, n) => sum + n, 0);
+    const totalStars = cupStarSum + wonArenaIds.length + milestoneIds.length;
+    const { skaters, goalies } = computeIceBonkUnlocks(
+      cupStarsByRound,
+      totalStars,
+      prev.unlockedSkaterIds,
+      prev.unlockedGoalieIds
+    );
+    const newlyUnlockedSkaters = skaters.filter((id) => !prev.unlockedSkaterIds.includes(id));
+    const newlyUnlockedGoalies = goalies.filter((id) => !prev.unlockedGoalieIds.includes(id));
+
+    this.updateIceBonk(profileId, {
+      ...prev,
+      highestCupRound,
+      cupStarsByRound,
+      wonArenaIds,
+      milestoneIds,
+      unlockedSkaterIds: skaters,
+      unlockedGoalieIds: goalies,
+      totalGoals: prev.totalGoals + cleanGoals,
+      totalBonks: prev.totalBonks + cleanBonks,
+      totalWins: prev.totalWins + (opts.mode !== 'versus-2p' && opts.p1Won ? 1 : 0),
+    });
+
+    return {
+      cupStarsEarned,
+      unlockedNextCupRound: highestCupRound > prev.highestCupRound,
+      newlyUnlockedSkaters,
+      newlyUnlockedGoalies,
+      newlyEarnedMilestones,
+    };
+  }
+
+  unlockAllIceBonk(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].iceBonk;
+    this.updateIceBonk(profileId, {
+      ...prev,
+      highestCupRound: TOTAL_ICE_BONK_CUP_ROUNDS,
+      unlockedSkaterIds: [...ICE_BONK_SKATER_IDS],
+      unlockedGoalieIds: [...ICE_BONK_GOALIE_IDS],
     });
   }
 
