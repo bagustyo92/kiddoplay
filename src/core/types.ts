@@ -398,6 +398,33 @@ export interface BrickBlitzSettings {
   bgmEnabled: boolean;
 }
 
+export interface IceBonkProgress {
+  /** Highest unlocked Cup round (1..5). Round 1 starts unlocked. */
+  highestCupRound: number;
+  /** Cup round (1..5) -> best stars earned (1..3); up to 15 Cup stars */
+  cupStarsByRound: Record<number, number>;
+  /** Arena IDs won at least once in 1P (up to 5 Arena Mastery stars) */
+  wonArenaIds: string[];
+  /** Fun milestone IDs achieved (up to 4 Milestone stars; 24 total on Hub) */
+  milestoneIds: string[];
+  unlockedSkaterIds: string[];
+  unlockedGoalieIds: string[];
+  selectedSkaterId: string;
+  selectedGoalieId: string;
+  selectedArenaId: string;
+  selectedAmbienceId: string;
+  totalGoals: number;
+  totalBonks: number;
+  totalWins: number;
+}
+
+export interface IceBonkSettings {
+  /** 1-finger drag-to-skate + gentle goal aim assist. Default false. */
+  kidsAssist: boolean;
+  /** Arena procedural BGM and ambience beds. Default true. */
+  bgmEnabled: boolean;
+}
+
 export interface ProfileData {
   id: ProfileId;
   /** Game IDs this profile has already opened (drives automatic New Game announcements) */
@@ -418,6 +445,7 @@ export interface ProfileData {
   tankRoyale: TankRoyaleProgress;
   discoveryWorld: DiscoveryWorldProgress;
   brickBlitz: BrickBlitzProgress;
+  iceBonk: IceBonkProgress;
 }
 
 export interface AudioSettings {
@@ -463,6 +491,8 @@ export interface AppStorageState {
   discoveryWorldSettings: DiscoveryWorldSettings;
   /** Brick Blitz global parent-configurable settings */
   brickBlitzSettings: BrickBlitzSettings;
+  /** Ice Bonk global parent-configurable settings */
+  iceBonkSettings: IceBonkSettings;
   profiles: Record<ProfileId, ProfileData>;
 }
 

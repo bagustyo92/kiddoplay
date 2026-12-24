@@ -2,6 +2,7 @@ import type { MiniGameDefinition } from './types';
 import { bouncyRollGame } from '../games/bouncy-roll';
 import { brickBlitzGame } from '../games/brick-blitz';
 import { discoveryWorldGame } from '../games/discovery-world';
+import { iceBonkGame } from '../games/ice-bonk';
 import { jellyBlocksGame } from '../games/jelly-blocks';
 import { logicLandGame } from '../games/logic-land';
 import { magicTraceGame } from '../games/magic-trace';
@@ -34,4 +35,5 @@ export const MINI_GAMES: readonly MiniGameDefinition[] = [
   tankRoyaleGame,
   discoveryWorldGame,
   brickBlitzGame,
+  iceBonkGame,
 ];

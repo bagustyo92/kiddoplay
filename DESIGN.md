@@ -32,6 +32,7 @@ KiddoPlay is a real toybox on a sunny floor. Children aged 2 to 5 open it by the
 | `magic-trace` | 2 | 2 | 2 | Desk: ruled paper, crayon tray |
 | `pet-pals` | 2 | 2 | 2 | Nursery felt: stitched edge |
 | `discovery-world` | 2 | 2 | 2 | Specimen card: punched tag, pinned label |
+| `ice-bonk` | 2 | 2 | 2 | Arena scoreboard and rink boards (live 3D rink is 3/2/3) |
 
 If two games could swap skins without anyone noticing, one of them is wrong.
 
@@ -75,6 +76,8 @@ Every pair below was computed: ink and muted text at 4.5:1 or more on page and s
 | `pet-pals` | Dark | `#2B2124` | `#403135` | `#FCEFE6` | `#DCC3BC` | `#A88883` | `#FFA798` / `#3E120B` | `#92D9C6` / `#12302A` |
 | `discovery-world` | Light | `#EDF3F1` | `#FFFFFF` | `#1E2F33` | `#50646A` | `#718589` | `#0E6F78` / `#FFFFFF` | `#E9A23B` / `#2B1B04` |
 | `discovery-world` | Dark | `#152226` | `#22343A` | `#EDF5F3` | `#B3C7CA` | `#75908F` | `#66CBD2` / `#06292D` | `#F7BE66` / `#2B1B04` |
+| `ice-bonk` | Light | `#EAF4FA` | `#FFFFFF` | `#15293E` | `#46617B` | `#5B7A96` | `#0D6499` / `#FFFFFF` | `#D63A32` / `#FFFFFF` |
+| `ice-bonk` | Dark | `#15202E` | `#203145` | `#EFF6FC` | `#B5C9DC` | `#7392B0` | `#6AC4F5` / `#0C2233` | `#FF8C7A` / `#330D09` |
 
 Focus ring: `#2B8BC6` (`--kp-focus`) everywhere; it holds 3:1 on all rows above.
 
@@ -151,6 +154,7 @@ No em dash in any text. No invented numbers.
 | `logic-land` | `ll-` | |
 | `discovery-world` | `dw-` | |
 | `brick-blitz` | `bb-` | add dark tokens only |
+| `ice-bonk` | `ib-` | |
 
 ## Never touch
 

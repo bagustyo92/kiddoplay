@@ -3,9 +3,12 @@ import {
   BRICK_BLITZ_SEGMENT_PADDLES,
   BRICK_BLITZ_TRAIL_MILESTONES,
   DISCOVERY_STAR_MILESTONE_COSMETICS,
+  ICE_BONK_GOALIE_IDS,
+  ICE_BONK_SKATER_IDS,
   LOGIC_WORLD_IDS,
   PET_IDS,
   TANK_ROYALE_IDS,
+  TOTAL_ICE_BONK_CUP_ROUNDS,
   appStore,
 } from '../../core/storage';
 import type {
@@ -332,6 +335,53 @@ export function createGamePanels(totals: GameTotals): Readonly<Record<string, Ga
             hasAll(p.brickBlitz.unlockedTrailIds, brickTrailIds),
           run: (id) => {
             appStore.unlockAllBrickBlitz(id);
+            sound.powerUp();
+          },
+        },
+      ],
+    },
+
+    'ice-bonk': {
+      settings: [
+        {
+          kind: 'switch',
+          id: 'ice-bonk-assist',
+          label: 'Kids assist',
+          hint: 'Drag with one finger to skate, with gentle goal aim help.',
+          read: (s) => s.iceBonkSettings.kidsAssist,
+          write: (on) => appStore.setIceBonkSettings({ kidsAssist: on }),
+        },
+        {
+          kind: 'switch',
+          id: 'ice-bonk-music',
+          label: 'Arena music',
+          read: (s) => s.iceBonkSettings.bgmEnabled,
+          write: (on) => appStore.setIceBonkSettings({ bgmEnabled: on }),
+        },
+      ],
+      facts: [
+        {
+          label: 'Cup rounds open',
+          read: (p) => outOf(p.iceBonk.highestCupRound, TOTAL_ICE_BONK_CUP_ROUNDS),
+        },
+        {
+          label: 'Skaters',
+          read: (p) => outOf(p.iceBonk.unlockedSkaterIds.length, ICE_BONK_SKATER_IDS.length),
+        },
+        {
+          label: 'Goalies',
+          read: (p) => outOf(p.iceBonk.unlockedGoalieIds.length, ICE_BONK_GOALIE_IDS.length),
+        },
+      ],
+      unlocks: [
+        {
+          label: `All ${TOTAL_ICE_BONK_CUP_ROUNDS} cup rounds, skaters and goalies`,
+          isDone: (p) =>
+            p.iceBonk.highestCupRound >= TOTAL_ICE_BONK_CUP_ROUNDS &&
+            hasAll(p.iceBonk.unlockedSkaterIds, ICE_BONK_SKATER_IDS) &&
+            hasAll(p.iceBonk.unlockedGoalieIds, ICE_BONK_GOALIE_IDS),
+          run: (id) => {
+            appStore.unlockAllIceBonk(id);
             sound.powerUp();
           },
         },
