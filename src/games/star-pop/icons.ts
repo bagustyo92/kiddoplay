@@ -116,7 +116,7 @@ export const OBJECT_ICONS = {
   ),
 };
 
-/** Painted vector icon for each of the 4 Star Pop shot styles (replaces emoji icons). */
+/** Painted vector icon for each Star Pop shot style. */
 export function shotIconSvg(shotId: ShotStyleId): string {
   switch (shotId) {
     case 'starlight':
@@ -135,6 +135,18 @@ export function shotIconSvg(shotId: ShotStyleId): string {
       return obj(
         `<path d="${HEART_D}" fill="#FF6B9D" stroke="#8C1443" stroke-width="3" stroke-linejoin="round"/><path d="M12.5 19C12.3 15.8 14.3 13.6 17 13.4" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="3" stroke-linecap="round"/>`
       );
+    case 'lightning':
+      return obj(
+        '<path d="M13 14L20 19M35 30L29 26" stroke="#48CAE4" stroke-width="3" stroke-linecap="round"/><path d="M27.5 4.5L13 24H23L19.5 43.5L35 21.5H24.8Z" fill="#FFE66D" stroke="#023E8A" stroke-width="2.8" stroke-linejoin="round"/><path d="M25 11.5L18.4 21H25.2L23 33" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10.5" cy="12" r="4" fill="#48CAE4" stroke="#023E8A" stroke-width="2.2"/><circle cx="38" cy="31.5" r="4" fill="#48CAE4" stroke="#023E8A" stroke-width="2.2"/>'
+      );
+    case 'boomerang':
+      return obj(
+        '<path d="M35.5 10.5C28.2 7.2 18.2 9.4 12.2 16.4C6.2 23.4 6.2 33.4 12.4 39.2C18.6 44.8 29.2 44.8 36.2 39.6C27.2 39.4 20.6 33.4 20.6 25C20.6 16.6 27 11.4 35.5 10.5Z" fill="#FFE066" stroke="#4A1D7A" stroke-width="2.8" stroke-linejoin="round"/><path d="M16.4 16.4C13.2 20.6 12.4 25.8 14 30.8" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/><circle cx="36" cy="24" r="3.2" fill="#D8B4FF" stroke="#4A1D7A" stroke-width="2"/>'
+      );
+    case 'firework':
+      return obj(
+        '<path d="M14.5 34L8 42L18 37.5Z" fill="#FFD93D" stroke="#8B1E24" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 25.5L8 34.5L19 32.5Z" fill="#FFD93D" stroke="#8B1E24" stroke-width="2.4" stroke-linejoin="round"/><path d="M22.5 34L13.5 40L15.5 29Z" fill="#FFD93D" stroke="#8B1E24" stroke-width="2.4" stroke-linejoin="round"/><path d="M39.5 8.5C31.5 9.2 23 13 15 24.5L23.5 33C35 25 38.8 16.5 39.5 8.5Z" fill="#FF6B4A" stroke="#8B1E24" stroke-width="2.7" stroke-linejoin="round"/><path d="M39.5 8.5C34.2 9 29.5 10.8 26 13.8L34.2 22C37.2 18.5 39 13.8 39.5 8.5Z" fill="#FFD93D" stroke="#8B1E24" stroke-width="2.4" stroke-linejoin="round"/><circle cx="24" cy="24" r="4.2" fill="#FFF3B0" stroke="#8B1E24" stroke-width="2.2"/><circle cx="11" cy="14" r="2.6" fill="#FFD93D" stroke="#8B1E24" stroke-width="1.6"/>'
+      );
   }
 }
 
@@ -143,6 +155,9 @@ export const SHOT_LABEL: Record<ShotStyleId, string> = {
   bubble: 'Wave',
   rainbow: 'Laser',
   heart: 'Homing',
+  lightning: 'Chain',
+  boomerang: 'Boomerang',
+  firework: 'Firework',
 };
 
 /** Maps each ship perk to a non-emoji painted icon plus optional short numeral tag. */

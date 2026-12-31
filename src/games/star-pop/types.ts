@@ -51,7 +51,14 @@ export interface ShipConfig {
   windowColor: string;
 }
 
-export type ShotStyleId = 'starlight' | 'bubble' | 'rainbow' | 'heart';
+export type ShotStyleId =
+  | 'starlight'
+  | 'bubble'
+  | 'rainbow'
+  | 'heart'
+  | 'lightning'
+  | 'boomerang'
+  | 'firework';
 
 export interface ShotStyleConfig {
   id: ShotStyleId;
@@ -211,6 +218,25 @@ export interface PlayerBullet {
   fromWingman?: boolean;
   isFeverShot?: boolean;
   hitIds?: number[];
+  boomerangArc?: number;
+  boomerangInitialVy?: number;
+  spinSpeed?: number;
+  fuseTimer?: number;
+  fireworkShrapnel?: number;
+  isShrapnel?: boolean;
+  chainJumps?: number;
+  chainRange?: number;
+}
+
+export interface LightningArcEffect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  seed: number;
 }
 
 export interface EnemyBullet {
@@ -265,6 +291,7 @@ export interface EnemyEntity {
   orbitRadius: number;
   orbitCenterX: number;
   orbitCenterY: number;
+  orbitDir?: 1 | -1;
   entryTimer: number;
   entryDuration: number;
   entryDelay: number;
@@ -413,6 +440,7 @@ export interface StarPopGameState {
   boss: BossEntity | null;
   pickups: PickupEntity[];
   particles: PopParticle[];
+  lightningArcs: LightningArcEffect[];
   novaWaves: NovaWaveEffect[];
   celebrationFriends: CelebrationFriend[];
   waveIndex: number;

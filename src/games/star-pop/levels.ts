@@ -318,20 +318,15 @@ const WORLD_PACKS: readonly WorldPackSpec[] = [
   },
 ];
 
-function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: number): WaveDefinition[] {
+function buildWavesForStage(pack: WorldPackSpec, _stageNum: number, worldIndex: number): WaveDefinition[] {
   const [e1, e2, e3] = pack.enemies;
   const hp = pack.baseHp + (worldIndex >= 3 ? 1 : 0);
   const bSpd = pack.baseBulletSpeed + (worldIndex - 1) * 4;
   const fi = Math.max(1.85, pack.baseFireInterval - (worldIndex - 1) * 0.08);
   const ripple = pack.bulletTier >= 2;
 
-  const weaponCycle = ['starlight', 'bubble', 'rainbow', 'heart'] as const;
-  const w0 = weaponCycle[(stageNum - 1) % 4];
-  const wA = weaponCycle[stageNum % 4];
-  const wB = weaponCycle[(stageNum + 2) % 4];
-
   const baseWaves: WaveDefinition[] = [
-    // Wave 1: Lively Twin-Flank Multi-Row Grid + Early Weapon Upgrade Capsule!
+    // Wave 1: Lively Twin-Flank Multi-Row Grid
     {
       formation: 'twin-flank-grid',
       enemyKind: e1,
@@ -342,10 +337,8 @@ function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: n
       fireInterval: fi * 1.04,
       bulletSpeed: bSpd * 0.96,
       rippleFire: ripple,
-      guaranteedPowerUp: 'weapon',
-      guaranteedWeaponType: w0,
     },
-    // Wave 2: Sweeping Cross-Sweep or Figure-8 squadron + second Weapon Capsule!
+    // Wave 2: Sweeping Cross-Sweep or Figure-8 squadron
     {
       formation: worldIndex % 2 === 1 ? 'cross-sweep' : 'figure-8',
       enemyKind: e2,
@@ -355,10 +348,8 @@ function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: n
       shoots: true,
       fireInterval: fi * 0.98,
       bulletSpeed: bSpd + 4,
-      guaranteedPowerUp: 'weapon',
-      guaranteedWeaponType: wA,
     },
-    // Wave 3: Diving Grid with Galaga-style swoopers + Bonus Piñata!
+    // Wave 3: Diving Grid with Galaga-style swoopers
     {
       formation: 'diving-grid',
       enemyKind: worldIndex >= 2 ? e3 : e1,
@@ -370,9 +361,8 @@ function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: n
       fireInterval: fi,
       bulletSpeed: bSpd,
       rippleFire: ripple,
-      includesBonusPinata: true,
     },
-    // Wave 4: Orbiting Carousel or Captain & Escorts + utility power-up!
+    // Wave 4: Orbiting Carousel or Captain & Escorts
     {
       formation: worldIndex % 2 === 0 ? 'captain-escort' : 'carousel',
       enemyKind: e3,
@@ -383,9 +373,8 @@ function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: n
       shoots: true,
       fireInterval: fi * 0.96,
       bulletSpeed: bSpd + 4,
-      guaranteedPowerUp: worldIndex % 2 === 0 ? 'shield' : 'wingmen',
     },
-    // Wave 5: Big Finale Swarm before Boss + second Weapon Capsule!
+    // Wave 5: Big Finale Swarm before Boss
     {
       formation: worldIndex === 4 ? 'captain-escort' : 'figure-8',
       enemyKind: e2,
@@ -397,8 +386,6 @@ function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: n
       fireInterval: fi * 0.92,
       bulletSpeed: bSpd + 8,
       rippleFire: ripple,
-      guaranteedPowerUp: 'weapon',
-      guaranteedWeaponType: wB,
     },
   ];
 
@@ -415,7 +402,6 @@ function buildWavesForStage(pack: WorldPackSpec, stageNum: number, worldIndex: n
       fireInterval: fi * 0.92,
       bulletSpeed: bSpd + 8,
       rippleFire: true,
-      guaranteedPowerUp: worldIndex === 4 ? 'nova' : 'magnet',
     });
   }
 

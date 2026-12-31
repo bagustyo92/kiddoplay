@@ -96,6 +96,71 @@ function laserShotShapes(fill: string): Shape[] {
   ];
 }
 
+function lightningShotShapes(fill: string, outline: string): Shape[] {
+  const shade = mix(fill, outline, 0.34);
+  const edge = darken(outline, 0.3);
+  return [
+    {
+      d: 'M29 3L11.5 25H23L18.5 45L36.5 22.5H25Z',
+      fill: shade,
+      stroke: edge,
+      width: 3.1,
+    },
+    {
+      d: 'M27.8 6L14 23.6H24.2L20.2 41.2L34 23.2H24Z',
+      fill,
+    },
+    {
+      d: 'M25.6 11L18.5 21.8H25.2L22.8 33.4L29.5 24.4H23.2Z',
+      fill: '#FFFFFF',
+    },
+  ];
+}
+
+function boomerangShotShapes(fill: string, outline: string): Shape[] {
+  const shade = mix(fill, outline, 0.34);
+  const edge = darken(outline, 0.3);
+  return [
+    {
+      d: 'M36 9.5C27.8 5.6 16.8 8.2 10.6 15.8C4.4 23.4 4.6 34.2 11.4 40.4C18.2 46.2 29.8 45.6 37 39.2C27.4 39.6 20 33.4 20 24.6C20 16.2 26.8 10.8 36 9.5Z',
+      fill: shade,
+      stroke: edge,
+      width: 3.1,
+    },
+    {
+      d: 'M33 11.6C26 9 17.6 11.2 12.6 17.6C7.6 24 8 32.8 13.4 38C18.6 42.8 27.6 42.8 33.6 38.4C25.2 38.4 18.6 32.6 18.6 24.6C18.6 17 24.6 12.4 33 11.6Z',
+      fill,
+    },
+    {
+      d: 'M15.4 16.8C12 21.2 11.4 26.4 13.2 31.4',
+      stroke: '#FFFFFF',
+      width: 3.4,
+    },
+    {
+      d: circle(22.2, 24.6, 2.2),
+      fill: '#D8B4FF',
+      alpha: 0.9,
+    },
+  ];
+}
+
+/** Festive toy rocket pointing along +x so callers orient it by atan2(vy, vx). */
+function fireworkShotShapes(fill: string, outline: string): Shape[] {
+  const shade = mix(fill, outline, 0.35);
+  const edge = darken(outline, 0.3);
+  return [
+    { d: 'M13 19L3 24L13 29Z', fill: '#FFD93D', stroke: '#9C4308', width: 2.3 },
+    { d: 'M13.5 21.5L7.5 24L13.5 26.5Z', fill: '#FFFDF2' },
+    { d: 'M14 16L9 9.5L21 15Z', fill: '#FFD93D', stroke: edge, width: 2.6 },
+    { d: 'M14 32L9 38.5L21 33Z', fill: '#FFD93D', stroke: edge, width: 2.6 },
+    { d: roundRectD(12, 15.5, 22, 17, 7), fill: shade, stroke: edge, width: 2.9 },
+    { d: roundRectD(13, 16.4, 20, 12.8, 6), fill },
+    { d: 'M21 16.4H26L23 31.4H18Z', fill: '#FFF3B0' },
+    { d: 'M32.5 14.5L45.5 24L32.5 33.5Z', fill: '#FFD93D', stroke: edge, width: 2.8 },
+    { d: 'M16 19.6H29', stroke: 'rgba(255,255,255,0.75)', width: 2.6 },
+  ];
+}
+
 /*
  * Danger language: near-black core, neon crimson edge, points on every side, a grumpy face that
  * stays upright. Nothing friendly uses it, and no hostile shape may read as a heart, star or gift.
@@ -183,6 +248,42 @@ function pickupGlyphShapes(kind: PowerUpKind, weaponType?: ShotStyleId): Shape[]
         { d: roundRectD(10, 30.1, 28, 6.2, 3.1), fill: '#38E58B', stroke: '#1D2750', width: 2.2 },
       ];
     }
+    if (wt === 'lightning') {
+      return [
+        { d: 'M27.5 7.5L14 25H23.2L19.8 40.5L34.5 22H25Z', fill: '#FFE66D', stroke: '#023E8A', width: 2.7 },
+        { d: 'M25.2 13L19.6 22.4H25L23.2 31.2', stroke: '#FFFFFF', width: 2 },
+        { d: circle(11.5, 13.5, 3.6) + circle(37, 32, 3.6), fill: '#48CAE4', stroke: '#023E8A', width: 2 },
+      ];
+    }
+    if (wt === 'boomerang') {
+      return [
+        {
+          d: 'M34 11.5C27.4 8.6 18.4 10.6 13.2 17C8 23.4 8.2 32.4 13.6 37.6C19 42.6 28.4 42.4 34.8 37.6C26.6 37.4 20.8 32.2 20.8 24.6C20.8 17 26.4 12.2 34 11.5Z',
+          fill: '#FFE066',
+          stroke: '#4A1D7A',
+          width: 2.7,
+        },
+        { d: 'M16.8 17.4C14 21 13.4 25.4 14.8 29.8', stroke: '#FFFFFF', width: 2.6 },
+      ];
+    }
+    if (wt === 'firework') {
+      return [
+        { d: 'M15 33L9.5 40.5L18.5 36.5Z', fill: '#FFD93D', stroke: '#8B1E24', width: 2.2 },
+        {
+          d: 'M37.5 10.5C30.4 11 23 14.4 15.8 24.4L23.4 32C33.4 24.8 36.8 17.4 37.5 10.5Z',
+          fill: '#FF6B4A',
+          stroke: '#8B1E24',
+          width: 2.6,
+        },
+        {
+          d: 'M37.5 10.5C33 11 29 12.4 26 15L33 22C35.6 19 37 15 37.5 10.5Z',
+          fill: '#FFD93D',
+          stroke: '#8B1E24',
+          width: 2.2,
+        },
+        { d: circle(24, 24, 3.6), fill: '#FFF3B0', stroke: '#8B1E24', width: 2 },
+      ];
+    }
     return [
       { d: heartD(CENTER, CENTER + 1.4, 14.5), fill: '#FF5D8F', stroke: '#7A113C', width: 2.8 },
       { d: 'M15.4 20.5C15.2 17.8 16.8 16.2 19.2 16', stroke: SHINE, width: 2.6 },
@@ -239,6 +340,9 @@ const WEAPON_GIFT_FILL: Record<ShotStyleId, string> = {
   bubble: '#38E0CA',
   rainbow: '#59B4FF',
   heart: '#55E693',
+  lightning: '#48CAE4',
+  boomerang: '#D8B4FF',
+  firework: '#FF6B4A',
 };
 
 /** Ribboned gift box with a cream label that carries the glyph. */
@@ -341,7 +445,8 @@ class StarPopSpriteCache {
     radius: number,
     colorIndex: number,
     time: number,
-    calm = false
+    calm = false,
+    opts?: { angle?: number; isShrapnel?: boolean; spin?: number }
   ): void {
     const idx = colorIndex % style.colors.length;
     const fill = style.colors[idx];
@@ -381,6 +486,83 @@ class StarPopSpriteCache {
       const drawW = radius * 2.55;
       const drawH = radius * 4.2;
       ctx.drawImage(img, x - drawW * 0.5, y - drawH * 0.5, drawW, drawH);
+    } else if (style.id === 'lightning') {
+      const glowPulse = calm ? 1 : 0.9 + Math.sin(time * 32 + colorIndex) * 0.2;
+      ctx.save();
+      ctx.fillStyle = 'rgba(72, 202, 228, 0.34)';
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 1.48 * glowPulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      const baseAngle = opts?.angle !== undefined ? opts.angle + Math.PI / 2 : 0;
+      const jitter = calm ? 0 : Math.sin(time * 42 + colorIndex * 3.1) * 0.16;
+      this.drawBoxSprite(
+        ctx,
+        `shot:lightning:${fill}`,
+        () => lightningShotShapes(fill, style.outlineColor),
+        x,
+        y,
+        radius * 1.18,
+        15,
+        { color: 'rgba(255, 255, 255, 0.78)', width: 1.2 },
+        baseAngle + jitter
+      );
+    } else if (style.id === 'boomerang') {
+      const spin = calm ? colorIndex * 0.8 : opts?.spin ?? time * 14 + colorIndex * 1.3;
+      this.drawBoxSprite(
+        ctx,
+        `shot:boomerang:${fill}`,
+        () => boomerangShotShapes(fill, style.outlineColor),
+        x,
+        y,
+        radius * 1.22,
+        15,
+        SOFT_RIM,
+        spin
+      );
+    } else if (style.id === 'firework') {
+      if (opts?.isShrapnel) {
+        const rot = calm ? colorIndex * 0.6 : time * 10 + colorIndex;
+        this.drawBoxSprite(
+          ctx,
+          `shot:fwspark:${fill}`,
+          () => starShotShapes(fill, style.outlineColor),
+          x,
+          y,
+          radius * 1.14,
+          14,
+          { color: 'rgba(255, 250, 210, 0.86)', width: 1.2 },
+          rot
+        );
+      } else {
+        const angle = opts?.angle ?? -Math.PI / 2;
+        if (!calm) {
+          const tailDist = radius * 1.4;
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 217, 61, 0.55)';
+          ctx.beginPath();
+          ctx.arc(
+            x - Math.cos(angle) * tailDist,
+            y - Math.sin(angle) * tailDist,
+            radius * (0.48 + Math.sin(time * 30 + colorIndex) * 0.14),
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+        }
+        this.drawBoxSprite(
+          ctx,
+          `shot:firework:${fill}`,
+          () => fireworkShotShapes(fill, style.outlineColor),
+          x,
+          y,
+          radius * 1.32,
+          16,
+          SOFT_RIM,
+          angle
+        );
+      }
     } else {
       this.drawBoxSprite(
         ctx,
@@ -676,8 +858,9 @@ export function drawShotProjectile(
   y: number,
   radius: number,
   colorIndex: number,
-  time: number
+  time: number,
+  opts?: { angle?: number; isShrapnel?: boolean; spin?: number }
 ): void {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  getStarPopSprites(dpr).playerShot(ctx, style, x, y, radius, colorIndex, time);
+  getStarPopSprites(dpr).playerShot(ctx, style, x, y, radius, colorIndex, time, false, opts);
 }
