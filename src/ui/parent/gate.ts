@@ -3,7 +3,11 @@ import { PARENT_ICONS } from '../icons/parent';
 import { el, iconEl } from './dom';
 
 /** The addition question. A wrong answer counts as leaving, so guessing gets a child nowhere. */
-export function createGate(onPass: () => void, onLeave: () => void): HTMLElement {
+export function createGate(
+  onPass: () => void,
+  onLeave: () => void,
+  onFail: () => void = onLeave
+): HTMLElement {
   const a = 3 + Math.floor(Math.random() * 5);
   const b = 2 + Math.floor(Math.random() * 5);
   const answer = a + b;
@@ -23,7 +27,7 @@ export function createGate(onPass: () => void, onLeave: () => void): HTMLElement
     button.addEventListener('click', () => {
       audioManager.playTap();
       if (value === answer) onPass();
-      else onLeave();
+      else onFail();
     });
     return button;
   });

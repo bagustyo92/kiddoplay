@@ -1,4 +1,6 @@
 import { getActiveHubBannerGame, getUnseenNewGames } from '../core/announcements';
+import { analytics } from '../core/analytics';
+import type { GameLaunchSource } from '../core/analytics/types';
 import { audioManager } from '../core/audio';
 import { getProfileDef } from '../core/profiles';
 import { appStore } from '../core/storage';
@@ -12,7 +14,7 @@ export interface HubViewOptions {
   container: HTMLElement;
   profileId: ProfileId;
   games: readonly MiniGameDefinition[];
-  onLaunchGame: (game: MiniGameDefinition) => void;
+  onLaunchGame: (game: MiniGameDefinition, fromSource?: GameLaunchSource) => void;
   onSwitchProfile: () => void;
   onOpenParentGate: () => void;
 }
@@ -183,10 +185,11 @@ export function mountHubView({
     if (isRedirecting) return;
     audioManager.unlock();
     audioManager.playPowerUp();
+    analytics.trackHubAnnouncement(game.id, profileId, 'click');
 
     const box = boxes.find((candidate) => candidate.dataset.gameId === game.id);
     if (!box) {
-      onLaunchGame(game);
+      onLaunchGame(game, 'announcement_banner');
       return;
     }
     isRedirecting = true;
@@ -195,7 +198,7 @@ export function mountHubView({
     launchTimer = window.setTimeout(() => {
       launchTimer = null;
       isRedirecting = false;
-      onLaunchGame(game);
+      onLaunchGame(game, 'announcement_banner');
     }, BANNER_LAUNCH_DELAY_MS);
   };
 
@@ -294,7 +297,7 @@ export function mountHubView({
       audioManager.unlock();
       audioManager.playTap();
       const game = games.find((candidate) => candidate.id === box.dataset.gameId);
-      if (game) onLaunchGame(game);
+      if (game) onLaunchGame(game, 'hub');
     });
   });
 
