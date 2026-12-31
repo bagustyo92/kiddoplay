@@ -16,13 +16,28 @@ import { ALL_PIXEL_EFFECT_IDS } from '../games/pixel-pals/effects';
 import { ALL_TURBO_CAR_IDS } from '../games/tiny-turbo/garage';
 import {
   AppStore,
+  computeStateProgressScore,
+  createDefaultState,
   DEFAULT_DISCOVERY_COSMETICS,
   DEFAULT_MATH_STARTER_STICKERS,
   DISCOVERY_STAR_MILESTONE_COSMETICS,
   getCosmoGulpTotalStars,
   getIceBonkTotalStars,
   ROLL_CAPSULE_COST,
+  type StorageBackupAdapter,
 } from './storage';
+import {
+  CORE_COOKIE_MAX_ENCODED_BYTES,
+  CORE_COOKIE_NAME,
+  decodeCoreCookie,
+  encodeCoreCookie,
+  readCookieValue,
+  readIdbState,
+  requestPersistentStorageOnce,
+  writeCookieValue,
+  writeIdbState,
+  type CookieStorageLike,
+} from './storageBackup';
 import type { StorageLike } from './types';
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
@@ -1600,3 +1615,622 @@ describe('AppStore', () => {
   });
 });
 
+interface MockBackupControl {
+  adapter: StorageBackupAdapter;
+  idbReadCalls: number;
+  idbWriteCalls: string[];
+  cookieWriteCalls: string[];
+  getIdb(): string | null;
+  getCookie(): string | null;
+  setIdb(value: string | null): void;
+  setCookie(value: string | null): void;
+  resolvePendingRead?: () => void;
+}
+
+function createMockBackup(opts: {
+  idb?: string | null;
+  cookie?: string | null;
+  deferRead?: boolean;
+} = {}): MockBackupControl {
+  let idbValue: string | null = opts.idb ?? null;
+  let cookieValue: string | null = opts.cookie ?? null;
+  const idbWriteCalls: string[] = [];
+  const cookieWriteCalls: string[] = [];
+  const control: MockBackupControl = {
+    idbReadCalls: 0,
+    idbWriteCalls,
+    cookieWriteCalls,
+    getIdb: () => idbValue,
+    getCookie: () => cookieValue,
+    setIdb: (value) => {
+      idbValue = value;
+    },
+    setCookie: (value) => {
+      cookieValue = value;
+    },
+    adapter: {
+      readIdbState: () => {
+        control.idbReadCalls += 1;
+        const snapshot = idbValue;
+        if (opts.deferRead) {
+          return new Promise<string | null>((resolve) => {
+            control.resolvePendingRead = () => resolve(snapshot);
+          });
+        }
+        return Promise.resolve(snapshot);
+      },
+      writeIdbState: (json) => {
+        idbValue = json;
+        idbWriteCalls.push(json);
+        return Promise.resolve();
+      },
+      readCookieState: () => cookieValue,
+      writeCookieState: (encoded) => {
+        cookieValue = encoded;
+        cookieWriteCalls.push(encoded);
+      },
+    },
+  };
+  return control;
+}
+
+function buildMaxedOutState() {
+  const mem = createMemoryStorage();
+  const store = new AppStore(mem);
+  for (const pid of ['dino', 'bunny', 'fox'] as const) {
+    for (let lvl = 1; lvl <= 16; lvl++) {
+      store.recordSnakeRun(pid, lvl, 1000 + lvl * 50, 3, 16);
+    }
+    for (let lvl = 1; lvl <= 24; lvl++) {
+      store.recordRollRun(pid, lvl, 80 + lvl, 3, 24);
+    }
+    store.unlockAllRollSkins(pid, ALL_BALL_SKIN_IDS);
+    for (let lvl = 1; lvl <= 24; lvl++) {
+      store.recordStarPopRun(pid, lvl, 500 + lvl * 20, 3, 24);
+    }
+    store.recordJellyBlocksRun(pid, 'falling', 4500, 3);
+    store.recordJellyBlocksRun(pid, 'placement', 6200, 3);
+    for (let lvl = 1; lvl <= 16; lvl++) {
+      store.recordTurboRun(pid, lvl, 120 + lvl, 3, 16);
+    }
+    store.unlockAllTurboCars(pid, ALL_TURBO_CAR_IDS);
+    store.unlockAllMathStages(pid);
+    store.unlockAllMathStickers(pid, ALL_MATH_STICKER_IDS);
+    for (let stage = 1; stage <= 30; stage++) {
+      const worldId = Math.floor((stage - 1) / 5) + 1;
+      const stageInWorld = ((stage - 1) % 5) + 1;
+      store.recordMathPlayStage({
+        profileId: pid,
+        worldId,
+        stageInWorld,
+        stageId: stage,
+        starsEarned: 3,
+        skillDeltas: { counting: { answered: 3, firstTryCorrect: 3 } },
+        allStickerIds: ALL_MATH_STICKER_IDS,
+      });
+    }
+    store.unlockAllMazeTalesEpisodes(pid);
+    store.unlockAllMazeTalesHats(pid, ALL_MAZE_HAT_IDS);
+    for (let lvl = 1; lvl <= 40; lvl++) {
+      const ch = Math.floor((lvl - 1) / 5) + 1;
+      const ep = ((lvl - 1) % 5) + 1;
+      store.recordMazeTalesRun(pid, lvl, ch, ep, 3);
+    }
+    store.unlockAllPixelPalsLevels(pid, 36);
+    store.unlockAllPixelPalsEffects(pid, ALL_PIXEL_EFFECT_IDS);
+    for (let lvl = 1; lvl <= 36; lvl++) {
+      store.recordPixelPalsRun(pid, lvl, 3500 + lvl * 100, 22.5, 3);
+    }
+    store.savePixelPalsSnapshot(pid, {
+      levelId: 36,
+      painted: '1'.repeat(256),
+      stage: 2,
+      selectedColor: 1,
+      streak: 12,
+      bestStreak: 20,
+      cellPoints: 500,
+      colorClearPoints: 200,
+      sparklePoints: 100,
+      sparkleFound: [1, 2, 3],
+      mistakes: 0,
+      magnifierUses: 0,
+      comboMeter: 5,
+      powerUps: ['bucket', 'bomb'],
+      elapsed: 40.5,
+      mysteryRevealed: true,
+      rngState: 99,
+    });
+    for (let i = 1; i <= 114; i++) {
+      store.recordMagicTraceCompletion(pid, `sheet-${i}`, [
+        { kind: 'brush', id: 'sparkles' },
+        { kind: 'guide', id: 'bee' },
+      ]);
+    }
+    store.unlockAllLogicLandStages(pid);
+    store.unlockAllLogicLandToys(
+      pid,
+      Array.from({ length: 36 }, (_, idx) => `logic-toy-${idx + 1}`)
+    );
+    store.grantLogicLandAchievements(
+      pid,
+      Array.from({ length: 12 }, (_, idx) => `ach-${idx + 1}`)
+    );
+    for (let st = 1; st <= 90; st++) {
+      store.recordLogicLandStageComplete(pid, {
+        stageId: st,
+        worldId: 'numbers',
+        stageNumber: 10,
+        starsEarned: 3,
+        isMix: st % 9 === 0,
+        preferredToyIds: [],
+        allToyIds: [],
+      });
+    }
+    store.unlockAllPetPals(pid, [
+      'hat-ribbon',
+      'neck-sunny',
+      'hat-crown',
+      'face-star',
+      'neck-bowtie',
+    ]);
+    for (const petId of ['mochi', 'bobo', 'lulu', 'pipi', 'koko', 'dodo'] as const) {
+      for (let i = 0; i < 3; i++) {
+        store.recordPetCareCycle(pid, petId, ['hat-ribbon', 'neck-sunny', 'hat-crown']);
+      }
+    }
+    for (let i = 0; i < 18; i++) {
+      store.savePetPhoto(pid, {
+        id: `photo-${pid}-${i}`,
+        petId: 'mochi',
+        station: 'play',
+        dataUrl: `data:image/jpeg;base64,${'A'.repeat(4000)}`,
+        createdAt: 1000 + i,
+      });
+    }
+    store.unlockAllTankRoyale(pid);
+    for (let st = 1; st <= 20; st++) {
+      store.recordTankRoyaleMatch(pid, {
+        stageId: st,
+        won: true,
+        pointsEarned: 300,
+        starsEarned: 3,
+        kos: 3,
+      });
+    }
+    store.unlockAllDiscoveryWorld(pid, ALL_DISCOVERY_STAR_IDS, ALL_DISCOVERY_COSMETIC_IDS);
+    store.recordDiscoveryProjectCompleted(pid, 'playground');
+    store.unlockAllBrickBlitz(pid);
+    for (let lvl = 1; lvl <= 80; lvl++) {
+      store.recordBrickBlitzLevelClear(pid, {
+        mode: 'campaign',
+        levelId: lvl,
+        segmentIndex: Math.floor((lvl - 1) / 10),
+        levelInSegment: (lvl - 1) % 10,
+        starsEarned: 3,
+        runScore: 50000,
+        bricksBroken: 400,
+        peakBalls: 250,
+        segmentCompleted: lvl % 10 === 0,
+      });
+    }
+    store.unlockAllIceBonk(pid);
+    for (let round = 1; round <= 5; round++) {
+      store.recordIceBonkMatch(pid, {
+        mode: 'cup-1p',
+        rule: 'classic',
+        arenaId: 'toybox-stadium',
+        cupRound: round,
+        p1Won: true,
+        p1Goals: 5,
+        p2Goals: 1,
+        p1Bonks: 4,
+      });
+    }
+    store.unlockAllCosmoGulp(pid);
+    store.markCosmoGulpTutorialSeen(pid, 100);
+    for (let lvl = 1; lvl <= 20; lvl++) {
+      store.recordCosmoGulpRun(pid, {
+        mode: 'campaign',
+        chapterId: 'sunny-toytown',
+        levelId: lvl,
+        stars: 3,
+        score: 95000,
+        coinsEarned: 70,
+        relicsFound: 3,
+        swallowedCount: 180,
+        bestCombo: 5,
+        won: true,
+      });
+    }
+  }
+  store.setActiveProfile('fox');
+  return store.getState();
+}
+
+describe('AppStore backup resilience', () => {
+  it('scores a fresh default state as 0 and increases with meaningful progress', () => {
+    const def = createDefaultState();
+    expect(computeStateProgressScore(def)).toBe(0);
+
+    const store = new AppStore(createMemoryStorage());
+    store.recordSnakeRun('dino', 1, 200, 2, 16);
+    expect(computeStateProgressScore(store.getState())).toBeGreaterThan(0);
+  });
+
+  it('recovers full progress from IndexedDB when localStorage is empty or corrupted', async () => {
+    const seedMem = createMemoryStorage();
+    const seed = new AppStore(seedMem);
+    seed.recordSnakeRun('dino', 1, 250, 3, 16);
+    seed.recordRollRun('bunny', 1, 60, 2, 24);
+    seed.savePetPhoto('fox', {
+      id: 'snap-1',
+      petId: 'mochi',
+      station: 'bath',
+      dataUrl: 'data:image/jpeg;base64,HELLO',
+      createdAt: 1234,
+    });
+    const savedJson = seedMem.getItem('kiddoplay_state_v1')!;
+
+    // Case 1: Empty localStorage
+    const emptyMem = createMemoryStorage();
+    const backup1 = createMockBackup({ idb: savedJson });
+    const store1 = new AppStore(emptyMem, backup1.adapter);
+    let notified = 0;
+    store1.subscribe(() => {
+      notified += 1;
+    });
+    const recovered1 = await store1.hydrateFromBackups();
+    expect(recovered1).toBe(true);
+    expect(notified).toBeGreaterThanOrEqual(1);
+    expect(store1.getProfile('dino').snake.highestUnlockedLevel).toBe(2);
+    expect(store1.getProfile('dino').snake.starsByLevel[1]).toBe(3);
+    expect(store1.getProfile('bunny').roll.coinBank).toBe(60);
+    expect(store1.getProfile('fox').petPals.photos).toHaveLength(1);
+    expect(emptyMem.getItem('kiddoplay_state_v1')).toBeTruthy();
+    expect(backup1.getCookie()).toBeTruthy();
+
+    // Case 2: Corrupted localStorage JSON
+    const corruptMem = createMemoryStorage({ kiddoplay_state_v1: '{corrupt json!!' });
+    const backup2 = createMockBackup({ idb: savedJson });
+    const store2 = new AppStore(corruptMem, backup2.adapter);
+    const recovered2 = await store2.hydrateFromBackups();
+    expect(recovered2).toBe(true);
+    expect(store2.getProfile('dino').snake.starsByLevel[1]).toBe(3);
+    expect(store2.getProfile('fox').petPals.photos[0].id).toBe('snap-1');
+    expect(JSON.parse(corruptMem.getItem('kiddoplay_state_v1')!).profiles.dino.snake.starsByLevel[1]).toBe(3);
+
+    // Case 3: Fresh default 0-progress JSON in localStorage while IDB still holds progress
+    const blankMem = createMemoryStorage({
+      kiddoplay_state_v1: JSON.stringify(createDefaultState()),
+    });
+    const backup3 = createMockBackup({ idb: savedJson });
+    const store3 = new AppStore(blankMem, backup3.adapter);
+    const recovered3 = await store3.hydrateFromBackups();
+    expect(recovered3).toBe(true);
+    expect(store3.getProfile('dino').snake.starsByLevel[1]).toBe(3);
+    expect(store3.getProfile('bunny').roll.highestUnlockedLevel).toBe(2);
+  });
+
+  it('recovers missing Pet Pals photos from IndexedDB when localStorage holds a photo-stripped copy', async () => {
+    const seedMem = createMemoryStorage();
+    const seed = new AppStore(seedMem);
+    seed.recordSnakeRun('dino', 1, 200, 3, 16);
+    seed.savePetPhoto('dino', {
+      id: 'polaroid-1',
+      petId: 'mochi',
+      station: 'play',
+      dataUrl: 'data:image/jpeg;base64,PHOTO_DATA',
+      createdAt: 42,
+    });
+    const fullJson = seedMem.getItem('kiddoplay_state_v1')!;
+
+    const stripped = JSON.parse(fullJson);
+    stripped.profiles.dino.petPals.photos = [];
+    const mem = createMemoryStorage({ kiddoplay_state_v1: JSON.stringify(stripped) });
+    const backup = createMockBackup({ idb: fullJson });
+    const store = new AppStore(mem, backup.adapter);
+
+    expect(store.getProfile('dino').petPals.photos).toHaveLength(0);
+    const recovered = await store.hydrateFromBackups();
+    expect(recovered).toBe(true);
+    expect(store.getProfile('dino').petPals.photos).toHaveLength(1);
+    expect(store.getProfile('dino').petPals.photos[0].id).toBe('polaroid-1');
+  });
+
+  it('guards IndexedDB against overwrite before hydration completes and preserves tapped activeProfileId', async () => {
+    const seedMem = createMemoryStorage();
+    const seed = new AppStore(seedMem);
+    seed.recordSnakeRun('dino', 1, 300, 3, 16);
+    seed.recordRollRun('bunny', 1, 75, 3, 24);
+    seed.recordTankRoyaleMatch('fox', {
+      stageId: 1,
+      won: true,
+      pointsEarned: 220,
+      starsEarned: 2,
+      kos: 2,
+    });
+    seed.setActiveProfile('bunny');
+    const savedJson = seedMem.getItem('kiddoplay_state_v1')!;
+
+    const emptyMem = createMemoryStorage();
+    const backup = createMockBackup({ idb: savedJson, deferRead: true });
+    const store = new AppStore(emptyMem, backup.adapter);
+
+    // User taps Dino right at boot before async IDB read resolves
+    store.setActiveProfile('dino');
+    expect(store.getState().activeProfileId).toBe('dino');
+    expect(backup.idbWriteCalls).toHaveLength(0);
+    expect(backup.cookieWriteCalls).toHaveLength(0);
+    expect(emptyMem.getItem('kiddoplay_state_v1')).toBeNull();
+
+    // Now allow IDB read to resolve
+    backup.resolvePendingRead!();
+    const recovered = await store.hydrateFromBackups();
+    expect(recovered).toBe(true);
+    expect(store.getState().activeProfileId).toBe('dino');
+    expect(store.getProfile('dino').snake.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('bunny').roll.coinBank).toBe(75);
+    expect(store.getProfile('fox').tankRoyale.highestUnlockedStage).toBe(2);
+    expect(JSON.parse(backup.getIdb()!).activeProfileId).toBe('dino');
+    expect(JSON.parse(emptyMem.getItem('kiddoplay_state_v1')!).activeProfileId).toBe('dino');
+  });
+
+  it('restores core progress synchronously from compact Cookie when localStorage and IndexedDB are empty', async () => {
+    const seed = new AppStore(createMemoryStorage());
+    seed.recordSnakeRun('dino', 1, 220, 3, 16);
+    seed.recordRollRun('bunny', 1, 55, 2, 24);
+    seed.recordStarPopRun('fox', 1, 640, 3, 20);
+    seed.setActiveProfile('fox');
+    const cookie = encodeCoreCookie(seed.getState());
+    expect(cookie.length).toBeLessThanOrEqual(CORE_COOKIE_MAX_ENCODED_BYTES);
+
+    const emptyMem = createMemoryStorage();
+    const backup = createMockBackup({ idb: null, cookie });
+    const store = new AppStore(emptyMem, backup.adapter);
+
+    // Restored synchronously before awaiting IndexedDB!
+    expect(store.getState().activeProfileId).toBe('fox');
+    expect(store.getProfile('dino').snake.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('dino').snake.starsByLevel[1]).toBe(3);
+    expect(store.getProfile('bunny').roll.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('bunny').roll.coinBank).toBe(55);
+    expect(store.getProfile('fox').starPop.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('fox').starPop.starsByLevel[1]).toBe(3);
+
+    // Hydration self-heals localStorage and IndexedDB from the recovered state
+    await store.hydrateFromBackups();
+    expect(emptyMem.getItem('kiddoplay_state_v1')).toBeTruthy();
+    expect(backup.getIdb()).toBeTruthy();
+    expect(JSON.parse(backup.getIdb()!).profiles.dino.snake.starsByLevel[1]).toBe(3);
+  });
+
+  it('upgrades cookie-recovered boot state with full IndexedDB state when IndexedDB has richer progress', async () => {
+    const seedMem = createMemoryStorage();
+    const seed = new AppStore(seedMem);
+    seed.recordSnakeRun('dino', 1, 220, 3, 16);
+    seed.savePetPhoto('dino', {
+      id: 'rich-photo',
+      petId: 'mochi',
+      station: 'care',
+      dataUrl: 'data:image/jpeg;base64,FULLIDB',
+      createdAt: 55,
+    });
+    const fullJson = seedMem.getItem('kiddoplay_state_v1')!;
+    const cookie = encodeCoreCookie(seed.getState());
+
+    const emptyMem = createMemoryStorage();
+    const backup = createMockBackup({ idb: fullJson, cookie });
+    const store = new AppStore(emptyMem, backup.adapter);
+
+    // Cookie restored stars immediately, without photos
+    expect(store.getProfile('dino').snake.starsByLevel[1]).toBe(3);
+    expect(store.getProfile('dino').petPals.photos).toHaveLength(0);
+
+    // IDB hydration upgrades seamlessly to full state including photos
+    const upgraded = await store.hydrateFromBackups();
+    expect(upgraded).toBe(true);
+    expect(store.getProfile('dino').petPals.photos).toHaveLength(1);
+    expect(store.getProfile('dino').petPals.photos[0].id).toBe('rich-photo');
+  });
+
+  it('keeps compact Cookie strictly under 3,800 bytes (<= 3,500) even with maxed-out progress across all 3 profiles', () => {
+    const maxed = buildMaxedOutState();
+    const encoded = encodeCoreCookie(maxed);
+    expect(encoded.length).toBeLessThanOrEqual(CORE_COOKIE_MAX_ENCODED_BYTES);
+    expect(encoded.length).toBeLessThan(3800);
+
+    const decoded = decodeCoreCookie(encoded);
+    expect(decoded).not.toBeNull();
+    const restored = new AppStore(createMemoryStorage(), createMockBackup({ cookie: encoded }).adapter);
+    expect(restored.getState().activeProfileId).toBe('fox');
+    for (const pid of ['dino', 'bunny', 'fox'] as const) {
+      expect(restored.getProfile(pid).snake.highestUnlockedLevel).toBe(16);
+      expect(restored.getProfile(pid).roll.highestUnlockedLevel).toBe(24);
+      expect(restored.getProfile(pid).brickBlitz.highestUnlockedSegment).toBe(8);
+      expect(restored.getProfile(pid).iceBonk.highestCupRound).toBe(5);
+      expect(restored.getProfile(pid).cosmoGulp.highestUnlockedLevel).toBe(20);
+      expect(restored.getProfile(pid).cosmoGulp.starsByLevel[20]).toBe(3);
+      expect(restored.getProfile(pid).tankRoyale.highestUnlockedStage).toBe(20);
+      expect(restored.getProfile(pid).pixelPals.highestUnlockedLevel).toBe(36);
+      expect(restored.getProfile(pid).mathPlay.unlockedStageByWorld[6]).toBe(5);
+      expect(restored.getProfile(pid).logicLand.unlockedStageByWorld.countries).toBe(10);
+      expect(restored.getProfile(pid).petPals.totalStarsEarned).toBe(18);
+      expect(restored.getProfile(pid).magicTrace.totalCompletions).toBe(114);
+      expect(restored.getProfile(pid).snake.starsByLevel[16]).toBe(3);
+      expect(restored.getProfile(pid).brickBlitz.starsByLevel[80]).toBe(3);
+    }
+
+    // Even adversarial 500-char custom string IDs stay strictly <= 3,500 bytes
+    const adversarial = buildMaxedOutState();
+    adversarial.profiles.dino.snake.selectedSkinId = 'x'.repeat(500);
+    adversarial.profiles.bunny.roll.selectedSkinId = 'y'.repeat(500);
+    adversarial.profiles.fox.turbo.selectedPaintId = 'z'.repeat(500);
+    const advEncoded = encodeCoreCookie(adversarial);
+    expect(advEncoded.length).toBeLessThanOrEqual(CORE_COOKIE_MAX_ENCODED_BYTES);
+    expect(decodeCoreCookie(advEncoded)).not.toBeNull();
+  });
+
+  it('formats and parses cookies safely across HTTP and HTTPS adapters', () => {
+    let jar = '';
+    const httpCookie: CookieStorageLike = {
+      getCookie: () => jar,
+      setCookie: (c) => {
+        jar = c;
+      },
+      isSecure: () => false,
+    };
+    writeCookieValue(CORE_COOKIE_NAME, 'abc123', httpCookie);
+    expect(jar).toBe(`${CORE_COOKIE_NAME}=abc123; Path=/; Max-Age=31536000; SameSite=Lax`);
+    expect(readCookieValue(CORE_COOKIE_NAME, httpCookie)).toBe('abc123');
+
+    const httpsCookie: CookieStorageLike = {
+      getCookie: () => jar,
+      setCookie: (c) => {
+        jar = c;
+      },
+      isSecure: () => true,
+    };
+    writeCookieValue(CORE_COOKIE_NAME, 'xyz789', httpsCookie);
+    expect(jar).toBe(`${CORE_COOKIE_NAME}=xyz789; Path=/; Max-Age=31536000; SameSite=Lax; Secure`);
+    expect(readCookieValue(CORE_COOKIE_NAME, httpsCookie)).toBe('xyz789');
+
+    expect(decodeCoreCookie('')).toBeNull();
+    expect(decodeCoreCookie('%E0%A4%A')).toBeNull();
+    expect(decodeCoreCookie(encodeURIComponent('{"v":99,"p":[]}'))).toBeNull();
+  });
+
+  it('falls back to stripping Pet Pals photos and Pixel Pals snapshots on localStorage QuotaExceededError while keeping full state in IndexedDB', async () => {
+    const map = new Map<string, string>();
+    const quotaStorage: StorageLike = {
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => {
+        const parsed = JSON.parse(value);
+        const hasPhotos = parsed.profiles.dino.petPals.photos.length > 0;
+        const hasSnapshots = Object.keys(parsed.profiles.dino.pixelPals.snapshotsByLevel).length > 0;
+        if (hasPhotos) {
+          const err = new Error('QuotaExceededError');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+        if (hasSnapshots && value.includes('SNAPSHOT_HEAVY')) {
+          const err = new Error('QuotaExceededError');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+        map.set(key, value);
+      },
+    };
+
+    const backup = createMockBackup();
+    const store = new AppStore(quotaStorage, backup.adapter);
+    await store.hydrateFromBackups();
+
+    store.recordSnakeRun('dino', 1, 250, 3, 16);
+    store.savePetPhoto('dino', {
+      id: 'big-pic',
+      petId: 'mochi',
+      station: 'play',
+      dataUrl: `data:image/jpeg;base64,${'P'.repeat(2000)}`,
+      createdAt: 100,
+    });
+
+    // In-memory and IndexedDB retain the photo; localStorage stripped photos and kept stars
+    expect(store.getProfile('dino').petPals.photos).toHaveLength(1);
+    const localAfterPhoto = JSON.parse(map.get('kiddoplay_state_v1')!);
+    expect(localAfterPhoto.profiles.dino.petPals.photos).toEqual([]);
+    expect(localAfterPhoto.profiles.dino.snake.starsByLevel[1]).toBe(3);
+
+    const idbAfterPhoto = JSON.parse(backup.getIdb()!);
+    expect(idbAfterPhoto.profiles.dino.petPals.photos).toHaveLength(1);
+    expect(backup.getCookie()).toBeTruthy();
+
+    // Now add a heavy Pixel Pals snapshot that triggers the second fallback tier
+    store.savePixelPalsSnapshot('dino', {
+      levelId: 1,
+      painted: 'SNAPSHOT_HEAVY',
+      stage: 1,
+      selectedColor: 0,
+      streak: 2,
+      bestStreak: 2,
+      cellPoints: 20,
+      colorClearPoints: 0,
+      sparklePoints: 0,
+      sparkleFound: [],
+      mistakes: 0,
+      magnifierUses: 0,
+      comboMeter: 2,
+      powerUps: [],
+      elapsed: 10,
+      mysteryRevealed: false,
+      rngState: 7,
+    });
+
+    expect(Object.keys(store.getProfile('dino').pixelPals.snapshotsByLevel)).toEqual(['1']);
+    const localAfterSnap = JSON.parse(map.get('kiddoplay_state_v1')!);
+    expect(localAfterSnap.profiles.dino.petPals.photos).toEqual([]);
+    expect(localAfterSnap.profiles.dino.pixelPals.snapshotsByLevel).toEqual({});
+    expect(localAfterSnap.profiles.dino.snake.starsByLevel[1]).toBe(3);
+
+    const idbAfterSnap = JSON.parse(backup.getIdb()!);
+    expect(idbAfterSnap.profiles.dino.petPals.photos).toHaveLength(1);
+    expect(idbAfterSnap.profiles.dino.pixelPals.snapshotsByLevel[1].painted).toBe('SNAPSHOT_HEAVY');
+  });
+
+  it('propagates explicit resetProfile across localStorage, IndexedDB, and Cookie without being undone by hydration', async () => {
+    const seedMem = createMemoryStorage();
+    const seed = new AppStore(seedMem);
+    seed.recordSnakeRun('dino', 1, 200, 3, 16);
+    seed.recordSnakeRun('fox', 1, 300, 3, 16);
+    seed.recordRollRun('fox', 1, 90, 3, 24);
+    const savedJson = seedMem.getItem('kiddoplay_state_v1')!;
+
+    // Reset after hydration completes
+    const mem = createMemoryStorage({ kiddoplay_state_v1: savedJson });
+    const backup = createMockBackup({
+      idb: savedJson,
+      cookie: encodeCoreCookie(seed.getState()),
+    });
+    const store = new AppStore(mem, backup.adapter);
+    await store.hydrateFromBackups();
+
+    store.resetProfile('fox');
+
+    expect(store.getProfile('fox').snake.highestUnlockedLevel).toBe(1);
+    expect(store.getProfile('fox').roll.coinBank).toBe(0);
+    expect(store.getProfile('dino').snake.highestUnlockedLevel).toBe(2);
+
+    const localAfter = JSON.parse(mem.getItem('kiddoplay_state_v1')!);
+    const idbAfter = JSON.parse(backup.getIdb()!);
+    const cookieAfter = decodeCoreCookie(backup.getCookie()!)!;
+    const cookieReloaded = new AppStore(
+      createMemoryStorage(),
+      createMockBackup({ cookie: backup.getCookie() }).adapter
+    );
+    expect(localAfter.profiles.fox.snake.highestUnlockedLevel).toBe(1);
+    expect(idbAfter.profiles.fox.snake.highestUnlockedLevel).toBe(1);
+    expect(cookieAfter.profiles!.fox.snake?.highestUnlockedLevel ?? 1).toBe(1);
+    expect(cookieReloaded.getProfile('fox').snake.highestUnlockedLevel).toBe(1);
+    expect(cookieAfter.profiles!.dino.snake?.highestUnlockedLevel).toBe(2);
+
+    // Calling hydrateFromBackups again must not undo the explicit reset
+    const rehydrated = await store.hydrateFromBackups();
+    expect(rehydrated).toBe(false);
+    expect(store.getProfile('fox').snake.highestUnlockedLevel).toBe(1);
+
+    // Reset invoked before a deferred pre-reset IDB read finishes must also stick
+    const raceMem = createMemoryStorage();
+    const raceBackup = createMockBackup({ idb: savedJson, deferRead: true });
+    const raceStore = new AppStore(raceMem, raceBackup.adapter);
+    raceStore.resetProfile('fox');
+    raceBackup.resolvePendingRead!();
+    const raceRecovered = await raceStore.hydrateFromBackups();
+    expect(raceRecovered).toBe(false);
+    expect(raceStore.getProfile('fox').snake.highestUnlockedLevel).toBe(1);
+  });
+
+  it('gracefully handles missing browser IndexedDB and navigator.storage APIs in Node', async () => {
+    expect(() => requestPersistentStorageOnce()).not.toThrow();
+    await expect(readIdbState()).resolves.toBeNull();
+    await expect(writeIdbState('{"ok":true}')).resolves.toBeUndefined();
+  });
+});

@@ -47,8 +47,24 @@ const CONFETTI_COLORS = [
   '#64DFDF',
 ];
 
-const WEAPON_TYPES: readonly ShotStyleId[] = ['starlight', 'bubble', 'rainbow', 'heart'];
+const WEAPON_TYPES: readonly ShotStyleId[] = [
+  'starlight',
+  'bubble',
+  'rainbow',
+  'heart',
+  'lightning',
+  'boomerang',
+  'firework',
+];
 const UTILITY_POWERUPS: readonly PowerUpKind[] = ['wingmen', 'shield', 'nova', 'magnet'];
+
+function shuffleArray<T>(items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -63,7 +79,16 @@ export class StarPopEngine {
   private nextId = 1;
   private pewSoundCounter = 0;
   private diveCoordinatorTimer = 2.4;
-  private randomDropCooldown = 6.0;
+  private randomDropCooldown = 4.5 + Math.random() * 4.0;
+  private carrierWaveIndices = new Set<number>();
+  private pinataWaveIndex = 1;
+  private weaponDropsSpawned = 0;
+  private utilityDropsSpawned = 0;
+  private minWeaponDropsTarget = 2;
+  private readonly minUtilityDropsTarget = 1;
+  private skyCapsuleTimer = 9 + Math.random() * 8;
+  private skyCapsulesSpawned = 0;
+  private readonly maxSkyCapsules = 2;
 
   constructor(
     stageId: number,
@@ -128,6 +153,7 @@ export class StarPopEngine {
       boss: null,
       pickups: [],
       particles: [],
+      lightningArcs: [],
       novaWaves: [],
       celebrationFriends: [],
       waveIndex: 0,
@@ -147,6 +173,57 @@ export class StarPopEngine {
       starsEarned: 0,
       superPilotBonus: 0,
     };
+
+    this.buildStageDropPlan(stage.waves.length);
+  }
+
+  private buildStageDropPlan(totalWaves: number): void {
+    const waveSlots = shuffleArray(Array.from({ length: totalWaves }, (_, i) => i));
+    const carrierCount =
+      totalWaves >= 5 ? (Math.random() < 0.5 ? 2 : 3) : Math.min(2, totalWaves);
+    this.carrierWaveIndices = new Set(waveSlots.slice(0, carrierCount));
+    this.minWeaponDropsTarget = 2 + Math.floor(Math.random() * 2); // 2 or 3 weapon upgrades before boss
+    this.pinataWaveIndex =
+      totalWaves > 1 ? 1 + Math.floor(Math.random() * (totalWaves - 1)) : 0;
+    this.weaponDropsSpawned = 0;
+    this.utilityDropsSpawned = 0;
+    this.skyCapsulesSpawned = 0;
+    this.skyCapsuleTimer = 9 + Math.random() * 8;
+    this.randomDropCooldown = 4.5 + Math.random() * 4.0;
+  }
+
+  private randomWeaponType(): ShotStyleId {
+    return WEAPON_TYPES[Math.floor(Math.random() * WEAPON_TYPES.length)];
+  }
+
+  private randomUtilityKind(): PowerUpKind {
+    return UTILITY_POWERUPS[Math.floor(Math.random() * UTILITY_POWERUPS.length)];
+  }
+
+  private pickAdaptivePowerUp(
+    prefer?: 'weapon' | 'utility'
+  ): { kind: PowerUpKind; weaponType?: ShotStyleId } {
+    const s = this.state;
+    if (prefer === 'weapon') {
+      return { kind: 'weapon', weaponType: this.randomWeaponType() };
+    }
+    if (prefer === 'utility') {
+      if (!s.toddlerMode && s.hearts < s.maxHearts && Math.random() < 0.4) {
+        return { kind: 'heart' };
+      }
+      return { kind: this.randomUtilityKind() };
+    }
+    if (!s.toddlerMode && s.hearts < s.maxHearts) {
+      const heartChance = s.hearts <= s.maxHearts - 2 ? 0.38 : 0.2;
+      if (Math.random() < heartChance) {
+        return { kind: 'heart' };
+      }
+    }
+    const weaponWeight = s.player.weaponLevel < 4 ? 0.68 : 0.48;
+    if (Math.random() < weaponWeight) {
+      return { kind: 'weapon', weaponType: this.randomWeaponType() };
+    }
+    return { kind: this.randomUtilityKind() };
   }
 
   public setToddlerMode(enabled: boolean): void {
@@ -181,6 +258,10 @@ export class StarPopEngine {
     for (const p of this.state.pickups) {
       p.x = clamp(p.x * ratio, 28, nextWidth - 28);
     }
+    for (const arc of this.state.lightningArcs) {
+      arc.x1 = clamp(arc.x1 * ratio, 0, nextWidth);
+      arc.x2 = clamp(arc.x2 * ratio, 0, nextWidth);
+    }
   }
 
   public step(dt: number, input: StarPopSteerInput): StarPopEngineEvent[] {
@@ -209,14 +290,16 @@ export class StarPopEngine {
     }
 
     this.updatePlayer(safeDt, input, events);
-    this.updatePlayerBullets(safeDt);
+    this.updatePlayerBullets(safeDt, events);
     this.updateEnemyBullets(safeDt);
     this.updateLaserBeams(safeDt, events);
     this.updatePickups(safeDt, events);
     this.updateParticles(safeDt);
+    this.updateLightningArcs(safeDt);
     this.updateNovaWaves(safeDt);
 
     if (s.stagePhase === 'waves') {
+      this.updateSkyCapsules(safeDt);
       this.updateWaveSpawning(safeDt, events);
       this.updateEnemies(safeDt, events);
       this.resolveCombatCollisions(events);
@@ -486,7 +569,7 @@ export class StarPopEngine {
         p.burstRemaining = 0;
         p.fireCooldown = [0.33, 0.32, 0.31, 0.295, 0.28][lv - 1] * fireRateMult;
       }
-    } else {
+    } else if (kind === 'heart') {
       // Homing Hearts: reliable tracking hearts up to Lv 5 SUPER (5 homing + twin center lances)
       const speed = 655;
       const dmgByLv = [1.28, 0.92, 0.76, 0.66, 0.58][lv - 1];
@@ -520,6 +603,106 @@ export class StarPopEngine {
         }
       }
       p.fireCooldown = [0.31, 0.3, 0.29, 0.28, 0.27][lv - 1] * fireRateMult;
+    } else if (kind === 'lightning') {
+      // Chain Lightning: fast electric bolts jumping across nearby targets
+      const speed = 960;
+      const dmgByLv = [1.05, 0.72, 0.7, 0.56, 0.58][lv - 1];
+      const jumpsByLv = [1, 2, 3, 3, 4][lv - 1];
+      const cols =
+        lv === 1
+          ? [0]
+          : lv === 2
+            ? [-14, 14]
+            : lv === 3
+              ? [-18, 18]
+              : lv === 4
+                ? [-22, 0, 22]
+                : [-26, 0, 26];
+      p.recoilOffset = 3.2;
+      cols.forEach((ox, idx) => {
+        pushShot({
+          x: p.x + ox,
+          y: noseY - 4,
+          vx: 0,
+          vy: -speed,
+          radius: lv >= 5 ? 11.2 : 9.8,
+          damage: dmgByLv,
+          chainJumps: jumpsByLv,
+          chainRange: 210,
+          colorIndex: (idx + this.pewSoundCounter) % 3,
+        });
+      });
+      p.fireCooldown = [0.29, 0.28, 0.27, 0.255, 0.24][lv - 1] * fireRateMult;
+    } else if (kind === 'boomerang') {
+      // Moon Boomerang: sweeping curved crescents that pierce multiple enemies
+      const dmgByLv = [1.15, 0.88, 0.72, 0.6, 0.54][lv - 1];
+      const pierceByLv = [2, 2, 3, 3, 4][lv - 1];
+      const curves =
+        lv === 1
+          ? [this.pewSoundCounter % 2 === 0 ? -105 : 105]
+          : lv === 2
+            ? [-125, 125]
+            : lv === 3
+              ? [-145, this.pewSoundCounter % 2 === 0 ? -52 : 52, 145]
+              : lv === 4
+                ? [-160, -82, 82, 160]
+                : [-170, -92, this.pewSoundCounter % 2 === 0 ? -42 : 42, 92, 170];
+      curves.forEach((arc, idx) => {
+        const dir = arc < 0 ? -1 : 1;
+        pushShot({
+          x: p.x + dir * Math.min(20, Math.abs(arc) * 0.14),
+          y: noseY,
+          vx: dir * 240,
+          vy: -840,
+          baseX: p.x,
+          boomerangArc: arc,
+          boomerangInitialVy: -840,
+          spinSpeed: 14 * dir,
+          radius: lv >= 5 ? 13 : 11.8,
+          damage: dmgByLv,
+          pierceLeft: pierceByLv,
+          colorIndex: idx,
+        });
+      });
+      p.fireCooldown = [0.38, 0.37, 0.35, 0.33, 0.31][lv - 1] * fireRateMult;
+    } else {
+      // Firework Rocket: festive rockets bursting into radiating mini star sparks
+      const speed = 690;
+      const dmgByLv = [1.0, 1.25, 0.85, 0.95, 0.92][lv - 1];
+      const shrapnelByLv = [4, 6, 5, 6, 8][lv - 1];
+      const fuseByLv = [0.72, 0.72, 0.7, 0.68, 0.68][lv - 1];
+      const rockets =
+        lv <= 2
+          ? [{ ox: 0, angle: 0 }]
+          : lv === 3
+            ? [
+                { ox: -16, angle: -0.08 },
+                { ox: 16, angle: 0.08 },
+              ]
+            : lv === 4
+              ? [
+                  { ox: -20, angle: -0.1 },
+                  { ox: 20, angle: 0.1 },
+                ]
+              : [
+                  { ox: -26, angle: -0.14 },
+                  { ox: 0, angle: 0 },
+                  { ox: 26, angle: 0.14 },
+                ];
+      rockets.forEach((r, idx) => {
+        pushShot({
+          x: p.x + r.ox,
+          y: noseY - 2,
+          vx: Math.sin(r.angle) * speed,
+          vy: -Math.cos(r.angle) * speed,
+          radius: lv >= 5 ? 12.2 : lv === 2 ? 11.6 : 10.6,
+          damage: dmgByLv,
+          fuseTimer: fuseByLv,
+          fireworkShrapnel: shrapnelByLv,
+          colorIndex: idx,
+        });
+      });
+      p.fireCooldown = [0.38, 0.36, 0.35, 0.33, 0.31][lv - 1] * fireRateMult;
     }
 
     this.pewSoundCounter++;
@@ -553,8 +736,82 @@ export class StarPopEngine {
         homingTurnRate: p.weaponType === 'heart' ? 3.8 : 0,
         colorIndex: side < 0 ? 1 : 2,
         fromWingman: true,
+        ...(p.weaponType === 'lightning' ? { chainJumps: 1, chainRange: 180 } : {}),
+        ...(p.weaponType === 'boomerang' ? { spinSpeed: side * 14 } : {}),
+        ...(p.weaponType === 'firework' ? { fuseTimer: 0.65, fireworkShrapnel: 3 } : {}),
       });
     }
+  }
+
+  private updateSkyCapsules(dt: number): void {
+    const s = this.state;
+    if (this.skyCapsulesSpawned >= this.maxSkyCapsules) return;
+    this.skyCapsuleTimer -= dt;
+    if (this.skyCapsuleTimer <= 0) {
+      this.skyCapsulesSpawned++;
+      this.skyCapsuleTimer = 9 + Math.random() * 8;
+      const x = clamp(s.arenaWidth * (0.16 + Math.random() * 0.68), 44, s.arenaWidth - 44);
+      const preferWeapon =
+        this.skyCapsulesSpawned === this.maxSkyCapsules &&
+        this.weaponDropsSpawned < this.minWeaponDropsTarget;
+      const drop = this.pickAdaptivePowerUp(preferWeapon ? 'weapon' : undefined);
+      this.spawnPowerUpPickup(
+        x,
+        -28,
+        drop.kind,
+        drop.weaponType,
+        (Math.random() - 0.5) * 90,
+        52
+      );
+    }
+  }
+
+  private resolveWaveCarrierPowerUp(
+    wave: WaveDefinition,
+    waveIdx: number
+  ): { kind: PowerUpKind; weaponType?: ShotStyleId } | null {
+    const s = this.state;
+    if (wave.guaranteedPowerUp) {
+      return {
+        kind: wave.guaranteedPowerUp,
+        weaponType:
+          wave.guaranteedPowerUp === 'weapon'
+            ? wave.guaranteedWeaponType ?? this.randomWeaponType()
+            : undefined,
+      };
+    }
+
+    const liveWeaponCarriers = s.enemies.filter((e) => e.dropPowerUp === 'weapon').length;
+    const liveUtilityCarriers = s.enemies.filter(
+      (e) => e.dropPowerUp && e.dropPowerUp !== 'weapon'
+    ).length;
+    const weaponCommitted = this.weaponDropsSpawned + liveWeaponCarriers;
+    const utilityCommitted = this.utilityDropsSpawned + liveUtilityCarriers;
+    const wavesRemainingAfter = s.stage.waves.length - 1 - waveIdx;
+
+    if (wavesRemainingAfter <= 1) {
+      if (weaponCommitted < this.minWeaponDropsTarget) {
+        return this.pickAdaptivePowerUp('weapon');
+      }
+      if (utilityCommitted < this.minUtilityDropsTarget) {
+        return this.pickAdaptivePowerUp('utility');
+      }
+    }
+
+    if (!this.carrierWaveIndices.has(waveIdx)) {
+      return null;
+    }
+
+    if (weaponCommitted < this.minWeaponDropsTarget && s.player.weaponLevel < 4) {
+      return this.pickAdaptivePowerUp('weapon');
+    }
+    if (
+      weaponCommitted >= this.minWeaponDropsTarget &&
+      utilityCommitted < this.minUtilityDropsTarget
+    ) {
+      return this.pickAdaptivePowerUp('utility');
+    }
+    return this.pickAdaptivePowerUp();
   }
 
   private updateWaveSpawning(dt: number, events: StarPopEngineEvent[]): void {
@@ -574,7 +831,7 @@ export class StarPopEngine {
         s.waveDelayTimer -= dt;
         if (s.waveDelayTimer <= 0) {
           const wave = s.stage.waves[s.waveIndex];
-          this.spawnWave(wave);
+          this.spawnWave(wave, s.waveIndex);
           s.waveIndex++;
           s.waveElapsed = 0;
           s.waveDelayTimer = 0.4;
@@ -583,17 +840,28 @@ export class StarPopEngine {
       return;
     }
 
-    // All waves spawned — once cleared, summon this stage's Boss!
+    // All waves spawned — once cleared, summon this stage's Boss (and honor pity budget)!
     if (s.enemies.length === 0) {
+      while (this.weaponDropsSpawned < this.minWeaponDropsTarget) {
+        const dropX = clamp(s.arenaWidth * (0.2 + Math.random() * 0.6), 44, s.arenaWidth - 44);
+        this.spawnPowerUpPickup(dropX, -28, 'weapon', this.randomWeaponType(), (Math.random() - 0.5) * 70, 56);
+      }
+      if (this.utilityDropsSpawned < this.minUtilityDropsTarget) {
+        const dropX = clamp(s.arenaWidth * (0.2 + Math.random() * 0.6), 44, s.arenaWidth - 44);
+        const bossReadyUtilities: PowerUpKind[] = ['shield', 'wingmen', 'magnet'];
+        const kind = bossReadyUtilities[Math.floor(Math.random() * bossReadyUtilities.length)];
+        this.spawnPowerUpPickup(dropX, -28, kind, undefined, (Math.random() - 0.5) * 70, 56);
+      }
       this.spawnBoss(events);
     }
   }
 
-  private spawnWave(wave: WaveDefinition): void {
+  private spawnWave(wave: WaveDefinition, waveIdx = 0): void {
     const s = this.state;
     const w = s.arenaWidth;
     const count = wave.count;
-    const powerUpCarrierIdx = wave.guaranteedPowerUp ? Math.floor(count / 2) : -1;
+    const carrierDrop = this.resolveWaveCarrierPowerUp(wave, waveIdx);
+    const powerUpCarrierIdx = carrierDrop ? Math.floor(Math.random() * count) : -1;
 
     const padX = Math.max(58, w * 0.11);
     const usableW = w - padX * 2;
@@ -602,6 +870,19 @@ export class StarPopEngine {
       const cols = Math.min(7, Math.max(4, Math.ceil(count / 2)));
       const rows = Math.ceil(count / cols);
       const motionMode = wave.formation === 'diving-grid' ? 'diving-grid' : 'grid-hover';
+      const entryStyles = [
+        'left-to-right',
+        'right-to-left',
+        'outside-in',
+        'inside-out',
+        'top-drop',
+        'shuffled',
+      ] as const;
+      const entryStyle = entryStyles[Math.floor(Math.random() * entryStyles.length)];
+      const rippleModes = ['ltr', 'rtl', 'center-out'] as const;
+      const rippleMode = rippleModes[Math.floor(Math.random() * rippleModes.length)];
+      const flipFlanks = Math.random() < 0.5;
+      const shuffledOrder = shuffleArray(Array.from({ length: count }, (_, i) => i));
 
       for (let i = 0; i < count; i++) {
         const row = Math.floor(i / cols);
@@ -611,17 +892,48 @@ export class StarPopEngine {
         const homeX = padX + frac * usableW;
         const homeY = 232 + row * 70;
 
-        // Twin flank curved entry from left and right upper corners (below HUD safe zone)!
-        const fromLeft = col < rowCount / 2;
-        const startX = fromLeft ? -45 : w + 45;
-        const startY = 175 + row * 52;
+        let startX: number;
+        let startY: number;
+        let entryDelay: number;
+        const fromLeftFlank = flipFlanks ? col >= rowCount / 2 : col < rowCount / 2;
+
+        if (entryStyle === 'top-drop') {
+          startX = clamp(homeX + (Math.random() - 0.5) * 90, 20, w - 20);
+          startY = -55 - row * 48;
+          entryDelay = Math.random() * 0.55 + row * 0.14;
+        } else if (entryStyle === 'left-to-right') {
+          startX = -45;
+          startY = 175 + row * 52;
+          entryDelay = col * 0.08 + row * 0.16;
+        } else if (entryStyle === 'right-to-left') {
+          startX = w + 45;
+          startY = 175 + row * 52;
+          entryDelay = (rowCount - 1 - col) * 0.08 + row * 0.16;
+        } else if (entryStyle === 'outside-in') {
+          startX = fromLeftFlank ? -45 : w + 45;
+          startY = 175 + row * 52;
+          entryDelay = Math.min(col, rowCount - 1 - col) * 0.09 + row * 0.16;
+        } else if (entryStyle === 'inside-out') {
+          startX = fromLeftFlank ? -45 : w + 45;
+          startY = 175 + row * 52;
+          entryDelay = Math.abs(col - (rowCount - 1) * 0.5) * 0.12 + row * 0.16;
+        } else {
+          startX = Math.random() < 0.5 ? -45 : w + 45;
+          startY = 165 + row * 52 + (Math.random() - 0.5) * 28;
+          entryDelay = shuffledOrder[i] * 0.07;
+        }
+
         const kind =
           row === 0 && wave.secondaryKind ? wave.secondaryKind : wave.enemyKind;
         const archetype = getEnemyArchetype(kind);
 
-        // Ripple fire staggers column fire timers left-to-right!
+        // Ripple fire direction flips randomly between ltr, rtl, and center-out!
         const fireCooldown = wave.rippleFire
-          ? 1.15 + col * 0.28 + row * 0.45
+          ? rippleMode === 'rtl'
+            ? 1.15 + (rowCount - 1 - col) * 0.28 + row * 0.45
+            : rippleMode === 'center-out'
+              ? 1.15 + Math.abs(col - (rowCount - 1) * 0.5) * 0.34 + row * 0.45
+              : 1.15 + col * 0.28 + row * 0.45
           : 1.2 + (i % 4) * 0.48 + Math.random() * 0.45;
 
         const enemyHp = Math.round(wave.hp * getEnemyHpMultiplier(kind));
@@ -642,7 +954,7 @@ export class StarPopEngine {
           orbitCenterY: 300,
           entryTimer: 0,
           entryDuration: 1.05,
-          entryDelay: col * 0.08 + row * 0.16,
+          entryDelay,
           vx: 0,
           vy: 0,
           radius: kind === 'gummy-tank' || kind === 'crystal-captain' ? 32 : 26,
@@ -662,18 +974,20 @@ export class StarPopEngine {
           burstDelay: 0,
           attackFlash: 0,
           hitFlash: 0,
-          dropPowerUp: i === powerUpCarrierIdx ? wave.guaranteedPowerUp : undefined,
-          dropWeaponType: i === powerUpCarrierIdx ? wave.guaranteedWeaponType : undefined,
+          dropPowerUp: i === powerUpCarrierIdx ? carrierDrop?.kind : undefined,
+          dropWeaponType: i === powerUpCarrierIdx ? carrierDrop?.weaponType : undefined,
         });
       }
     } else if (wave.formation === 'figure-8') {
       const centerX = w * 0.5;
       const centerY = 305;
+      const figDir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+      const startFlip = Math.random() < 0.5 ? 1 : 0;
       for (let i = 0; i < count; i++) {
         const kind = i % 3 === 0 && wave.secondaryKind ? wave.secondaryKind : wave.enemyKind;
         const archetype = getEnemyArchetype(kind);
-        const startX = i % 2 === 0 ? -40 : w + 40;
-        const startY = 210;
+        const startX = (i + startFlip) % 2 === 0 ? -40 : w + 40;
+        const startY = 210 + (Math.random() - 0.5) * 32;
         const enemyHp = Math.round(wave.hp * getEnemyHpMultiplier(kind));
         s.enemies.push({
           id: this.nextId++,
@@ -690,6 +1004,7 @@ export class StarPopEngine {
           orbitRadius: Math.min(230, w * 0.37),
           orbitCenterX: centerX,
           orbitCenterY: centerY,
+          orbitDir: figDir,
           entryTimer: 0,
           entryDuration: 0.9,
           entryDelay: i * 0.11,
@@ -712,8 +1027,8 @@ export class StarPopEngine {
           burstDelay: 0,
           attackFlash: 0,
           hitFlash: 0,
-          dropPowerUp: i === powerUpCarrierIdx ? wave.guaranteedPowerUp : undefined,
-          dropWeaponType: i === powerUpCarrierIdx ? wave.guaranteedWeaponType : undefined,
+          dropPowerUp: i === powerUpCarrierIdx ? carrierDrop?.kind : undefined,
+          dropWeaponType: i === powerUpCarrierIdx ? carrierDrop?.weaponType : undefined,
         });
       }
     } else if (wave.formation === 'carousel' || wave.formation === 'captain-escort') {
@@ -721,6 +1036,13 @@ export class StarPopEngine {
       const centerX = w * 0.5;
       const centerY = 325;
       const orbitR = isCaptainWave ? Math.min(130, w * 0.23) : Math.min(155, w * 0.26);
+      const orbitDir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+      const escortCount = Math.max(6, count - 1);
+      // Randomly place the carrier on either the captain (slot 0) OR a random escort (1..escortCount)!
+      const carrierSlot = carrierDrop ? Math.floor(Math.random() * (1 + escortCount)) : -1;
+      const capEntryPick = Math.random();
+      const capStartX = capEntryPick < 0.34 ? -45 : capEntryPick < 0.67 ? w + 45 : centerX;
+      const capStartY = capEntryPick < 0.67 ? 200 : -50;
 
       // Center Captain (or center star enemy)
       const capKind = wave.enemyKind;
@@ -734,16 +1056,17 @@ export class StarPopEngine {
         archetype: capArch,
         motionMode: 'grid-hover',
         isCaptain: isCaptainWave,
-        x: centerX,
-        y: -50,
-        startX: centerX,
-        startY: -50,
+        x: capStartX,
+        y: capStartY,
+        startX: capStartX,
+        startY: capStartY,
         homeX: centerX,
         homeY: centerY,
         orbitAngle: 0,
         orbitRadius: 0,
         orbitCenterX: centerX,
         orbitCenterY: centerY,
+        orbitDir,
         entryTimer: 0,
         entryDuration: 1.0,
         entryDelay: 0,
@@ -766,19 +1089,20 @@ export class StarPopEngine {
         burstDelay: 0,
         attackFlash: 0,
         hitFlash: 0,
-        dropPowerUp: wave.guaranteedPowerUp,
-        dropWeaponType: wave.guaranteedWeaponType,
+        dropPowerUp: carrierSlot === 0 ? carrierDrop?.kind : undefined,
+        dropWeaponType: carrierSlot === 0 ? carrierDrop?.weaponType : undefined,
       });
 
       // Orbiting Escort Ring!
-      const escortCount = Math.max(6, count - 1);
       const escortKind = wave.secondaryKind ?? wave.enemyKind;
       const escortArch = getEnemyArchetype(escortKind);
+      const escortFlip = Math.random() < 0.5 ? 1 : 0;
       for (let i = 0; i < escortCount; i++) {
         const ang = (i / escortCount) * Math.PI * 2;
-        const startX = i % 2 === 0 ? -40 : w + 40;
+        const startX = (i + escortFlip) % 2 === 0 ? -40 : w + 40;
         const startY = 225;
         const escortHp = Math.round(wave.hp * getEnemyHpMultiplier(escortKind));
+        const isEscortCarrier = carrierSlot === i + 1;
         s.enemies.push({
           id: this.nextId++,
           kind: escortKind,
@@ -794,6 +1118,7 @@ export class StarPopEngine {
           orbitRadius: orbitR,
           orbitCenterX: centerX,
           orbitCenterY: centerY,
+          orbitDir,
           entryTimer: 0,
           entryDuration: 1.0,
           entryDelay: 0.12 + i * 0.08,
@@ -816,16 +1141,22 @@ export class StarPopEngine {
           burstDelay: 0,
           attackFlash: 0,
           hitFlash: 0,
+          dropPowerUp: isEscortCarrier ? carrierDrop?.kind : undefined,
+          dropWeaponType: isEscortCarrier ? carrierDrop?.weaponType : undefined,
         });
       }
     } else {
       // cross-sweep: Twin diagonal swooping squadrons crossing from top-left & top-right!
       const half = Math.ceil(count / 2);
+      const swapSides = Math.random() < 0.5;
+      const leadDelay = swapSides ? 0.18 : 0;
+      const laneOffsets = [0, 34, 62];
+      const baseOffset = laneOffsets[Math.floor(Math.random() * laneOffsets.length)];
       for (let i = 0; i < count; i++) {
-        const fromLeft = i < half;
-        const idxInSide = fromLeft ? i : i - half;
+        const fromLeft = swapSides ? i >= half : i < half;
+        const idxInSide = i < half ? i : i - half;
         const startX = fromLeft ? -36 : w + 36;
-        const startY = 188 + (idxInSide % 2) * 38;
+        const startY = 176 + ((idxInSide + (swapSides ? 1 : 0)) % 2) * 38 + baseOffset * 0.35;
         const vx = (fromLeft ? 1 : -1) * (wave.speed * 1.45);
         const vy = wave.speed * 0.72;
         const kind = wave.enemyKind;
@@ -847,7 +1178,7 @@ export class StarPopEngine {
           orbitCenterY: 280,
           entryTimer: 0,
           entryDuration: 0.1,
-          entryDelay: idxInSide * 0.24,
+          entryDelay: idxInSide * 0.24 + (fromLeft ? 0 : leadDelay),
           vx,
           vy,
           radius: 26,
@@ -867,43 +1198,51 @@ export class StarPopEngine {
           burstDelay: 0,
           attackFlash: 0,
           hitFlash: 0,
-          dropPowerUp: i === powerUpCarrierIdx ? wave.guaranteedPowerUp : undefined,
-          dropWeaponType: i === powerUpCarrierIdx ? wave.guaranteedWeaponType : undefined,
+          dropPowerUp: i === powerUpCarrierIdx ? carrierDrop?.kind : undefined,
+          dropWeaponType: i === powerUpCarrierIdx ? carrierDrop?.weaponType : undefined,
         });
       }
     }
 
-    if (wave.includesBonusPinata) {
-      const dropHeart = !s.toddlerMode && s.hearts < s.maxHearts;
+    if (wave.includesBonusPinata || waveIdx === this.pinataWaveIndex) {
+      const pinataHomeX = clamp(w * (0.18 + Math.random() * 0.64), 64, w - 64);
+      const sidePick = Math.random();
+      const pinataStartX =
+        sidePick < 0.34 ? -50 : sidePick < 0.67 ? w + 50 : pinataHomeX;
+      const pinataStartY = sidePick < 0.67 ? 140 : -70;
+      const pinataDrop =
+        !s.toddlerMode && s.hearts < s.maxHearts && Math.random() < 0.7
+          ? { kind: 'heart' as PowerUpKind, weaponType: undefined }
+          : this.pickAdaptivePowerUp();
       const pinataHp = Math.round(wave.hp * getEnemyHpMultiplier('bonus-pinata'));
       s.enemies.push({
         id: this.nextId++,
         kind: 'bonus-pinata',
         archetype: 'none',
         motionMode: 'grid-hover',
-        x: w * 0.5,
-        y: -70,
-        startX: w * 0.5,
-        startY: -70,
-        homeX: w * 0.5,
-        homeY: 258,
+        x: pinataStartX,
+        y: pinataStartY,
+        startX: pinataStartX,
+        startY: pinataStartY,
+        homeX: pinataHomeX,
+        homeY: 235 + Math.random() * 55,
         orbitAngle: 0,
         orbitRadius: 0,
-        orbitCenterX: w * 0.5,
+        orbitCenterX: pinataHomeX,
         orbitCenterY: 258,
         entryTimer: 0,
         entryDuration: 1.1,
-        entryDelay: 0.4,
+        entryDelay: 0.35 + Math.random() * 0.35,
         vx: 0,
         vy: 0,
         radius: 38,
         hp: pinataHp,
         maxHp: pinataHp,
         age: 0,
-        phase: 0.4,
+        phase: Math.random() * Math.PI * 2,
         diveState: 'none',
         diveTimer: 0,
-        diveTargetX: w * 0.5,
+        diveTargetX: pinataHomeX,
         shoots: false,
         fireCooldown: 99,
         fireInterval: 99,
@@ -913,9 +1252,8 @@ export class StarPopEngine {
         burstDelay: 0,
         attackFlash: 0,
         hitFlash: 0,
-        dropPowerUp: dropHeart
-          ? 'heart'
-          : UTILITY_POWERUPS[(s.stage.id + s.waveIndex) % UTILITY_POWERUPS.length],
+        dropPowerUp: pinataDrop.kind,
+        dropWeaponType: pinataDrop.weaponType,
       });
     }
   }
@@ -949,7 +1287,7 @@ export class StarPopEngine {
       hitFlash: 0,
       mood: 'happy',
       moodTimer: 0,
-      dropHelperCooldown: 13.5,
+      dropHelperCooldown: 8.5 + Math.random() * 6.5,
     };
 
     events.push({ type: 'boss_enter', isGiant: def.isGiant, name: def.name });
@@ -1047,7 +1385,7 @@ export class StarPopEngine {
       } else {
         // Choreographed in-formation movement!
         if (e.motionMode === 'carousel') {
-          e.orbitAngle += dt * 1.15;
+          e.orbitAngle += dt * 1.15 * (e.orbitDir ?? 1);
           e.orbitCenterX = s.arenaWidth * 0.5 + globalSwayX * 0.7;
           e.x = clamp(
             e.orbitCenterX + Math.cos(e.orbitAngle) * e.orbitRadius,
@@ -1056,7 +1394,7 @@ export class StarPopEngine {
           );
           e.y = e.orbitCenterY + Math.sin(e.orbitAngle) * (e.orbitRadius * 0.64);
         } else if (e.motionMode === 'figure-8') {
-          const theta = e.age * 1.15 + e.phase;
+          const theta = e.age * 1.15 * (e.orbitDir ?? 1) + e.phase;
           e.x = clamp(
             e.orbitCenterX + Math.sin(theta) * e.orbitRadius,
             36,
@@ -1283,16 +1621,13 @@ export class StarPopEngine {
 
     b.dropHelperCooldown -= dt;
     if (b.dropHelperCooldown <= 0) {
-      b.dropHelperCooldown = 11.0;
-      const dropX = clamp(s.arenaWidth * (0.22 + Math.random() * 0.56), 60, s.arenaWidth - 60);
+      b.dropHelperCooldown = 8.5 + Math.random() * 6.5;
+      const dropX = clamp(s.arenaWidth * (0.16 + Math.random() * 0.68), 60, s.arenaWidth - 60);
       if (!s.toddlerMode && s.hearts <= s.maxHearts - 2 && Math.random() < 0.55) {
         this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, 'heart');
-      } else if (s.player.weaponLevel < 4 && Math.random() < 0.58) {
-        const wType = WEAPON_TYPES[Math.floor(b.age + s.stage.id) % WEAPON_TYPES.length];
-        this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, 'weapon', wType);
       } else {
-        const util = UTILITY_POWERUPS[Math.floor(b.age) % UTILITY_POWERUPS.length];
-        this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, util);
+        const drop = this.pickAdaptivePowerUp();
+        this.spawnPowerUpPickup(dropX, b.y + b.def.radius * 0.4, drop.kind, drop.weaponType);
       }
     }
 
@@ -1585,12 +1920,44 @@ export class StarPopEngine {
     });
   }
 
-  private updatePlayerBullets(dt: number): void {
+  private updatePlayerBullets(dt: number, events: StarPopEngineEvent[]): void {
     const s = this.state;
     const keep: PlayerBullet[] = [];
+    const toDetonate: PlayerBullet[] = [];
 
     for (const b of s.playerBullets) {
       b.age += dt;
+
+      if (b.kind === 'firework' && b.isShrapnel) {
+        if (b.fuseTimer !== undefined) {
+          b.fuseTimer -= dt;
+          if (b.fuseTimer <= 0) continue;
+        }
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        if (b.y > -40 && b.y < s.arenaHeight + 40 && b.x > -40 && b.x < s.arenaWidth + 40) {
+          keep.push(b);
+        }
+        continue;
+      }
+
+      if (b.boomerangArc !== undefined && b.boomerangInitialVy !== undefined) {
+        const prevX = b.x;
+        b.vy = Math.min(520, b.boomerangInitialVy + 620 * b.age);
+        b.x = b.baseX + Math.sin(b.age * 2.95) * b.boomerangArc;
+        b.vx = (b.x - prevX) / dt;
+        b.y += b.vy * dt;
+        if (
+          b.age <= 3.2 &&
+          b.y > -110 &&
+          b.y < s.arenaHeight + 60 &&
+          b.x > -140 &&
+          b.x < s.arenaWidth + 140
+        ) {
+          keep.push(b);
+        }
+        continue;
+      }
 
       if (b.homingTurnRate > 0) {
         let targetX: number | null = null;
@@ -1636,12 +2003,42 @@ export class StarPopEngine {
         b.y += b.vy * dt;
       }
 
+      if (b.kind === 'firework' && !b.isShrapnel) {
+        if (s.particles.length < 170 && Math.random() < dt * 16) {
+          const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * 0.7;
+          const spd = 45 + Math.random() * 55;
+          s.particles.push({
+            x: b.x,
+            y: b.y + 6,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            radius: 3 + Math.random() * 2,
+            color: Math.random() < 0.5 ? '#FFD93D' : '#FF8FAB',
+            shape: 'circle',
+            life: 0.22,
+            maxLife: 0.22,
+            rotation: 0,
+            vRot: 0,
+          });
+        }
+        if (b.fuseTimer !== undefined) {
+          b.fuseTimer -= dt;
+        }
+        if ((b.fuseTimer !== undefined && b.fuseTimer <= 0) || b.y <= 185) {
+          toDetonate.push(b);
+          continue;
+        }
+      }
+
       if (b.y > -40 && b.y < s.arenaHeight + 40 && b.x > -40 && b.x < s.arenaWidth + 40) {
         keep.push(b);
       }
     }
 
     s.playerBullets = keep;
+    for (const fw of toDetonate) {
+      this.detonateFirework(fw, undefined, events);
+    }
   }
 
   private updateEnemyBullets(dt: number): void {
@@ -1696,6 +2093,7 @@ export class StarPopEngine {
 
     // 1. Player bullets vs enemies & boss
     const survivingBullets: PlayerBullet[] = [];
+    const newShrapnel: Array<{ bullet: PlayerBullet; skipId?: number }> = [];
     for (const b of s.playerBullets) {
       let consumed = false;
 
@@ -1704,12 +2102,15 @@ export class StarPopEngine {
         if (e.entryDelay > 0 || b.hitIds?.includes(e.id)) continue;
         const dist = Math.hypot(b.x - e.x, b.y - e.y);
         if (dist <= b.radius + e.radius) {
+          const hitId = e.id;
+          const hitX = e.x;
+          const hitY = e.y;
           e.hp -= b.damage;
           e.hitFlash = 0.12;
           this.spawnHitSpark(b.x, b.y, '#FFF3B0');
 
           if (b.splashRadius > 0) {
-            this.applySplashDamage(b.x, b.y, b.splashRadius, e.id, b.damage * 0.45, events);
+            this.applySplashDamage(b.x, b.y, b.splashRadius, hitId, b.damage * 0.45, events);
           }
 
           if (e.hp <= 0) {
@@ -1717,9 +2118,29 @@ export class StarPopEngine {
             s.enemies.splice(i, 1);
           }
 
+          if (b.kind === 'firework' && !b.isShrapnel) {
+            newShrapnel.push({ bullet: b, skipId: hitId });
+            consumed = true;
+            break;
+          }
+
+          if (b.kind === 'lightning' && (b.chainJumps ?? 0) > 0) {
+            this.triggerChainLightning(
+              hitId,
+              hitX,
+              hitY,
+              b.chainJumps ?? 1,
+              b.chainRange ?? 210,
+              b.damage * 0.65,
+              events
+            );
+            consumed = true;
+            break;
+          }
+
           if (b.pierceLeft > 0) {
             b.pierceLeft--;
-            b.hitIds = [...(b.hitIds ?? []), e.id];
+            b.hitIds = [...(b.hitIds ?? []), hitId];
           } else {
             consumed = true;
             break;
@@ -1727,7 +2148,7 @@ export class StarPopEngine {
         }
       }
 
-      if (!consumed && s.boss && !s.boss.entering) {
+      if (!consumed && s.boss && !s.boss.entering && !b.hitIds?.includes(-1)) {
         const boss = s.boss;
         const dist = Math.hypot(b.x - boss.x, b.y - boss.y);
         if (dist <= b.radius + boss.def.radius * 0.92) {
@@ -1737,10 +2158,31 @@ export class StarPopEngine {
             boss.mood = 'oops';
             boss.moodTimer = 0.22;
           }
-          consumed = true;
           this.spawnHitSpark(b.x, b.y, '#FFD93D');
           this.addFeverCharge(0.45, events);
           events.push({ type: 'boss_hit' });
+
+          if (b.kind === 'firework' && !b.isShrapnel) {
+            newShrapnel.push({ bullet: b, skipId: -1 });
+            consumed = true;
+          } else if (b.kind === 'lightning' && (b.chainJumps ?? 0) > 0) {
+            this.triggerBossChainLightning(
+              boss,
+              b.x,
+              b.y,
+              b.chainJumps ?? 1,
+              b.chainRange ?? 240,
+              b.damage * 0.65,
+              b.damage * 0.28,
+              events
+            );
+            consumed = true;
+          } else if (b.kind === 'boomerang' && b.pierceLeft > 0) {
+            b.pierceLeft--;
+            b.hitIds = [...(b.hitIds ?? []), -1];
+          } else {
+            consumed = true;
+          }
 
           if (boss.hp <= 0) {
             this.popBoss(boss, events);
@@ -1753,6 +2195,9 @@ export class StarPopEngine {
       }
     }
     s.playerBullets = survivingBullets;
+    for (const item of newShrapnel) {
+      this.detonateFirework(item.bullet, item.skipId, events);
+    }
 
     // 2. Enemy bullets vs player (Tight Core Hitbox + Graze Sparkle!)
     const survivingEnemyBullets = [];
@@ -1829,6 +2274,169 @@ export class StarPopEngine {
           this.triggerPlayerHit(events);
         }
       }
+    }
+  }
+
+  private triggerChainLightning(
+    sourceId: number,
+    startX: number,
+    startY: number,
+    maxJumps: number,
+    chainRange: number,
+    chainDamage: number,
+    events: StarPopEngineEvent[]
+  ): void {
+    const s = this.state;
+    const visited = new Set<number>([sourceId]);
+    let curX = startX;
+    let curY = startY;
+
+    for (let jump = 0; jump < maxJumps; jump++) {
+      let bestIdx = -1;
+      let bestDist = chainRange;
+      for (let i = 0; i < s.enemies.length; i++) {
+        const candidate = s.enemies[i];
+        if (candidate.entryDelay > 0 || visited.has(candidate.id)) continue;
+        const d = Math.hypot(candidate.x - curX, candidate.y - curY);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx === -1) break;
+
+      const target = s.enemies[bestIdx];
+      visited.add(target.id);
+      s.lightningArcs.push({
+        x1: curX,
+        y1: curY,
+        x2: target.x,
+        y2: target.y,
+        color: jump % 2 === 0 ? '#48CAE4' : '#FFE66D',
+        life: 0.22,
+        maxLife: 0.22,
+        seed: this.nextId++,
+      });
+
+      curX = target.x;
+      curY = target.y;
+      target.hp -= chainDamage;
+      target.hitFlash = 0.14;
+      this.spawnHitSpark(target.x, target.y, '#90E0EF');
+
+      if (target.hp <= 0) {
+        this.popEnemy(target, events);
+        s.enemies.splice(bestIdx, 1);
+      }
+    }
+  }
+
+  private triggerBossChainLightning(
+    boss: BossEntity,
+    hitX: number,
+    hitY: number,
+    maxJumps: number,
+    chainRange: number,
+    chainDamage: number,
+    bonusBossDamage: number,
+    events: StarPopEngineEvent[]
+  ): void {
+    const s = this.state;
+    const hasNearbyAdds = s.enemies.some(
+      (e) => e.entryDelay <= 0 && Math.hypot(e.x - hitX, e.y - hitY) <= chainRange
+    );
+    if (hasNearbyAdds) {
+      this.triggerChainLightning(-1, hitX, hitY, maxJumps, chainRange, chainDamage, events);
+      return;
+    }
+
+    // Bonus crackling arc zaps around the boss body when no adds are nearby
+    boss.hp -= bonusBossDamage;
+    const sparkCount = Math.min(2, Math.max(1, maxJumps));
+    for (let i = 0; i < sparkCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = boss.def.radius * (0.6 + Math.random() * 0.35);
+      s.lightningArcs.push({
+        x1: hitX,
+        y1: hitY,
+        x2: boss.x + Math.cos(ang) * r,
+        y2: boss.y + Math.sin(ang) * r,
+        color: i % 2 === 0 ? '#48CAE4' : '#FFE66D',
+        life: 0.22,
+        maxLife: 0.22,
+        seed: this.nextId++,
+      });
+    }
+  }
+
+  private detonateFirework(
+    rocket: PlayerBullet,
+    skipEnemyId: number | undefined,
+    _events: StarPopEngineEvent[]
+  ): void {
+    const s = this.state;
+    const count = rocket.fireworkShrapnel ?? 6;
+    const sparkSpeed = 420;
+    const sparkDamage = Math.max(0.32, rocket.damage * 0.48);
+
+    s.particles.push({
+      x: rocket.x,
+      y: rocket.y,
+      vx: 0,
+      vy: 0,
+      radius: 16,
+      color: '#FFD93D',
+      shape: 'ring',
+      life: 0.3,
+      maxLife: 0.3,
+      rotation: 0,
+      vRot: 0,
+    });
+
+    const room = Math.max(0, 190 - s.particles.length);
+    const burstCount = Math.min(8, room);
+    for (let i = 0; i < burstCount; i++) {
+      const ang = (i / Math.max(1, burstCount)) * Math.PI * 2 + Math.random() * 0.35;
+      const spd = 90 + Math.random() * 110;
+      s.particles.push({
+        x: rocket.x,
+        y: rocket.y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        radius: 4 + Math.random() * 3,
+        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        shape: i % 2 === 0 ? 'star' : 'confetti',
+        life: 0.38 + Math.random() * 0.16,
+        maxLife: 0.54,
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 10,
+      });
+    }
+
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const ang = baseAngle + (i / count) * Math.PI * 2;
+      s.playerBullets.push({
+        id: this.nextId++,
+        kind: 'firework',
+        x: rocket.x,
+        y: rocket.y,
+        baseX: rocket.x,
+        vx: Math.cos(ang) * sparkSpeed,
+        vy: Math.sin(ang) * sparkSpeed,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 7.5,
+        damage: sparkDamage,
+        pierceLeft: 0,
+        splashRadius: 0,
+        homingTurnRate: 0,
+        colorIndex: i % 3,
+        isShrapnel: true,
+        fuseTimer: 0.42,
+        hitIds: skipEnemyId !== undefined ? [skipEnemyId] : undefined,
+      });
     }
   }
 
@@ -1915,15 +2523,10 @@ export class StarPopEngine {
 
     if (e.dropPowerUp) {
       this.spawnPowerUpPickup(e.x, e.y, e.dropPowerUp, e.dropWeaponType);
-    } else if (!isBonus && this.randomDropCooldown <= 0 && Math.random() < 0.065) {
-      this.randomDropCooldown = 9.5;
-      if (Math.random() < 0.55) {
-        const wType = WEAPON_TYPES[Math.floor(Math.random() * WEAPON_TYPES.length)];
-        this.spawnPowerUpPickup(e.x, e.y, 'weapon', wType);
-      } else {
-        const kind = UTILITY_POWERUPS[Math.floor(Math.random() * UTILITY_POWERUPS.length)];
-        this.spawnPowerUpPickup(e.x, e.y, kind);
-      }
+    } else if (!isBonus && this.randomDropCooldown <= 0 && Math.random() < 0.13) {
+      this.randomDropCooldown = 4.5 + Math.random() * 4.0;
+      const drop = this.pickAdaptivePowerUp();
+      this.spawnPowerUpPickup(e.x, e.y, drop.kind, drop.weaponType);
     }
 
     this.addFeverCharge(isBonus ? 9 : 3.5, events);
@@ -2054,20 +2657,25 @@ export class StarPopEngine {
     x: number,
     y: number,
     kind: PowerUpKind,
-    weaponType?: ShotStyleId
+    weaponType?: ShotStyleId,
+    initialVx?: number,
+    initialVy?: number
   ): void {
     const resolvedWeapon =
-      kind === 'weapon'
-        ? weaponType ?? WEAPON_TYPES[Math.floor(Math.random() * WEAPON_TYPES.length)]
-        : undefined;
+      kind === 'weapon' ? weaponType ?? this.randomWeaponType() : undefined;
+    if (kind === 'weapon') {
+      this.weaponDropsSpawned++;
+    } else {
+      this.utilityDropsSpawned++;
+    }
     this.state.pickups.push({
       id: this.nextId++,
       kind,
       weaponType: resolvedWeapon,
       x,
       y,
-      vx: (Math.random() - 0.5) * 45,
-      vy: 68,
+      vx: initialVx ?? (Math.random() - 0.5) * 45,
+      vy: initialVy ?? 68,
       radius: 26,
       value: 80,
       age: 0,
@@ -2293,6 +2901,17 @@ export class StarPopEngine {
       keep.push(pt);
     }
     this.state.particles = keep;
+  }
+
+  private updateLightningArcs(dt: number): void {
+    const keep = [];
+    for (const arc of this.state.lightningArcs) {
+      arc.life -= dt;
+      if (arc.life > 0) {
+        keep.push(arc);
+      }
+    }
+    this.state.lightningArcs = keep;
   }
 
   private updateNovaWaves(dt: number): void {

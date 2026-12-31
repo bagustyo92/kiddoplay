@@ -75,5 +75,16 @@ iOS Safari requires HTTPS to cache a PWA offline:
 4. Tap **Share → Add to Home Screen** (it installs full-screen with the KiddoPlay icon and works 100% offline!).
 5. Optional tip: Enable iPad **Guided Access** (triple-click the side button) so little fingers stay happily inside KiddoPlay.
 
+## Usage Analytics (GA4)
+
+Anonymous play events go to GA4. Code lives in `src/core/analytics/`.
+
+- **Setup:** set the GitHub Actions secret `VITE_GA_MEASUREMENT_ID`. Without it, analytics stays off. The ID is still visible in the browser, as with any GA4 site.
+- **Where it runs:** only on `bagustyo92.github.io`. On localhost, add `?analytics_debug=1` to send events to GA4 DebugView.
+- **Exclude your own device:** open the site once with `?analytics_ignore=1`. Undo with `?analytics_ignore=0`.
+- **Offline:** up to 500 events are kept in IndexedDB for 30 days and sent when the connection returns. GA4 dates them by send time; the real date is in `offline_recorded_date`.
+- **Playtime:** `active_duration_sec` pauses in the background and in Parent settings, and counts at most 60 seconds between taps.
+- **New event parameters** must also be registered in GA4 under Admin > Custom definitions, or reports will not show them.
+
 ## Adding Mini-Game #2, #3...
 Create a new folder under `src/games/<your-game>/` exporting a `MiniGameDefinition` and append it to `MINI_GAMES` in `src/core/registry.ts`. Give it its own `icons.ts` and `styles.css` (import the stylesheet in `src/styles/main.css`), put its id on a shelf in `src/ui/categories.ts`, and follow [DESIGN.md](DESIGN.md).

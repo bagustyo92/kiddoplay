@@ -59,6 +59,14 @@ import type {
   TinyTurboDifficulty,
   TinyTurboProgress,
 } from './types';
+import {
+  createBrowserBackupAdapter,
+  decodeCoreCookie,
+  encodeCoreCookie,
+  type StorageBackupAdapter,
+} from './storageBackup';
+
+export type { StorageBackupAdapter } from './storageBackup';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
 const CURRENT_VERSION = 18;
@@ -2295,40 +2303,481 @@ function sanitizeState(raw: unknown): AppStorageState {
   };
 }
 
+function sumNumberMap(map: Record<number, number>): number {
+  let total = 0;
+  for (const val of Object.values(map)) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      total += val;
+    }
+  }
+  return total;
+}
+
+function sumNumberRecord(map: Record<string, number>): number {
+  let total = 0;
+  for (const val of Object.values(map)) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+      total += val;
+    }
+  }
+  return total;
+}
+
+function sumUnlockedAboveOne(map: Record<string | number, number>): number {
+  let total = 0;
+  for (const val of Object.values(map)) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 1) {
+      total += Math.floor(val) - 1;
+    }
+  }
+  return total;
+}
+
+function sumAnsweredStats(map: Record<string, { answered: number }>): number {
+  let total = 0;
+  for (const entry of Object.values(map)) {
+    if (entry && typeof entry.answered === 'number' && Number.isFinite(entry.answered) && entry.answered > 0) {
+      total += Math.floor(entry.answered);
+    }
+  }
+  return total;
+}
+
+function countObjectKeys(obj: object): number {
+  return Object.keys(obj).length;
+}
+
+function computeScoreMapWeight(map: Record<number, number>): number {
+  const count = countObjectKeys(map);
+  if (count === 0) return 0;
+  return count * 5 + Math.min(500, Math.floor(sumNumberMap(map) / 100));
+}
+
+function computeProfileProgressScore(profile: ProfileData, includeMedia: boolean): number {
+  let score = 0;
+
+  // Snake Journey
+  score += Math.max(0, profile.snake.highestUnlockedLevel - 1) * 100;
+  score += sumNumberMap(profile.snake.starsByLevel) * 50;
+  score += computeScoreMapWeight(profile.snake.highScoresByLevel);
+
+  // Bouncy Roll
+  score += Math.max(0, profile.roll.highestUnlockedLevel - 1) * 100;
+  score += sumNumberMap(profile.roll.starsByLevel) * 50;
+  score += computeScoreMapWeight(profile.roll.highScoresByLevel);
+  score += Math.max(profile.roll.coinBank, profile.roll.totalCoinsEarned);
+  score += Math.max(0, profile.roll.unlockedSkinIds.length - DEFAULT_ROLL_UNLOCKED_SKINS.length) * 20;
+
+  // Star Pop
+  score += Math.max(0, profile.starPop.highestUnlockedLevel - 1) * 100;
+  score += sumNumberMap(profile.starPop.starsByLevel) * 50;
+  score += computeScoreMapWeight(profile.starPop.highScoresByLevel);
+
+  // Jelly Blocks
+  score += (profile.jellyBlocks.starsFalling + profile.jellyBlocks.starsPlacement) * 50;
+  score += profile.jellyBlocks.bestScoreFalling > 0 ? 10 : 0;
+  score += profile.jellyBlocks.bestScorePlacement > 0 ? 10 : 0;
+  score += Math.min(
+    1000,
+    Math.floor((profile.jellyBlocks.bestScoreFalling + profile.jellyBlocks.bestScorePlacement) / 10)
+  );
+
+  // Tiny Turbo
+  score += Math.max(0, profile.turbo.highestUnlockedLevel - 1) * 100;
+  score += sumNumberMap(profile.turbo.starsByLevel) * 50;
+  score += computeScoreMapWeight(profile.turbo.highScoresByLevel);
+  score += Math.max(profile.turbo.coinBank, profile.turbo.totalCoinsEarned);
+  score += Math.max(0, profile.turbo.unlockedCarIds.length - DEFAULT_TURBO_UNLOCKED_CARS.length) * 20;
+
+  // Math Play
+  score += sumUnlockedAboveOne(profile.mathPlay.unlockedStageByWorld) * 100;
+  score += sumNumberMap(profile.mathPlay.starsByStage) * 50;
+  score += profile.mathPlay.totalEggsHatched * 15;
+  score += Math.max(0, profile.mathPlay.unlockedStickerIds.length - DEFAULT_MATH_STARTER_STICKERS.length) * 20;
+  score += profile.mathPlay.stickerPlacements.length * 5;
+  score += sumAnsweredStats(profile.mathPlay.statsBySkill);
+
+  // Maze Tales
+  score += sumUnlockedAboveOne(profile.mazeTales.unlockedEpisodeByChapter) * 100;
+  score += sumNumberMap(profile.mazeTales.starsByLevel) * 50;
+  score += profile.mazeTales.unlockedHatIds.length * 20;
+
+  // Pixel Pals
+  score += Math.max(0, profile.pixelPals.highestUnlockedLevel - 1) * 100;
+  score += sumNumberMap(profile.pixelPals.starsByLevel) * 50;
+  score += computeScoreMapWeight(profile.pixelPals.bestScoreByLevel);
+  score += Math.max(0, profile.pixelPals.unlockedEffectIds.length - 1) * 20;
+  if (includeMedia) {
+    score += countObjectKeys(profile.pixelPals.snapshotsByLevel) * 5;
+  }
+
+  // Magic Trace
+  score += profile.magicTrace.completedSheetIds.length * 25;
+  score += profile.magicTrace.totalCompletions * 15;
+  score += Math.max(0, profile.magicTrace.unlockedBrushIds.length - 1) * 20;
+  score += Math.max(0, profile.magicTrace.unlockedGuideIds.length - 1) * 20;
+
+  // Logic Land
+  score += sumUnlockedAboveOne(profile.logicLand.unlockedStageByWorld) * 100;
+  score += sumNumberMap(profile.logicLand.starsByStage) * 50;
+  score += profile.logicLand.totalStagesCompleted * 15;
+  score += profile.logicLand.mixCompletedCount * 15;
+  score += profile.logicLand.bestFirstTryStreak * 2;
+  score += Math.max(0, profile.logicLand.unlockedToyIds.length - DEFAULT_LOGIC_STARTER_TOYS.length) * 20;
+  score += profile.logicLand.unlockedAchievementIds.length * 20;
+  score += Math.max(0, profile.logicLand.islandPlacements.length - 1) * 5;
+  score += sumAnsweredStats(profile.logicLand.statsByWorld);
+
+  // Pet Pals
+  score += profile.petPals.totalStarsEarned * 50;
+  score += profile.petPals.totalCareCycles * 15;
+  score += Math.max(0, profile.petPals.unlockedPetIds.length - DEFAULT_PET_UNLOCKED_IDS.length) * 20;
+  score += Math.max(0, profile.petPals.unlockedAccessoryIds.length - DEFAULT_PET_STARTER_ACCESSORIES.length) * 20;
+  if (includeMedia) {
+    score += profile.petPals.photos.length * 10;
+  }
+
+  // Tank Royale
+  score += Math.max(0, profile.tankRoyale.highestUnlockedStage - 1) * 100;
+  score += sumNumberMap(profile.tankRoyale.starsByStage) * 50;
+  score += Math.max(profile.tankRoyale.pointBank, profile.tankRoyale.totalPointsEarned);
+  score += Math.max(0, profile.tankRoyale.unlockedTankIds.length - 1) * 20;
+  score += Math.max(0, sumNumberRecord(profile.tankRoyale.globalUpgrades) - TANK_ROYALE_UPGRADE_KEYS.length) * 25;
+  score += Math.max(0, sumNumberRecord(profile.tankRoyale.specialLevelByTank) - TANK_ROYALE_IDS.length) * 25;
+  score += profile.tankRoyale.bestExpeditionWave * 10;
+  score += profile.tankRoyale.totalKOs * 2;
+  score += profile.tankRoyale.cameraTutorialSeen ? 5 : 0;
+
+  // Discovery World
+  score += profile.discoveryWorld.earnedStarIds.length * 50;
+  score += profile.discoveryWorld.unlockedCosmeticIds.length * 20;
+  score += profile.discoveryWorld.completedProjects.length * 20;
+
+  // Brick Blitz
+  score += Math.max(0, profile.brickBlitz.highestUnlockedSegment - 1) * 100;
+  score += sumNumberMap(profile.brickBlitz.starsByLevel) * 50;
+  score += profile.brickBlitz.bestCampaignScore > 0 ? 10 : 0;
+  score += profile.brickBlitz.bestIronmanLevel * 10;
+  score += profile.brickBlitz.bestIronmanScore > 0 ? 10 : 0;
+  score += Math.min(100, Math.floor(profile.brickBlitz.totalBricksSmashed / 10));
+  score += Math.max(0, profile.brickBlitz.unlockedPaddleIds.length - 1) * 20;
+  score += Math.max(0, profile.brickBlitz.unlockedTrailIds.length - 1) * 20;
+  score += profile.brickBlitz.checkpoint ? 5 : 0;
+
+  // Ice Bonk
+  score += Math.max(0, profile.iceBonk.highestCupRound - 1) * 100;
+  score += getIceBonkTotalStars(profile.iceBonk) * 50;
+  score += Math.max(0, profile.iceBonk.unlockedSkaterIds.length - DEFAULT_ICE_BONK_UNLOCKED_SKATERS.length) * 20;
+  score += Math.max(0, profile.iceBonk.unlockedGoalieIds.length - DEFAULT_ICE_BONK_UNLOCKED_GOALIES.length) * 20;
+  score += profile.iceBonk.totalGoals * 2 + profile.iceBonk.totalBonks + profile.iceBonk.totalWins * 10;
+
+  // Cosmo Gulp
+  score += Math.max(0, profile.cosmoGulp.highestUnlockedLevel - 1) * 100;
+  score += getCosmoGulpTotalStars(profile.cosmoGulp) * 50;
+  score += Math.max(0, profile.cosmoGulp.unlockedPilotIds.length - DEFAULT_COSMO_GULP_PILOTS.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedRingIds.length - DEFAULT_COSMO_GULP_RINGS.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedTrailIds.length - DEFAULT_COSMO_GULP_TRAILS.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedVortexIds.length - DEFAULT_COSMO_GULP_VORTICES.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedBurstIds.length - DEFAULT_COSMO_GULP_BURSTS.length) * 20;
+  score += profile.cosmoGulp.totalCoinsEarned + Math.floor(profile.cosmoGulp.totalSwallowed / 10);
+  score += profile.cosmoGulp.tutorialSeen ? 5 : 0;
+
+  return score;
+}
+
+const PROFILE_IDS: readonly ProfileId[] = ['dino', 'bunny', 'fox'];
+
+/** Deterministic progress weight across all 3 sibling profiles. Fresh default state returns 0. */
+export function computeStateProgressScore(state: AppStorageState): number {
+  let total = 0;
+  for (const pid of PROFILE_IDS) {
+    total += computeProfileProgressScore(state.profiles[pid], true);
+  }
+  return total;
+}
+
+function computeStateProgressScoreCore(state: AppStorageState): number {
+  let total = 0;
+  for (const pid of PROFILE_IDS) {
+    total += computeProfileProgressScore(state.profiles[pid], false);
+  }
+  return total;
+}
+
+function hasMissingPetPhotos(current: AppStorageState, backup: AppStorageState): boolean {
+  return PROFILE_IDS.some(
+    (pid) =>
+      current.profiles[pid].petPals.photos.length === 0 &&
+      backup.profiles[pid].petPals.photos.length > 0
+  );
+}
+
+function stripPetPhotos(state: AppStorageState): AppStorageState {
+  const profiles: Record<ProfileId, ProfileData> = {
+    dino: {
+      ...state.profiles.dino,
+      petPals: { ...state.profiles.dino.petPals, photos: [] },
+    },
+    bunny: {
+      ...state.profiles.bunny,
+      petPals: { ...state.profiles.bunny.petPals, photos: [] },
+    },
+    fox: {
+      ...state.profiles.fox,
+      petPals: { ...state.profiles.fox.petPals, photos: [] },
+    },
+  };
+  return { ...state, profiles };
+}
+
+function stripPixelSnapshots(state: AppStorageState): AppStorageState {
+  const profiles: Record<ProfileId, ProfileData> = {
+    dino: {
+      ...state.profiles.dino,
+      pixelPals: { ...state.profiles.dino.pixelPals, snapshotsByLevel: {} },
+    },
+    bunny: {
+      ...state.profiles.bunny,
+      pixelPals: { ...state.profiles.bunny.pixelPals, snapshotsByLevel: {} },
+    },
+    fox: {
+      ...state.profiles.fox,
+      pixelPals: { ...state.profiles.fox.pixelPals, snapshotsByLevel: {} },
+    },
+  };
+  return { ...state, profiles };
+}
+
+function writeLocalStorageResilient(
+  storage: StorageLike,
+  state: AppStorageState,
+  fullJson: string
+): void {
+  try {
+    storage.setItem(STORAGE_KEY, fullJson);
+    return;
+  } catch {
+    // QuotaExceededError or size limit: strip heavy Pet Pals Polaroid photos first.
+  }
+
+  const withoutPhotos = stripPetPhotos(state);
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(withoutPhotos));
+    return;
+  } catch {
+    // Still over quota: also drop in-progress Pixel Pals canvas snapshots.
+  }
+
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(stripPixelSnapshots(withoutPhotos)));
+  } catch {
+    // Ignore unrecoverable private-browsing / hard quota errors; IDB & Cookie backups still run.
+  }
+}
+
 export type StoreListener = (state: AppStorageState) => void;
 
 export class AppStore {
   private state: AppStorageState;
   private storage: StorageLike | null;
+  private backup: StorageBackupAdapter | null;
   private listeners = new Set<StoreListener>();
+  private hadLoadEmptyOrCorrupt = false;
+  private hydrated = true;
+  private explicitReset = false;
+  private inFlightHydration: Promise<boolean> | null = null;
 
-  constructor(storage?: StorageLike | null) {
+  constructor(storage?: StorageLike | null, backup?: StorageBackupAdapter | null) {
     this.storage = storage !== undefined ? storage : getBrowserStorage();
+    if (backup !== undefined) {
+      this.backup = backup;
+    } else if (storage === undefined) {
+      this.backup = getDefaultBrowserBackup();
+    } else {
+      this.backup = null;
+    }
     this.state = this.load();
+    if (this.backup) {
+      this.hydrated = false;
+      this.backup.requestPersistentStorage?.();
+      void this.hydrateFromBackups();
+    } else {
+      this.hydrated = true;
+    }
   }
 
   private load(): AppStorageState {
-    if (!this.storage) return createDefaultState();
+    this.hadLoadEmptyOrCorrupt = false;
+    if (this.storage) {
+      try {
+        const raw = this.storage.getItem(STORAGE_KEY);
+        if (raw) {
+          return sanitizeState(JSON.parse(raw));
+        }
+        this.hadLoadEmptyOrCorrupt = true;
+      } catch {
+        this.hadLoadEmptyOrCorrupt = true;
+      }
+    } else {
+      this.hadLoadEmptyOrCorrupt = true;
+    }
+
+    if (this.backup) {
+      try {
+        const cookieRaw = this.backup.readCookieState();
+        if (cookieRaw) {
+          const decoded = decodeCoreCookie(cookieRaw);
+          if (decoded) {
+            const restored = sanitizeState(decoded);
+            if (computeStateProgressScore(restored) > 0 || restored.activeProfileId !== null) {
+              return restored;
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed cookie fallback.
+      }
+    }
+
+    return createDefaultState();
+  }
+
+  private notifyListeners(): void {
+    for (const listener of this.listeners) {
+      listener(this.state);
+    }
+  }
+
+  private writeCookieSafely(state: AppStorageState): void {
+    if (!this.backup) return;
     try {
-      const raw = this.storage.getItem(STORAGE_KEY);
-      if (!raw) return createDefaultState();
-      return sanitizeState(JSON.parse(raw));
+      this.backup.writeCookieState(encodeCoreCookie(state));
     } catch {
-      return createDefaultState();
+      // Ignore cookie write failures gracefully.
+    }
+  }
+
+  private writeToLocalAndCookie(state: AppStorageState, fullJson?: string): void {
+    if (this.storage) {
+      const json = fullJson ?? JSON.stringify(state);
+      writeLocalStorageResilient(this.storage, state, json);
+    }
+    this.writeCookieSafely(state);
+  }
+
+  private syncAllLayers(state: AppStorageState, syncLocalStorage = true): void {
+    const fullJson = JSON.stringify(state);
+    if (this.backup) {
+      void this.backup.writeIdbState(fullJson).catch(() => {});
+    }
+    if (syncLocalStorage && this.storage) {
+      writeLocalStorageResilient(this.storage, state, fullJson);
+    }
+    this.writeCookieSafely(state);
+  }
+
+  hydrateFromBackups(): Promise<boolean> {
+    if (this.inFlightHydration) return this.inFlightHydration;
+    this.inFlightHydration = this.runHydration();
+    return this.inFlightHydration;
+  }
+
+  private async runHydration(): Promise<boolean> {
+    try {
+      if (!this.backup || this.explicitReset) {
+        this.hydrated = true;
+        return false;
+      }
+
+      const rawIdb = await this.backup.readIdbState();
+      if (this.explicitReset) {
+        this.hydrated = true;
+        return false;
+      }
+
+      let idbState: AppStorageState | null = null;
+      if (rawIdb) {
+        try {
+          const parsed = JSON.parse(rawIdb);
+          if (parsed && typeof parsed === 'object') {
+            idbState = sanitizeState(parsed);
+          }
+        } catch {
+          idbState = null;
+        }
+      }
+
+      const currentScore = computeStateProgressScore(this.state);
+      if (idbState) {
+        const idbScore = computeStateProgressScore(idbState);
+        const coreCurrent = computeStateProgressScoreCore(this.state);
+        const coreIdb = computeStateProgressScoreCore(idbState);
+        const missingPhotos = hasMissingPetPhotos(this.state, idbState);
+        const shouldRecover =
+          (this.hadLoadEmptyOrCorrupt && idbScore > currentScore) ||
+          (missingPhotos && coreIdb === coreCurrent) ||
+          (idbScore > currentScore && currentScore === 0);
+
+        if (shouldRecover) {
+          const preservedActive = this.state.activeProfileId ?? idbState.activeProfileId;
+          const recovered: AppStorageState = {
+            ...idbState,
+            activeProfileId: preservedActive,
+          };
+          this.state = recovered;
+          this.hadLoadEmptyOrCorrupt = false;
+          this.hydrated = true;
+          this.writeToLocalAndCookie(recovered);
+          if (preservedActive !== idbState.activeProfileId) {
+            void this.backup.writeIdbState(JSON.stringify(recovered)).catch(() => {});
+          }
+          this.notifyListeners();
+          return true;
+        }
+      }
+
+      this.hydrated = true;
+      if (
+        currentScore > 0 ||
+        this.state.activeProfileId !== null ||
+        (this.hadLoadEmptyOrCorrupt && !rawIdb)
+      ) {
+        const shouldSyncLocal = this.hadLoadEmptyOrCorrupt;
+        this.hadLoadEmptyOrCorrupt = false;
+        this.syncAllLayers(this.state, shouldSyncLocal);
+      } else {
+        this.hadLoadEmptyOrCorrupt = false;
+      }
+      return false;
+    } catch {
+      this.hydrated = true;
+      return false;
+    } finally {
+      this.inFlightHydration = null;
     }
   }
 
   private persist(): void {
+    // Anti-overwrite guard: don't clobber backup layers with an empty pre-hydration shell.
+    if (
+      this.backup &&
+      !this.hydrated &&
+      !this.explicitReset &&
+      computeStateProgressScore(this.state) === 0
+    ) {
+      this.notifyListeners();
+      return;
+    }
+
+    const fullJson = JSON.stringify(this.state);
+    if (this.backup) {
+      void this.backup.writeIdbState(fullJson).catch(() => {});
+    }
     if (this.storage) {
-      try {
-        this.storage.setItem(STORAGE_KEY, JSON.stringify(this.state));
-      } catch {
-        // Ignore private browsing / quota errors gracefully
-      }
+      writeLocalStorageResilient(this.storage, this.state, fullJson);
     }
-    for (const listener of this.listeners) {
-      listener(this.state);
-    }
+    this.writeCookieSafely(this.state);
+    this.notifyListeners();
   }
 
   subscribe(listener: StoreListener): () => void {
@@ -4973,6 +5422,9 @@ export class AppStore {
   }
 
   resetProfile(profileId: ProfileId): void {
+    this.explicitReset = true;
+    this.hydrated = true;
+    this.hadLoadEmptyOrCorrupt = false;
     this.state = {
       ...this.state,
       profiles: {
@@ -4988,6 +5440,17 @@ function getBrowserStorage(): StorageLike | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       return window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function getDefaultBrowserBackup(): StorageBackupAdapter | null {
+  try {
+    if (typeof window !== 'undefined') {
+      return createBrowserBackupAdapter();
     }
   } catch {
     return null;

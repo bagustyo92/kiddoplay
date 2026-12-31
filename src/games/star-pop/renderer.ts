@@ -1,10 +1,15 @@
 import { drawWorldBackdrop } from './backdrop';
 import { drawBoss, drawCelebrationFriend, drawEnemy } from './enemyArt';
 import { getShotStyleById } from './hangar';
-import { pathOf, plumpStarD } from './shapes';
+import { pathOf, plumpStarD, seeded } from './shapes';
 import { drawShipModel } from './shipArt';
 import { getStarPopSprites } from './sprites';
-import type { LaserBeamEntity, PickupEntity, StarPopGameState } from './types';
+import type {
+  LaserBeamEntity,
+  LightningArcEffect,
+  PickupEntity,
+  StarPopGameState,
+} from './types';
 
 export interface StarPopViewport {
   scale: number;
@@ -110,6 +115,78 @@ function drawLaserBeam(
     ctx.arc(lb.x, lb.startY, w * 0.55, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  ctx.restore();
+}
+
+function drawLightningArc(
+  ctx: CanvasRenderingContext2D,
+  arc: LightningArcEffect,
+  time: number,
+  calm: boolean
+): void {
+  const alpha = Math.max(0, Math.min(1, arc.life / arc.maxLife));
+  if (alpha <= 0) return;
+
+  const dx = arc.x2 - arc.x1;
+  const dy = arc.y2 - arc.y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 2) return;
+
+  const segments = Math.max(4, Math.min(8, Math.round(dist / 32)));
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const bucket = calm ? 0 : Math.floor(time * 28);
+  const rand = seeded(arc.seed * 9973 + bucket * 131);
+  const pts: Array<[number, number]> = [[arc.x1, arc.y1]];
+  for (let i = 1; i < segments; i++) {
+    const f = i / segments;
+    const jitter = (rand() - 0.5) * 26;
+    pts.push([arc.x1 + dx * f + nx * jitter, arc.y1 + dy * f + ny * jitter]);
+  }
+  pts.push([arc.x2, arc.y2]);
+
+  const trace = () => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i][0], pts[i][1]);
+    }
+  };
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Outer electric cyan glow
+  ctx.globalAlpha = alpha * 0.45;
+  ctx.strokeStyle = '#48CAE4';
+  ctx.lineWidth = 10 * alpha + 3;
+  trace();
+  ctx.stroke();
+
+  // Mid arc colour
+  ctx.globalAlpha = alpha * 0.95;
+  ctx.strokeStyle = arc.color;
+  ctx.lineWidth = 4.6 * alpha + 1.5;
+  trace();
+  ctx.stroke();
+
+  // Crisp white hot core
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.1 * alpha + 0.8;
+  trace();
+  ctx.stroke();
+
+  // Endpoint spark flash
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#48CAE4';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(arc.x2, arc.y2, 5.5 * alpha + 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 
   ctx.restore();
 }
@@ -315,10 +392,56 @@ export function renderStarPopGame(
     if (b.isFeverShot) {
       sprites.feverShot(ctx, b.x, b.y, b.radius, b.vx, b.vy, b.id, t, calm);
     } else {
-      sprites.playerShot(ctx, getShotStyleById(b.kind), b.x, b.y, b.radius, b.colorIndex, t, calm);
+      const style = getShotStyleById(b.kind);
+      const angle = Math.atan2(b.vy, b.vx);
+      if (!calm && b.kind === 'boomerang') {
+        for (let step = 1; step <= 2; step++) {
+          ctx.save();
+          ctx.globalAlpha = step === 1 ? 0.28 : 0.14;
+          ctx.fillStyle = step === 1 ? '#D8B4FF' : '#FFE066';
+          ctx.beginPath();
+          ctx.arc(
+            b.x - b.vx * 0.028 * step,
+            b.y - b.vy * 0.028 * step,
+            Math.max(3, b.radius * (0.72 - step * 0.18)),
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+        }
+      } else if (!calm && b.kind === 'firework' && !b.isShrapnel) {
+        const len = Math.hypot(b.vx, b.vy) || 1;
+        const ux = b.vx / len;
+        const uy = b.vy / len;
+        for (let step = 1; step <= 3; step++) {
+          ctx.save();
+          ctx.globalAlpha = 0.55 - step * 0.14;
+          ctx.fillStyle = step % 2 === 1 ? '#FFD93D' : '#FF8FAB';
+          ctx.beginPath();
+          ctx.arc(
+            b.x - ux * (b.radius + step * 9),
+            b.y - uy * (b.radius + step * 9),
+            Math.max(2, 4.8 - step * 1),
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      sprites.playerShot(ctx, style, b.x, b.y, b.radius, b.colorIndex, t, calm, {
+        angle,
+        isShrapnel: b.isShrapnel,
+        spin: b.spinSpeed !== undefined ? b.age * b.spinSpeed : undefined,
+      });
     }
   }
   ctx.restore();
+
+  for (const arc of state.lightningArcs) {
+    drawLightningArc(ctx, arc, t, calm);
+  }
 
   for (const e of state.enemies) {
     drawEnemy(ctx, e, t, calm);
