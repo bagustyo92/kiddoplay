@@ -10,6 +10,7 @@ export const IDLE_CAP_MS = 60_000; // 60s idle pause cap
 export const ACTIVITY_THROTTLE_MS = 1_000;
 export const INSTANT_EXIT_THRESHOLD_SEC = 15;
 export const MAX_ERRORS_PER_SESSION = 10;
+export const HYDRATION_WAIT_MS = 5_000;
 
 export const ANALYTICS_IGNORE_STORAGE_KEY = 'kiddoplay_analytics_ignore';
 export const ANALYTICS_META_STORAGE_KEY = 'kiddoplay_analytics_meta_v1';
@@ -61,7 +62,7 @@ export type GameExitReason = 'hub' | 'pagehide' | 'switch' | 'app_closed';
 export type PauseReason = 'hidden' | 'parent_gate';
 export type ParentGateAction = 'open' | 'unlocked' | 'failed' | 'reset_profile';
 export type HubAnnouncementAction = 'click' | 'dismiss';
-export type PwaEventAction = 'install_prompt' | 'installed' | 'offline_ready';
+export type PwaEventAction = 'install_prompt' | 'installed' | 'update_available' | 'update_applied';
 
 export interface ActiveGameSessionSnapshot {
   gameId: string;

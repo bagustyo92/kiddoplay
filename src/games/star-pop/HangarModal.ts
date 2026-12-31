@@ -210,19 +210,90 @@ export function openHangarModal(profileId: ProfileId, onClose: () => void): () =
     for (let i = 0; i < count; i++) {
       const progress = calm
         ? 0.28 + i * 0.24
-        : (seconds * (shot.id === 'rainbow' ? 1.55 : 1.15) + i * 0.33) % 1;
+        : (seconds * (shot.id === 'rainbow' ? 1.55 : shot.id === 'lightning' ? 1.7 : 1.15) + i * 0.33) % 1;
       const py = shipY - 26 - progress * (h * 0.56);
       let px = shipX;
       if (shot.id === 'starlight') {
         px = shipX + (i - 1) * progress * 34;
+        drawShotProjectile(ctx, shot, px, py, 8, i, seconds);
       } else if (shot.id === 'bubble') {
         px = shipX + (i - 1) * 14 + Math.sin(progress * 9 + i * 2) * 12;
+        drawShotProjectile(ctx, shot, px, py, 8, i, seconds);
       } else if (shot.id === 'rainbow') {
         px = shipX + (i - 1) * 15;
-      } else {
+        drawShotProjectile(ctx, shot, px, py, 8, i, seconds);
+      } else if (shot.id === 'heart') {
         px = shipX + (i - 1) * Math.sin(progress * Math.PI) * 34;
+        drawShotProjectile(ctx, shot, px, py, 8, i, seconds);
+      } else if (shot.id === 'lightning') {
+        const zig = calm ? (i - 1) * 20 : Math.sin(seconds * 22 + i * 2.5) * 9;
+        px = shipX + (i - 1) * 28 + zig;
+        drawShotProjectile(ctx, shot, px, py, 8, i, seconds, { angle: -Math.PI / 2 });
+        if (i === 1 && (calm || Math.sin(seconds * 16) > -0.1)) {
+          const targetX = shipX - 28 + (calm ? 0 : Math.sin(seconds * 22) * 9);
+          const targetY = py - 10;
+          ctx.save();
+          ctx.strokeStyle = '#48CAE4';
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo((px + targetX) * 0.5, py - 12);
+          ctx.lineTo(targetX, targetY);
+          ctx.stroke();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (shot.id === 'boomerang') {
+        const dir = i === 0 ? -1 : i === 2 ? 1 : 0;
+        const arcOffset = dir !== 0 ? Math.sin(progress * Math.PI * 1.15) * dir * 48 : Math.sin(progress * Math.PI * 2) * 20;
+        px = shipX + arcOffset;
+        const by = shipY - 26 - Math.sin(Math.min(1, progress * 1.05) * Math.PI * 0.85) * (h * 0.54);
+        drawShotProjectile(ctx, shot, px, by, 8.5, i, seconds, {
+          spin: calm ? i * 0.9 : seconds * 14 * (dir || 1) + i * 1.3,
+        });
+      } else {
+        // firework: rising rocket bursting into colorful radiating sparks near apex
+        const fan = (i - 1) * 0.22;
+        const travel = Math.min(progress, 0.72) / 0.72;
+        px = shipX + Math.sin(fan) * travel * (h * 0.62);
+        const ry = shipY - 24 - Math.cos(fan) * travel * (h * 0.52);
+        if (progress < 0.72) {
+          drawShotProjectile(ctx, shot, px, ry, 8, i, seconds, {
+            angle: -Math.PI / 2 + fan,
+          });
+        } else {
+          const burst = (progress - 0.72) / 0.28;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - burst);
+          ctx.strokeStyle = '#FFD93D';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(px, ry, 6 + burst * 20, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          for (let k = 0; k < 6; k++) {
+            const ang = (k / 6) * Math.PI * 2 + i * 0.4;
+            const sr = 8 + burst * 26;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, 1 - burst * 0.85);
+            drawShotProjectile(
+              ctx,
+              shot,
+              px + Math.cos(ang) * sr,
+              ry + Math.sin(ang) * sr,
+              4.8,
+              k,
+              seconds,
+              { isShrapnel: true }
+            );
+            ctx.restore();
+          }
+        }
       }
-      drawShotProjectile(ctx, shot, px, py, 8, i, seconds);
     }
 
     drawShipModel(ctx, ship, shipX, shipY, Math.min(0.95, h / 145), tilt, calm ? 0.3 : seconds);

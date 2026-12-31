@@ -1092,8 +1092,8 @@
 
 .sp-shot-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 6px;
 }
 
 .sp-swatch {
@@ -1153,9 +1153,11 @@
 }
 
 .sp-swatch-label {
-  font-size: 0.84rem;
+  font-size: 0.76rem;
   line-height: 1.1;
   color: var(--sp-ink);
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .sp-swatch-perk {
@@ -1253,6 +1255,15 @@
     gap: 8px;
   }
 
+  .sp-shot-grid {
+    grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+    gap: 8px;
+  }
+
+  .sp-swatch-label {
+    font-size: 0.84rem;
+  }
+
   .sp-swatch {
     min-height: 78px;
     padding: 6px 4px;
@@ -1305,6 +1316,10 @@
     max-width: 720px;
     gap: 16px;
     padding: 20px;
+  }
+
+  .sp-shot-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 
   .sp-hangar-stage {

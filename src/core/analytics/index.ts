@@ -1,5 +1,6 @@
 import { MINI_GAMES } from '../registry';
 import { appStore } from '../storage';
+import type { PwaUpdater, PwaUpdateStatus } from '../pwaUpdater';
 import type { AudioSettings, ProfileId } from '../types';
 import { SHELVES } from '../../ui/categories';
 import { getTheme, subscribeTheme } from '../../ui/theme';
@@ -7,7 +8,11 @@ import { DeviceMetaStore } from './deviceMeta';
 import { GtagTransport } from './gtagTransport';
 import { GameSessionTracker } from './sessionTracker';
 import { diffAppStorageState } from './storeObserver';
-import { ANALYTICS_OPEN_SESSION_STORAGE_KEY, MAX_ERRORS_PER_SESSION } from './types';
+import {
+  ANALYTICS_OPEN_SESSION_STORAGE_KEY,
+  HYDRATION_WAIT_MS,
+  MAX_ERRORS_PER_SESSION,
+} from './types';
 import type {
   ActiveGameSessionSnapshot,
   AnalyticsEventParams,
@@ -46,9 +51,9 @@ function getGameCategory(gameId: string): string {
 }
 
 function getAppVersion(): string {
-  return typeof __APP_VERSION__ === 'string' && __APP_VERSION__.length > 0
-    ? __APP_VERSION__
-    : '1.0.0';
+  const version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
+  const build = typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'local';
+  return `${version}+${build}`;
 }
 
 function getBrowserStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
@@ -141,7 +146,12 @@ class KiddoPlayAnalytics {
     }
 
     this.bindLifecycleListeners();
-    this.bindStoreAndThemeObservers();
+    this.bindThemeObserver();
+    // Progress restored from a backup is old progress, so start comparing only after hydration.
+    void Promise.race([
+      appStore.hydrateFromBackups(),
+      new Promise((resolve) => window.setTimeout(resolve, HYDRATION_WAIT_MS)),
+    ]).then(() => this.bindStoreObserver());
     this.bindPwaListeners();
     this.bindErrorListeners();
   }
@@ -214,8 +224,9 @@ class KiddoPlayAnalytics {
     }
   }
 
-  private bindStoreAndThemeObservers(): void {
+  private bindStoreObserver(): void {
     let prevState = appStore.getState();
+    this.transport?.setUserProperties({ audio_mode: getAudioModeLabel(prevState.audio) });
     appStore.subscribe((nextState) => {
       const events = diffAppStorageState(prevState, nextState, MINI_GAMES);
       if (prevState.audio !== nextState.audio) {
@@ -229,7 +240,9 @@ class KiddoPlayAnalytics {
         void this.transport?.track(ev.name, ev.params);
       }
     });
+  }
 
+  private bindThemeObserver(): void {
     subscribeTheme((mode) => {
       this.transport?.setUserProperties({ app_theme: mode });
       void this.transport?.track('parent_setting_change', {
@@ -356,6 +369,17 @@ class KiddoPlayAnalytics {
     void this.transport?.track('parent_gate', {
       parent_action: action,
       game_id: activeGameId ?? 'shell',
+    });
+  }
+
+  /** Call before `updater.init()`, which reports an update applied by the last reload. */
+  observePwaUpdates(updater: Pick<PwaUpdater, 'subscribe'>): void {
+    let last: PwaUpdateStatus | null = null;
+    updater.subscribe(({ status }) => {
+      if (status === last) return;
+      last = status;
+      if (status === 'available') this.trackPwaEvent('update_available');
+      if (status === 'updated') this.trackPwaEvent('update_applied');
     });
   }
 

@@ -164,6 +164,36 @@ export const STAR_POP_SHOTS: readonly ShotStyleConfig[] = [
     colors: ['#FF6B9D', '#FF9EBB', '#FF4D8D'],
     outlineColor: '#B81D53',
   },
+  {
+    id: 'lightning',
+    name: 'Chain Lightning',
+    shortLabel: 'CHAIN',
+    icon: '⚡',
+    capsuleColor: '#00B4D8',
+    unlockAtStars: 4,
+    colors: ['#48CAE4', '#90E0EF', '#FFE66D'],
+    outlineColor: '#023E8A',
+  },
+  {
+    id: 'boomerang',
+    name: 'Moon Boomerang',
+    shortLabel: 'BOOMER',
+    icon: '🌙',
+    capsuleColor: '#B57EDC',
+    unlockAtStars: 6,
+    colors: ['#FFE066', '#D8B4FF', '#FFC65C'],
+    outlineColor: '#4A1D7A',
+  },
+  {
+    id: 'firework',
+    name: 'Firework Rocket',
+    shortLabel: 'ROCKET',
+    icon: '🎆',
+    capsuleColor: '#FF6B4A',
+    unlockAtStars: 8,
+    colors: ['#FF6B4A', '#FFD93D', '#FF8FAB'],
+    outlineColor: '#8B1E24',
+  },
 ] as const;
 
 export function getShipById(id: string): ShipConfig {

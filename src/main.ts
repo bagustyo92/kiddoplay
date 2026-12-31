@@ -1,7 +1,7 @@
-import { registerSW } from 'virtual:pwa-register';
 import { analytics } from './core/analytics';
 import type { GameLaunchSource } from './core/analytics/types';
 import { audioManager } from './core/audio';
+import { pwaUpdater } from './core/pwaUpdater';
 import { MINI_GAMES } from './core/registry';
 import { appStore } from './core/storage';
 import type { MiniGameDefinition, MiniGameHandle, ProfileId } from './core/types';
@@ -27,16 +27,13 @@ import { mountHubView } from './ui/HubView';
 import { openParentGateModal } from './ui/ParentGateModal';
 import { mountProfilePicker } from './ui/ProfilePicker';
 
-// Register offline Service Worker for iPad/iPhone PWA installation
-registerSW({
-  immediate: true,
-  onOfflineReady() {
-    analytics.trackPwaEvent('offline_ready');
-  },
-});
-
-// Initialize offline-first GA4 analytics (lazy-loaded only when online on allowed host)
+// Initialize offline-first GA4 analytics (lazy-loaded only when online on allowed host).
+// Runs before the updater so an update applied by the last reload is recorded.
 analytics.init();
+analytics.observePwaUpdates(pwaUpdater);
+
+// Register offline Service Worker in prompt mode so updates never force surprise reloads
+pwaUpdater.init();
 
 // Sync audio settings with saved state
 audioManager.applySettings(appStore.getState().audio);

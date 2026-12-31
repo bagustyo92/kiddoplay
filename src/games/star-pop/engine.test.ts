@@ -1,16 +1,35 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { StarPopEngine } from './engine';
 import { getShipById, getShotStyleById, STAR_POP_SHIPS, STAR_POP_SHOTS } from './hangar';
+import { SHOT_LABEL, shotIconSvg } from './icons';
 import { STAR_POP_LEVELS, STAR_POP_WORLDS, TOTAL_STAR_POP_LEVELS } from './levels';
+import type { ShotStyleId } from './types';
 
 const IDLE_INPUT = { active: false, targetX: 0, targetY: 0 };
 
 describe('StarPopEngine 2.0', () => {
-  it('defines 20 stages across 5 worlds with 10 ships, 4 shots, packed multi-wave stages, and a boss on every stage', () => {
+  it('defines 20 stages across 5 worlds with 10 ships, 7 shots, packed multi-wave stages, and a boss on every stage', () => {
     expect(STAR_POP_WORLDS.length).toBe(5);
     expect(TOTAL_STAR_POP_LEVELS).toBe(20);
     expect(STAR_POP_SHIPS.length).toBe(10);
-    expect(STAR_POP_SHOTS.length).toBe(4);
+    expect(STAR_POP_SHOTS.length).toBe(7);
+    expect(STAR_POP_SHOTS.map((s) => s.id)).toEqual([
+      'starlight',
+      'bubble',
+      'rainbow',
+      'heart',
+      'lightning',
+      'boomerang',
+      'firework',
+    ]);
+    expect(SHOT_LABEL.lightning).toBe('Chain');
+    expect(SHOT_LABEL.boomerang).toBe('Boomerang');
+    expect(SHOT_LABEL.firework).toBe('Firework');
+    for (const id of ['lightning', 'boomerang', 'firework'] as const) {
+      const svg = shotIconSvg(id);
+      expect(svg).toContain('<svg');
+      expect(svg).toContain('stroke=');
+    }
 
     // Every world has 3 escalating Mini-Boss stages + 1 Giant World Boss stage (4, 8, 12, 16, 20)
     expect(STAR_POP_LEVELS.filter((l) => l.boss.isGiant).map((l) => l.id)).toEqual([
@@ -87,8 +106,8 @@ describe('StarPopEngine 2.0', () => {
   it('upgrades weapon level on ANY weapon capsule up to Lv 5 SUPER, preserves level on hit, and activates Star Fever Overdrive', () => {
     const engine = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
     expect(engine.state.player.weaponLevel).toBe(1);
-    // Wave 1 guarantees an early weapon upgrade capsule!
-    expect(engine.state.stage.waves[0].guaranteedPowerUp).toBe('weapon');
+    // Wave 1 no longer hardcodes a guaranteed weapon capsule in static level data
+    expect(engine.state.stage.waves[0].guaranteedPowerUp).toBeUndefined();
 
     // Pick up a DIFFERENT weapon type -> switches weapon AND levels up to Lv 2!
     engine.state.pickups.push({
@@ -198,9 +217,10 @@ describe('StarPopEngine 2.0', () => {
     expect(stage20.state.stage.boss.maxHp).toBeGreaterThanOrEqual(370);
     expect(stage20.state.stage.boss.maxHp).toBeLessThanOrEqual(410);
 
-    // Compressed Hangar ship unlock progression (0..28 stars)
+    // Compressed Hangar unlock progression (ships 0..28, shots 0..8)
     expect(STAR_POP_SHIPS[STAR_POP_SHIPS.length - 1].unlockAtStars).toBeLessThanOrEqual(30);
-    expect(STAR_POP_SHOTS[STAR_POP_SHOTS.length - 1].unlockAtStars).toBeLessThanOrEqual(4);
+    expect(STAR_POP_SHOTS.map((s) => s.unlockAtStars)).toEqual([0, 1, 2, 3, 4, 6, 8]);
+    expect(STAR_POP_SHOTS[STAR_POP_SHOTS.length - 1].unlockAtStars).toBeLessThanOrEqual(8);
   });
 
   it('pops Split Orbs into 4 diagonal neon stars and fires Prism Drone mini-lasers', () => {
@@ -392,5 +412,651 @@ describe('StarPopEngine 2.0', () => {
     }
     expect(cleared).toBe(true);
     expect(engine.state.starsEarned).toBeGreaterThanOrEqual(1);
+  });
+
+  it('keeps all 4 existing weapon mechanics and damage unchanged', () => {
+    const fireOnce = (styleId: ShotStyleId, level: number) => {
+      const eng = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById(styleId));
+      eng.state.player.weaponLevel = level;
+      eng.state.player.fireCooldown = 0.001;
+      eng.state.playerBullets = [];
+      eng.step(0.016, IDLE_INPUT);
+      return eng.state.playerBullets;
+    };
+
+    const star1 = fireOnce('starlight', 1);
+    expect(star1).toHaveLength(1);
+    expect(star1[0].damage).toBeCloseTo(1.05, 3);
+    expect(star1[0].vy).toBeCloseTo(-810, 1);
+    expect(fireOnce('starlight', 5)).toHaveLength(7);
+
+    const bubble1 = fireOnce('bubble', 1);
+    expect(bubble1).toHaveLength(1);
+    expect(bubble1[0].damage).toBeCloseTo(1.3, 3);
+    expect(bubble1[0].splashRadius).toBe(52);
+    expect(bubble1[0].waveAmp).toBe(21);
+
+    const rainbow1 = fireOnce('rainbow', 1);
+    expect(rainbow1).toHaveLength(1);
+    expect(rainbow1[0].damage).toBeCloseTo(0.92, 3);
+    expect(rainbow1[0].pierceLeft).toBe(1);
+    expect(rainbow1[0].vy).toBeCloseTo(-1050, 1);
+
+    const heart1 = fireOnce('heart', 1);
+    expect(heart1).toHaveLength(1);
+    expect(heart1[0].damage).toBeCloseTo(1.28, 3);
+    expect(heart1[0].homingTurnRate).toBeCloseTo(5.75, 2);
+    expect(fireOnce('heart', 5)).toHaveLength(7);
+  });
+
+  it('chains lightning bolts across nearby enemies, sparks on bosses, and fades lightning arcs', () => {
+    const engine = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('lightning'));
+    engine.state.waveDelayTimer = 99;
+    engine.state.player.fireCooldown = 0.001;
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(1);
+    expect(engine.state.playerBullets[0].chainJumps).toBe(1);
+
+    // Lv 5 SUPER fires 3 bolts with 4 chain jumps
+    engine.state.playerBullets = [];
+    engine.state.player.weaponLevel = 5;
+    engine.state.player.fireCooldown = 0.001;
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(3);
+    expect(engine.state.playerBullets.every((b) => b.chainJumps === 4)).toBe(true);
+
+    // Chain hits across 2 close enemies, skips 1 far enemy (>210px)
+    const makeEnemy = (id: number, x: number, y: number, hp: number) => ({
+      id,
+      kind: 'balloon-cloud' as const,
+      archetype: 'none' as const,
+      motionMode: 'grid-hover' as const,
+      x,
+      y,
+      startX: x,
+      startY: y,
+      homeX: x,
+      homeY: y,
+      orbitAngle: 0,
+      orbitRadius: 0,
+      orbitCenterX: x,
+      orbitCenterY: y,
+      entryTimer: 1,
+      entryDuration: 1,
+      entryDelay: 0,
+      vx: 0,
+      vy: 0,
+      radius: 26,
+      hp,
+      maxHp: hp,
+      age: 0,
+      phase: 0,
+      diveState: 'none' as const,
+      diveTimer: 0,
+      diveTargetX: x,
+      shoots: false,
+      fireCooldown: 99,
+      fireInterval: 99,
+      bulletSpeed: 160,
+      chargeTimer: 0,
+      burstRemaining: 0,
+      burstDelay: 0,
+      attackFlash: 0,
+      hitFlash: 0,
+    });
+
+    engine.state.enemies = [
+      makeEnemy(10, 300, 300, 10),
+      makeEnemy(11, 420, 300, 10), // 120px away -> chained
+      makeEnemy(12, 540, 300, 0.5), // 120px from #11 -> chained and popped!
+      makeEnemy(13, 600, 620, 10), // >210px away -> untouched
+    ];
+    engine.state.playerBullets = [
+      {
+        id: 500,
+        kind: 'lightning',
+        x: 300,
+        y: 300,
+        baseX: 300,
+        vx: 0,
+        vy: -960,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 11,
+        damage: 2,
+        pierceLeft: 0,
+        splashRadius: 0,
+        homingTurnRate: 0,
+        colorIndex: 0,
+        chainJumps: 3,
+        chainRange: 210,
+      },
+    ];
+    engine.state.player.fireCooldown = 10;
+    engine.step(0.016, IDLE_INPUT);
+
+    expect(engine.state.lightningArcs.length).toBe(2);
+    expect(engine.state.enemies.find((e) => e.id === 10)?.hp).toBeCloseTo(8, 2);
+    expect(engine.state.enemies.find((e) => e.id === 11)?.hp).toBeCloseTo(8.7, 2);
+    expect(engine.state.enemies.find((e) => e.id === 12)).toBeUndefined();
+    expect(engine.state.enemies.find((e) => e.id === 13)?.hp).toBe(10);
+
+    // Arcs fade out after ~0.22s
+    for (let i = 0; i < 12; i++) engine.step(0.025, IDLE_INPUT);
+    expect(engine.state.lightningArcs).toHaveLength(0);
+
+    // Against boss with no nearby adds, creates visual spark arcs and bonus zap damage
+    engine.state.enemies = [];
+    engine.state.waveIndex = engine.state.stage.waves.length;
+    engine.step(0.016, IDLE_INPUT);
+    const boss = engine.state.boss!;
+    boss.entering = false;
+    boss.y = boss.targetY;
+    const hpBefore = boss.hp;
+    engine.state.playerBullets = [
+      {
+        id: 501,
+        kind: 'lightning',
+        x: boss.x,
+        y: boss.y,
+        baseX: boss.x,
+        vx: 0,
+        vy: -960,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 11,
+        damage: 2,
+        pierceLeft: 0,
+        splashRadius: 0,
+        homingTurnRate: 0,
+        colorIndex: 0,
+        chainJumps: 2,
+        chainRange: 240,
+      },
+    ];
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.lightningArcs.length).toBeGreaterThanOrEqual(1);
+    expect(boss.hp).toBeLessThan(hpBefore - 2);
+  });
+
+  it('launches curved spinning moon boomerangs that sweep outward/inward and pierce multiple enemies', () => {
+    const engine = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('boomerang'));
+    engine.state.waveDelayTimer = 99;
+    engine.state.player.fireCooldown = 0.001;
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(1);
+    expect(engine.state.playerBullets[0].pierceLeft).toBe(2);
+
+    // Lv 5 SUPER fires 5 boomerangs with pierceLeft 4
+    engine.state.playerBullets = [];
+    engine.state.player.weaponLevel = 5;
+    engine.state.player.fireCooldown = 0.001;
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(5);
+    expect(engine.state.playerBullets.every((b) => b.pierceLeft === 4)).toBe(true);
+
+    // Track single boomerang curve: sweeps outward horizontally, slows vertically near apex, then returns inward
+    engine.state.player.fireCooldown = 99;
+    const baseX = engine.state.player.x;
+    engine.state.playerBullets = [
+      {
+        id: 610,
+        kind: 'boomerang',
+        x: baseX,
+        y: 800,
+        baseX,
+        vx: 240,
+        vy: -840,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 12,
+        damage: 1,
+        pierceLeft: 2,
+        splashRadius: 0,
+        homingTurnRate: 0,
+        colorIndex: 0,
+        boomerangArc: 130,
+        boomerangInitialVy: -840,
+        spinSpeed: 14,
+      },
+    ];
+    let maxOffset = 0;
+    for (let i = 0; i < 18; i++) {
+      engine.step(0.03, IDLE_INPUT);
+      const b = engine.state.playerBullets[0];
+      maxOffset = Math.max(maxOffset, Math.abs(b.x - baseX));
+    }
+    expect(maxOffset).toBeGreaterThan(100);
+    const afterOutward = engine.state.playerBullets[0];
+    expect(afterOutward.vy).toBeGreaterThan(-840);
+
+    for (let i = 0; i < 22; i++) engine.step(0.03, IDLE_INPUT);
+    const returning = engine.state.playerBullets[0];
+    expect(Math.abs(returning.x - baseX)).toBeLessThan(maxOffset * 0.65);
+
+    // Pierces through two stacked enemies in one pass without consuming early
+    engine.state.elapsed = 0;
+    engine.state.playerBullets = [
+      {
+        id: 611,
+        kind: 'boomerang',
+        x: 300,
+        y: 320,
+        baseX: 300,
+        vx: 0,
+        vy: -500,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 13,
+        damage: 1,
+        pierceLeft: 2,
+        splashRadius: 0,
+        homingTurnRate: 0,
+        colorIndex: 0,
+      },
+    ];
+    engine.state.enemies = [
+      {
+        id: 30,
+        kind: 'balloon-cloud',
+        archetype: 'none',
+        motionMode: 'grid-hover',
+        x: 300,
+        y: 315,
+        startX: 300,
+        startY: 315,
+        homeX: 300,
+        homeY: 315,
+        orbitAngle: 0,
+        orbitRadius: 0,
+        orbitCenterX: 300,
+        orbitCenterY: 315,
+        entryTimer: 1,
+        entryDuration: 1,
+        entryDelay: 0,
+        vx: 0,
+        vy: 0,
+        radius: 26,
+        hp: 5,
+        maxHp: 5,
+        age: 0,
+        phase: 0,
+        diveState: 'none',
+        diveTimer: 0,
+        diveTargetX: 300,
+        shoots: false,
+        fireCooldown: 99,
+        fireInterval: 99,
+        bulletSpeed: 160,
+        chargeTimer: 0,
+        burstRemaining: 0,
+        burstDelay: 0,
+        attackFlash: 0,
+        hitFlash: 0,
+      },
+      {
+        id: 31,
+        kind: 'balloon-cloud',
+        archetype: 'none',
+        motionMode: 'grid-hover',
+        x: 300,
+        y: 315,
+        startX: 300,
+        startY: 315,
+        homeX: 300,
+        homeY: 315,
+        orbitAngle: 0,
+        orbitRadius: 0,
+        orbitCenterX: 300,
+        orbitCenterY: 315,
+        entryTimer: 1,
+        entryDuration: 1,
+        entryDelay: 0,
+        vx: 0,
+        vy: 0,
+        radius: 26,
+        hp: 5,
+        maxHp: 5,
+        age: 0,
+        phase: 0,
+        diveState: 'none',
+        diveTimer: 0,
+        diveTargetX: 300,
+        shoots: false,
+        fireCooldown: 99,
+        fireInterval: 99,
+        bulletSpeed: 160,
+        chargeTimer: 0,
+        burstRemaining: 0,
+        burstDelay: 0,
+        attackFlash: 0,
+        hitFlash: 0,
+      },
+    ];
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.enemies[0].hp).toBe(4);
+    expect(engine.state.enemies[1].hp).toBe(4);
+    expect(engine.state.playerBullets).toHaveLength(1);
+    expect(engine.state.playerBullets[0].pierceLeft).toBe(0);
+  });
+
+  it('detonates firework rockets on hit or fuse/altitude into radiating shrapnel fragments', () => {
+    const engine = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('firework'));
+    engine.state.waveDelayTimer = 99;
+    engine.state.player.fireCooldown = 0.001;
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(1);
+    expect(engine.state.playerBullets[0].fireworkShrapnel).toBe(4);
+
+    // Lv 5 SUPER fires 3 rockets with 8 shrapnel each
+    engine.state.playerBullets = [];
+    engine.state.player.weaponLevel = 5;
+    engine.state.player.fireCooldown = 0.001;
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(3);
+    expect(engine.state.playerBullets.every((b) => b.fireworkShrapnel === 8)).toBe(true);
+
+    // Direct hit on enemy spawns confetti ring + 6 radiating shrapnel projectiles
+    engine.state.player.fireCooldown = 99;
+    engine.state.enemies = [
+      {
+        id: 40,
+        kind: 'balloon-cloud',
+        archetype: 'none',
+        motionMode: 'grid-hover',
+        x: 300,
+        y: 350,
+        startX: 300,
+        startY: 350,
+        homeX: 300,
+        homeY: 350,
+        orbitAngle: 0,
+        orbitRadius: 0,
+        orbitCenterX: 300,
+        orbitCenterY: 350,
+        entryTimer: 1,
+        entryDuration: 1,
+        entryDelay: 0,
+        vx: 0,
+        vy: 0,
+        radius: 26,
+        hp: 10,
+        maxHp: 10,
+        age: 0,
+        phase: 0,
+        diveState: 'none',
+        diveTimer: 0,
+        diveTargetX: 300,
+        shoots: false,
+        fireCooldown: 99,
+        fireInterval: 99,
+        bulletSpeed: 160,
+        chargeTimer: 0,
+        burstRemaining: 0,
+        burstDelay: 0,
+        attackFlash: 0,
+        hitFlash: 0,
+      },
+      {
+        id: 41,
+        kind: 'balloon-cloud',
+        archetype: 'none',
+        motionMode: 'grid-hover',
+        x: 380,
+        y: 350,
+        startX: 380,
+        startY: 350,
+        homeX: 380,
+        homeY: 350,
+        orbitAngle: 0,
+        orbitRadius: 0,
+        orbitCenterX: 380,
+        orbitCenterY: 350,
+        entryTimer: 1,
+        entryDuration: 1,
+        entryDelay: 0,
+        vx: 0,
+        vy: 0,
+        radius: 26,
+        hp: 10,
+        maxHp: 10,
+        age: 0,
+        phase: 0,
+        diveState: 'none',
+        diveTimer: 0,
+        diveTargetX: 380,
+        shoots: false,
+        fireCooldown: 99,
+        fireInterval: 99,
+        bulletSpeed: 160,
+        chargeTimer: 0,
+        burstRemaining: 0,
+        burstDelay: 0,
+        attackFlash: 0,
+        hitFlash: 0,
+      },
+    ];
+    engine.state.playerBullets = [
+      {
+        id: 700,
+        kind: 'firework',
+        x: 300,
+        y: 350,
+        baseX: 300,
+        vx: 0,
+        vy: -690,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 11,
+        damage: 1.5,
+        pierceLeft: 0,
+        splashRadius: 0,
+        homingTurnRate: 0,
+        colorIndex: 0,
+        fuseTimer: 0.7,
+        fireworkShrapnel: 6,
+      },
+    ];
+    engine.step(0.016, IDLE_INPUT);
+    expect(engine.state.enemies[0].hp).toBeCloseTo(8.5, 2);
+    expect(engine.state.playerBullets).toHaveLength(6);
+    expect(engine.state.playerBullets.every((b) => b.isShrapnel)).toBe(true);
+    expect(engine.state.particles.some((p) => p.shape === 'ring')).toBe(true);
+
+    // Fuse airburst works too, and shrapnel expires cleanly without recursively detonating
+    engine.state.enemies = [];
+    engine.state.playerBullets = [
+      {
+        id: 701,
+        kind: 'firework',
+        x: 320,
+        y: 420,
+        baseX: 320,
+        vx: 0,
+        vy: -690,
+        age: 0,
+        wavePhase: 0,
+        waveAmp: 0,
+        radius: 11,
+        damage: 1.2,
+        pierceLeft: 0,
+        splashRadius: 0,
+        homingTurnRate: 0,
+        colorIndex: 0,
+        fuseTimer: 0.01,
+        fireworkShrapnel: 5,
+      },
+    ];
+    engine.step(0.02, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(5);
+    expect(engine.state.playerBullets.every((b) => b.isShrapnel)).toBe(true);
+
+    for (let i = 0; i < 25; i++) engine.step(0.025, IDLE_INPUT);
+    expect(engine.state.playerBullets).toHaveLength(0);
+  });
+
+  it('randomizes carrier placement, entry patterns, carousel/figure-8 directions, and wave 1 drop plan', () => {
+    const carrierIndices = new Set<number>();
+    const wave1HasCarrier = new Set<boolean>();
+    const entrySignatures = new Set<string>();
+    const carouselCarrierRoles = new Set<string>();
+    const carouselDirs = new Set<number>();
+    const fig8Dirs = new Set<number>();
+    const crossLeadSides = new Set<boolean>();
+    const pinataWaves = new Set<number>();
+    const pinataHomeXs = new Set<number>();
+
+    for (let run = 0; run < 40; run++) {
+      // Natural Wave 1 drop plan randomness
+      const natural = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
+      for (let i = 0; i < 10; i++) natural.step(0.03, IDLE_INPUT);
+      wave1HasCarrier.add(natural.state.enemies.some((e) => Boolean(e.dropPowerUp)));
+      entrySignatures.add(
+        natural.state.enemies
+          .slice(0, 6)
+          .map((e) => `${Math.sign(e.startX)}:${e.startY < 0 ? 'T' : 'S'}`)
+          .join(',')
+      );
+
+      // Forced carrier on twin-flank-grid to inspect slot distribution
+      const forced = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
+      (forced.state.stage.waves[0] as { guaranteedPowerUp?: string }).guaranteedPowerUp = 'weapon';
+      for (let i = 0; i < 10; i++) forced.step(0.03, IDLE_INPUT);
+      const idx = forced.state.enemies.findIndex((e) => Boolean(e.dropPowerUp));
+      if (idx >= 0) carrierIndices.add(idx);
+      delete (forced.state.stage.waves[0] as { guaranteedPowerUp?: string }).guaranteedPowerUp;
+
+      // Captain-escort / carousel randomness (Stage 2 wave index 3)
+      const stage2 = new StarPopEngine(2, getShipById('star-rocket'), getShotStyleById('starlight'));
+      stage2.state.waveIndex = 3;
+      (stage2.state.stage.waves[3] as { guaranteedPowerUp?: string }).guaranteedPowerUp = 'shield';
+      stage2.state.waveDelayTimer = 0.01;
+      stage2.step(0.02, IDLE_INPUT);
+      const cCarrier = stage2.state.enemies.find((e) => Boolean(e.dropPowerUp));
+      if (cCarrier) carouselCarrierRoles.add(cCarrier.isCaptain ? 'captain' : 'escort');
+      const escort = stage2.state.enemies.find((e) => e.motionMode === 'carousel');
+      if (escort?.orbitDir) carouselDirs.add(escort.orbitDir);
+      delete (stage2.state.stage.waves[3] as { guaranteedPowerUp?: string }).guaranteedPowerUp;
+
+      // Figure-8 direction (Stage 2 wave index 1)
+      const fig = new StarPopEngine(2, getShipById('star-rocket'), getShotStyleById('starlight'));
+      fig.state.waveIndex = 1;
+      fig.state.waveDelayTimer = 0.01;
+      fig.step(0.02, IDLE_INPUT);
+      const fEnemy = fig.state.enemies.find((e) => e.motionMode === 'figure-8');
+      if (fEnemy?.orbitDir) fig8Dirs.add(fEnemy.orbitDir);
+
+      // Cross-sweep lead side (Stage 1 wave index 1)
+      const cross = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
+      cross.state.waveIndex = 1;
+      cross.state.waveDelayTimer = 0.01;
+      cross.step(0.02, IDLE_INPUT);
+      if (cross.state.enemies[0]) crossLeadSides.add(cross.state.enemies[0].startX < 0);
+
+      // Bonus Piñata wave & horizontal X randomness
+      const pin = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
+      for (let w = 0; w < pin.state.stage.waves.length; w++) {
+        pin.state.enemies = [];
+        pin.state.waveDelayTimer = 0.01;
+        pin.step(0.02, IDLE_INPUT);
+        const pi = pin.state.enemies.find((e) => e.kind === 'bonus-pinata');
+        if (pi) {
+          pinataWaves.add(w);
+          pinataHomeXs.add(Math.round(pi.homeX / 30));
+        }
+      }
+    }
+
+    expect(carrierIndices.size).toBeGreaterThanOrEqual(4);
+    expect(wave1HasCarrier.size).toBe(2); // sometimes present, sometimes absent
+    expect(entrySignatures.size).toBeGreaterThanOrEqual(3);
+    expect(carouselCarrierRoles.has('captain')).toBe(true);
+    expect(carouselCarrierRoles.has('escort')).toBe(true);
+    expect(carouselDirs.has(1) && carouselDirs.has(-1)).toBe(true);
+    expect(fig8Dirs.has(1) && fig8Dirs.has(-1)).toBe(true);
+    expect(crossLeadSides.has(true) && crossLeadSides.has(false)).toBe(true);
+    expect(pinataWaves.size).toBeGreaterThanOrEqual(2);
+    expect(pinataHomeXs.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('guarantees stage weapon/utility pity budget before boss, spawns sky capsules, and randomizes boss drops', () => {
+    // Even if player clears waves without hitting any unmarked random drops, pity budget spawns >=2 weapon + >=1 utility pickups before Boss
+    const pity = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
+    pity.state.player.fireCooldown = 999;
+    let weaponPickupsSeen = 0;
+    let utilityPickupsSeen = 0;
+    const seenPickupIds = new Set<number>();
+
+    for (let w = 0; w <= pity.state.stage.waves.length; w++) {
+      pity.state.enemies = [];
+      pity.state.waveDelayTimer = 0.01;
+      pity.step(0.02, IDLE_INPUT);
+      for (const pk of pity.state.pickups) {
+        if (seenPickupIds.has(pk.id)) continue;
+        seenPickupIds.add(pk.id);
+        if (pk.kind === 'weapon') weaponPickupsSeen++;
+        else if (pk.kind !== 'star') utilityPickupsSeen++;
+      }
+    }
+    expect(pity.state.stagePhase).toBe('boss');
+    expect(weaponPickupsSeen).toBeGreaterThanOrEqual(2);
+    expect(utilityPickupsSeen).toBeGreaterThanOrEqual(1);
+
+    // Free-floating sky capsules spawn gently from top during 'waves' phase (max 2)
+    const sky = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
+    sky.state.player.fireCooldown = 999;
+    sky.state.waveDelayTimer = 999;
+    const skyYs: number[] = [];
+    const skyXs: number[] = [];
+    let skyCount = 0;
+    const seenSky = new Set<number>();
+    for (let i = 0; i < 800; i++) {
+      sky.step(0.04, IDLE_INPUT);
+      for (const pk of sky.state.pickups) {
+        if (pk.kind !== 'star' && !seenSky.has(pk.id)) {
+          seenSky.add(pk.id);
+          skyCount++;
+          skyYs.push(pk.y);
+          skyXs.push(pk.x);
+        }
+      }
+    }
+    expect(skyCount).toBe(2);
+    expect(skyYs.every((y) => y < 0)).toBe(true);
+    expect(skyXs.every((x) => x >= 44 && x <= sky.state.arenaWidth - 44)).toBe(true);
+
+    // Boss helper drops use jittered cooldown (8.5..15s) and can pick from all 7 weapons randomly
+    const rngSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      const bossEng = new StarPopEngine(1, getShipById('star-rocket'), getShotStyleById('starlight'));
+      bossEng.state.waveIndex = bossEng.state.stage.waves.length;
+      bossEng.state.enemies = [];
+      bossEng.step(0.016, IDLE_INPUT);
+      const boss = bossEng.state.boss!;
+      expect(boss.dropHelperCooldown).toBeGreaterThanOrEqual(8.5);
+      expect(boss.dropHelperCooldown).toBeLessThanOrEqual(15.01);
+      boss.entering = false;
+      boss.y = boss.targetY;
+      boss.dropHelperCooldown = 0.01;
+      rngSpy.mockReturnValue(0.95); // weapon path picks firework at index 6
+      bossEng.state.player.weaponLevel = 1;
+      bossEng.state.pickups = [];
+      // Force weapon branch (<0.68) with fourth mock call picking firework (0.95)
+      rngSpy
+        .mockReturnValueOnce(0.5)
+        .mockReturnValueOnce(0.5)
+        .mockReturnValueOnce(0.1)
+        .mockReturnValueOnce(0.95);
+      bossEng.step(0.02, IDLE_INPUT);
+      const drop = bossEng.state.pickups.find((p) => p.kind === 'weapon');
+      expect(drop?.weaponType).toBe('firework');
+    } finally {
+      rngSpy.mockRestore();
+    }
   });
 });

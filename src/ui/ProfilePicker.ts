@@ -1,6 +1,7 @@
 import { getUnseenNewGames } from '../core/announcements';
 import { audioManager } from '../core/audio';
 import { PROFILES } from '../core/profiles';
+import { pwaUpdater, type PwaUpdateState } from '../core/pwaUpdater';
 import { MINI_GAMES } from '../core/registry';
 import { appStore } from '../core/storage';
 import type { ProfileData, ProfileId } from '../core/types';
@@ -91,6 +92,42 @@ function hasFewNewGames(profile: ProfileData): boolean {
   return unseen > 0 && unseen <= MAX_NEW_MARKS;
 }
 
+const UPDATE_REFRESH_ICON = `<svg viewBox="0 0 32 32" aria-hidden="true">
+  <path d="M24.8 11.4 A10 10 0 0 0 7.6 10.6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M25.6 5.4 L26.2 12.6 L19.2 11.4 Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M7.2 20.6 A10 10 0 0 0 24.4 21.4" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M6.4 26.6 L5.8 19.4 L12.8 20.6 Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>`;
+
+const UPDATE_DOWNLOAD_ICON = `<svg viewBox="0 0 32 32" aria-hidden="true">
+  <path d="M16 5 V18.5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M10.2 14.4 L16 20.8 L21.8 14.4 Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M6.5 22.5 V25.2 A2 2 0 0 0 8.5 27.2 H23.5 A2 2 0 0 0 25.5 25.2 V22.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+const UPDATE_CHECK_ICON = `<svg viewBox="0 0 32 32" aria-hidden="true">
+  <path d="M7.5 16.8 L13.4 22.6 L24.8 10.2" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+const UPDATE_ALERT_ICON = `<svg viewBox="0 0 32 32" aria-hidden="true">
+  <circle cx="16" cy="16" r="11.5" fill="none" stroke="currentColor" stroke-width="3"/>
+  <path d="M16 10.4 V17.2" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="16" cy="21.8" r="1.9" fill="currentColor"/>
+</svg>`;
+
+function getUpdateButtonText(status: PwaUpdateState['status']): string {
+  switch (status) {
+    case 'checking':
+      return 'Checking...';
+    case 'available':
+      return 'Update available';
+    case 'updating':
+      return 'Updating...';
+    default:
+      return 'Check for update';
+  }
+}
+
 export function mountProfilePicker({
   container,
   onSelectProfile,
@@ -125,10 +162,74 @@ export function mountProfilePicker({
           ).join('')}
         </ul>
       </main>
+
+      <footer class="kp-update-bar" data-update-bar data-status="idle">
+        <button class="kp-update-btn" type="button" data-act="check-update">
+          <span class="kp-update-icon" data-update-icon>${UPDATE_REFRESH_ICON}</span>
+          <span class="kp-update-label" data-update-label>Check for update</span>
+        </button>
+        <div class="kp-update-meta" role="status" aria-live="polite" data-update-meta data-status="idle">
+          <span class="kp-update-badge-icon" data-update-status-icon hidden></span>
+          <span class="kp-update-status" data-update-status></span>
+        </div>
+      </footer>
     </div>
   `;
 
   const toys = container.querySelectorAll<HTMLButtonElement>('.kp-toy');
+  const updateBar = container.querySelector<HTMLElement>('[data-update-bar]')!;
+  const updateBtn = container.querySelector<HTMLButtonElement>('[data-act="check-update"]')!;
+  const updateIconEl = container.querySelector<HTMLElement>('[data-update-icon]')!;
+  const updateLabelEl = container.querySelector<HTMLElement>('[data-update-label]')!;
+  const updateMetaEl = container.querySelector<HTMLElement>('[data-update-meta]')!;
+  const updateStatusIconEl = container.querySelector<HTMLElement>('[data-update-status-icon]')!;
+  const updateStatusEl = container.querySelector<HTMLElement>('[data-update-status]')!;
+
+  let currentBtnIcon: 'refresh' | 'download' = 'refresh';
+  let currentStatusIcon: 'none' | 'check' | 'alert' = 'none';
+
+  const renderUpdateState = (state: PwaUpdateState) => {
+    const busy = state.status === 'checking' || state.status === 'updating';
+    const nextBtnIcon: 'refresh' | 'download' =
+      state.status === 'available' ? 'download' : 'refresh';
+
+    updateBar.dataset.status = state.status;
+    updateMetaEl.dataset.status = state.status;
+    updateBtn.disabled = busy;
+    updateBtn.setAttribute('aria-busy', String(busy));
+    updateLabelEl.textContent = getUpdateButtonText(state.status);
+    updateIconEl.classList.toggle('is-spinning', busy);
+
+    if (nextBtnIcon !== currentBtnIcon) {
+      currentBtnIcon = nextBtnIcon;
+      updateIconEl.innerHTML =
+        nextBtnIcon === 'download' ? UPDATE_DOWNLOAD_ICON : UPDATE_REFRESH_ICON;
+    }
+
+    let nextStatusIcon: 'none' | 'check' | 'alert' = 'none';
+    if (state.status === 'updated' || state.status === 'latest') {
+      nextStatusIcon = 'check';
+    } else if (state.status === 'offline' || state.status === 'error') {
+      nextStatusIcon = 'alert';
+    }
+
+    if (nextStatusIcon !== currentStatusIcon) {
+      currentStatusIcon = nextStatusIcon;
+      if (nextStatusIcon === 'check') {
+        updateStatusIconEl.innerHTML = UPDATE_CHECK_ICON;
+        updateStatusIconEl.hidden = false;
+      } else if (nextStatusIcon === 'alert') {
+        updateStatusIconEl.innerHTML = UPDATE_ALERT_ICON;
+        updateStatusIconEl.hidden = false;
+      } else {
+        updateStatusIconEl.innerHTML = '';
+        updateStatusIconEl.hidden = true;
+      }
+    }
+
+    updateStatusEl.textContent =
+      state.status === 'idle' ? state.versionLabel : state.message;
+  };
 
   const update = () => {
     const { profiles } = appStore.getState();
@@ -152,12 +253,21 @@ export function mountProfilePicker({
     });
   });
 
+  updateBtn.addEventListener('click', () => {
+    audioManager.unlock();
+    audioManager.playTap();
+    void pwaUpdater.checkForUpdate();
+  });
+
   update();
+  renderUpdateState(pwaUpdater.getState());
   const unbindControls = bindShellControls(container, onOpenParentGate);
   const unsub = appStore.subscribe(update);
+  const unsubUpdate = pwaUpdater.subscribe(renderUpdateState);
 
   return () => {
     unbindControls();
     unsub();
+    unsubUpdate();
   };
 }
