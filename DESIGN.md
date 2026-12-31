@@ -33,6 +33,7 @@ KiddoPlay is a real toybox on a sunny floor. Children aged 2 to 5 open it by the
 | `pet-pals` | 2 | 2 | 2 | Nursery felt: stitched edge |
 | `discovery-world` | 2 | 2 | 2 | Specimen card: punched tag, pinned label |
 | `ice-bonk` | 2 | 2 | 2 | Arena scoreboard and rink boards (live 3D rink is 3/2/3) |
+| `cosmo-gulp` | 2 | 2 | 2 | Toy observatory: brass porthole rims, orbit-arc gauges (live 3D world is 3/2/3) |
 
 If two games could swap skins without anyone noticing, one of them is wrong.
 
@@ -78,6 +79,8 @@ Every pair below was computed: ink and muted text at 4.5:1 or more on page and s
 | `discovery-world` | Dark | `#152226` | `#22343A` | `#EDF5F3` | `#B3C7CA` | `#75908F` | `#66CBD2` / `#06292D` | `#F7BE66` / `#2B1B04` |
 | `ice-bonk` | Light | `#EAF4FA` | `#FFFFFF` | `#15293E` | `#46617B` | `#5B7A96` | `#0D6499` / `#FFFFFF` | `#D63A32` / `#FFFFFF` |
 | `ice-bonk` | Dark | `#15202E` | `#203145` | `#EFF6FC` | `#B5C9DC` | `#7392B0` | `#6AC4F5` / `#0C2233` | `#FF8C7A` / `#330D09` |
+| `cosmo-gulp` | Light | `#ECF6F3` | `#FFFFFF` | `#142D30` | `#426165` | `#53767B` | `#0D6A73` / `#FFFFFF` | `#C44A14` / `#FFFFFF` |
+| `cosmo-gulp` | Dark | `#132226` | `#1E3338` | `#ECF8F5` | `#B2CDD1` | `#759BA0` | `#65CED4` / `#082428` | `#FF9A66` / `#2B1104` |
 
 Focus ring: `#2B8BC6` (`--kp-focus`) everywhere; it holds 3:1 on all rows above.
 
@@ -155,6 +158,7 @@ No em dash in any text. No invented numbers.
 | `discovery-world` | `dw-` | |
 | `brick-blitz` | `bb-` | add dark tokens only |
 | `ice-bonk` | `ib-` | |
+| `cosmo-gulp` | `cg-` | |
 
 ## Never touch
 

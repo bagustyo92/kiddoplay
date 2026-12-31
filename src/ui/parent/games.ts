@@ -2,12 +2,16 @@ import { audioManager } from '../../core/audio';
 import {
   BRICK_BLITZ_SEGMENT_PADDLES,
   BRICK_BLITZ_TRAIL_MILESTONES,
+  COSMO_GULP_PILOT_IDS,
+  COSMO_GULP_RING_IDS,
+  COSMO_GULP_TRAIL_IDS,
   DISCOVERY_STAR_MILESTONE_COSMETICS,
   ICE_BONK_GOALIE_IDS,
   ICE_BONK_SKATER_IDS,
   LOGIC_WORLD_IDS,
   PET_IDS,
   TANK_ROYALE_IDS,
+  TOTAL_COSMO_GULP_LEVELS,
   TOTAL_ICE_BONK_CUP_ROUNDS,
   appStore,
 } from '../../core/storage';
@@ -382,6 +386,58 @@ export function createGamePanels(totals: GameTotals): Readonly<Record<string, Ga
             hasAll(p.iceBonk.unlockedGoalieIds, ICE_BONK_GOALIE_IDS),
           run: (id) => {
             appStore.unlockAllIceBonk(id);
+            sound.powerUp();
+          },
+        },
+      ],
+    },
+
+    'cosmo-gulp': {
+      settings: [
+        {
+          kind: 'switch',
+          id: 'cosmo-gulp-assist',
+          label: 'Kids assist',
+          hint: 'Wider edge magnet, untimed cozy stages, and automatic Magnet Surge.',
+          read: (s) => s.cosmoGulpSettings.kidsAssist,
+          write: (on) => appStore.setCosmoGulpSettings({ kidsAssist: on }),
+        },
+        {
+          kind: 'switch',
+          id: 'cosmo-gulp-music',
+          label: 'Chapter music',
+          read: (s) => s.cosmoGulpSettings.bgmEnabled,
+          write: (on) => appStore.setCosmoGulpSettings({ bgmEnabled: on }),
+        },
+      ],
+      facts: [
+        {
+          label: 'Parts open',
+          read: (p) => outOf(p.cosmoGulp.highestUnlockedLevel, TOTAL_COSMO_GULP_LEVELS),
+        },
+        {
+          label: 'Pilots',
+          read: (p) => outOf(p.cosmoGulp.unlockedPilotIds.length, COSMO_GULP_PILOT_IDS.length),
+        },
+        {
+          label: 'Rings',
+          read: (p) => outOf(p.cosmoGulp.unlockedRingIds.length, COSMO_GULP_RING_IDS.length),
+        },
+        {
+          label: 'Trails',
+          read: (p) => outOf(p.cosmoGulp.unlockedTrailIds.length, COSMO_GULP_TRAIL_IDS.length),
+        },
+      ],
+      unlocks: [
+        {
+          label: `All ${TOTAL_COSMO_GULP_LEVELS} parts and Alien Hangar items`,
+          isDone: (p) =>
+            p.cosmoGulp.highestUnlockedLevel >= TOTAL_COSMO_GULP_LEVELS &&
+            hasAll(p.cosmoGulp.unlockedPilotIds, COSMO_GULP_PILOT_IDS) &&
+            hasAll(p.cosmoGulp.unlockedRingIds, COSMO_GULP_RING_IDS) &&
+            hasAll(p.cosmoGulp.unlockedTrailIds, COSMO_GULP_TRAIL_IDS),
+          run: (id) => {
+            appStore.unlockAllCosmoGulp(id);
             sound.powerUp();
           },
         },

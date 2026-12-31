@@ -425,6 +425,42 @@ export interface IceBonkSettings {
   bgmEnabled: boolean;
 }
 
+export type CosmoGulpDifficulty = 'cozy' | 'arcade' | 'turbo';
+
+export interface CosmoGulpProgress {
+  tutorialSeen: boolean;
+  /** Highest unlocked campaign part (1..20). Level 1 starts unlocked. */
+  highestUnlockedLevel: number;
+  /** Campaign level (1..20) -> best stars earned (1..3); up to 60 Campaign stars */
+  starsByLevel: Record<number, number>;
+  /** Campaign level (1..20) -> best score */
+  highScoresByLevel: Record<number, number>;
+  /** Campaign level (1..20) -> max Golden Relics found (0..3) */
+  relicsByLevel: Record<number, number>;
+  /** Chapter IDs won in Rival Scramble mode (up to 5 stars) */
+  wonRivalChapters: string[];
+  /** Chapter IDs with >= 9 Golden Relics found across its 4 parts (up to 5 stars) */
+  relicMasterChapters: string[];
+  coinBank: number;
+  totalCoinsEarned: number;
+  unlockedPilotIds: string[];
+  unlockedRingIds: string[];
+  unlockedTrailIds: string[];
+  selectedPilotId: string;
+  selectedRingId: string;
+  selectedTrailId: string;
+  selectedDifficulty: CosmoGulpDifficulty;
+  totalSwallowed: number;
+  bestCombo: number;
+}
+
+export interface CosmoGulpSettings {
+  /** Friendly toddler mode: wider edge magnet, relaxed untimed play, automatic Surge. Default true. */
+  kidsAssist: boolean;
+  /** Chapter adaptive procedural BGM and ambience beds. Default true. */
+  bgmEnabled: boolean;
+}
+
 export interface ProfileData {
   id: ProfileId;
   /** Game IDs this profile has already opened (drives automatic New Game announcements) */
@@ -446,6 +482,7 @@ export interface ProfileData {
   discoveryWorld: DiscoveryWorldProgress;
   brickBlitz: BrickBlitzProgress;
   iceBonk: IceBonkProgress;
+  cosmoGulp: CosmoGulpProgress;
 }
 
 export interface AudioSettings {
@@ -493,6 +530,8 @@ export interface AppStorageState {
   brickBlitzSettings: BrickBlitzSettings;
   /** Ice Bonk global parent-configurable settings */
   iceBonkSettings: IceBonkSettings;
+  /** Cosmo Gulp global parent-configurable settings */
+  cosmoGulpSettings: CosmoGulpSettings;
   profiles: Record<ProfileId, ProfileData>;
 }
 
