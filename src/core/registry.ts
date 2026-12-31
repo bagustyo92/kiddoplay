@@ -3,6 +3,7 @@ import { bouncyRollGame } from '../games/bouncy-roll';
 import { brickBlitzGame } from '../games/brick-blitz';
 import { discoveryWorldGame } from '../games/discovery-world';
 import { iceBonkGame } from '../games/ice-bonk';
+import { cosmoGulpGame } from '../games/cosmo-gulp';
 import { jellyBlocksGame } from '../games/jelly-blocks';
 import { logicLandGame } from '../games/logic-land';
 import { magicTraceGame } from '../games/magic-trace';
@@ -36,4 +37,5 @@ export const MINI_GAMES: readonly MiniGameDefinition[] = [
   discoveryWorldGame,
   brickBlitzGame,
   iceBonkGame,
+  cosmoGulpGame,
 ];

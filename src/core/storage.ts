@@ -5,6 +5,9 @@ import type {
   BrickBlitzProgress,
   BrickBlitzRunCheckpoint,
   BrickBlitzSettings,
+  CosmoGulpDifficulty,
+  CosmoGulpProgress,
+  CosmoGulpSettings,
   DiscoveryAvatarGender,
   DiscoveryCosmeticSlot,
   DiscoveryEquippedCosmetics,
@@ -66,7 +69,7 @@ import {
 export type { StorageBackupAdapter } from './storageBackup';
 
 const STORAGE_KEY = 'kiddoplay_state_v1';
-const CURRENT_VERSION = 17;
+const CURRENT_VERSION = 18;
 
 /**
  * Legacy mini-games shipped before the New Game announcement system.
@@ -253,6 +256,61 @@ const ICE_BONK_GOALIE_UNLOCKS: ReadonlyArray<{ id: string; cupRound: number; sta
   { id: 'tux', cupRound: 3, stars: 5 },
   { id: 'bobo', cupRound: 4, stars: 9 },
 ];
+
+export const TOTAL_COSMO_GULP_LEVELS = 20;
+export const COSMO_GULP_CHAPTER_IDS: readonly string[] = [
+  'sunny-toytown',
+  'golden-farmstead',
+  'coral-boardwalk',
+  'candy-carnival',
+  'starlight-metro',
+];
+export const COSMO_GULP_PILOT_IDS: readonly string[] = [
+  'zib',
+  'luma',
+  'bloop',
+  'kiki',
+  'boto',
+  'nova',
+];
+export const COSMO_GULP_RING_IDS: readonly string[] = [
+  'brass-obs',
+  'mint-saucer',
+  'farm-hoop',
+  'coral-reef',
+  'candy-swirl',
+  'aurora-halo',
+];
+export const COSMO_GULP_TRAIL_IDS: readonly string[] = [
+  'teal-ripple',
+  'solar-spark',
+  'meadow-petals',
+  'ocean-bubbles',
+  'confetti-twist',
+  'starlight-comet',
+];
+export const COSMO_GULP_VORTEX_IDS: readonly string[] = [
+  'cosmic-nebula',
+  'solar-flare',
+  'molten-lava',
+  'candy-portal',
+  'cyber-grid',
+  'ocean-abyss',
+];
+export const COSMO_GULP_BURST_IDS: readonly string[] = [
+  'classic-star',
+  'confetti-pop',
+  'pixel-cubes',
+  'bubble-pop',
+  'lightning-zap',
+  'rainbow-nova',
+];
+export const DEFAULT_COSMO_GULP_PILOTS: readonly string[] = ['zib', 'luma'];
+export const DEFAULT_COSMO_GULP_RINGS: readonly string[] = ['brass-obs', 'mint-saucer'];
+export const DEFAULT_COSMO_GULP_TRAILS: readonly string[] = ['teal-ripple', 'solar-spark'];
+export const DEFAULT_COSMO_GULP_VORTICES: readonly string[] = ['cosmic-nebula', 'solar-flare'];
+export const DEFAULT_COSMO_GULP_BURSTS: readonly string[] = ['classic-star', 'confetti-pop'];
+const VALID_COSMO_GULP_DIFFS: readonly CosmoGulpDifficulty[] = ['cozy', 'arcade', 'turbo'];
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
 export const DEFAULT_MAGIC_TRACE_BRUSH_ID = 'rainbow';
@@ -606,6 +664,48 @@ export function getIceBonkTotalStars(progress: IceBonkProgress): number {
   return Math.min(24, cupStars + progress.wonArenaIds.length + progress.milestoneIds.length);
 }
 
+export function createDefaultCosmoGulpProgress(): CosmoGulpProgress {
+  return {
+    tutorialSeen: false,
+    highestUnlockedLevel: 1,
+    starsByLevel: {},
+    highScoresByLevel: {},
+    relicsByLevel: {},
+    wonRivalChapters: [],
+    relicMasterChapters: [],
+    coinBank: 0,
+    totalCoinsEarned: 0,
+    unlockedPilotIds: [...DEFAULT_COSMO_GULP_PILOTS],
+    unlockedRingIds: [...DEFAULT_COSMO_GULP_RINGS],
+    unlockedTrailIds: [...DEFAULT_COSMO_GULP_TRAILS],
+    unlockedVortexIds: [...DEFAULT_COSMO_GULP_VORTICES],
+    unlockedBurstIds: [...DEFAULT_COSMO_GULP_BURSTS],
+    selectedPilotId: 'zib',
+    selectedRingId: 'brass-obs',
+    selectedTrailId: 'teal-ripple',
+    selectedVortexId: 'cosmic-nebula',
+    selectedBurstId: 'classic-star',
+    selectedDifficulty: 'cozy',
+    totalSwallowed: 0,
+    bestCombo: 1,
+  };
+}
+
+export function createDefaultCosmoGulpSettings(): CosmoGulpSettings {
+  return {
+    kidsAssist: true,
+    bgmEnabled: true,
+  };
+}
+
+export function getCosmoGulpTotalStars(progress: CosmoGulpProgress): number {
+  const campaignStars = Object.values(progress.starsByLevel).reduce((sum, n) => sum + n, 0);
+  return Math.min(
+    70,
+    campaignStars + progress.wonRivalChapters.length + progress.relicMasterChapters.length
+  );
+}
+
 export function createDefaultProfileData(id: ProfileId): ProfileData {
   return {
     id,
@@ -626,6 +726,7 @@ export function createDefaultProfileData(id: ProfileId): ProfileData {
     discoveryWorld: createDefaultDiscoveryWorldProgress(),
     brickBlitz: createDefaultBrickBlitzProgress(),
     iceBonk: createDefaultIceBonkProgress(),
+    cosmoGulp: createDefaultCosmoGulpProgress(),
   };
 }
 
@@ -656,6 +757,7 @@ export function createDefaultState(): AppStorageState {
     discoveryWorldSettings: createDefaultDiscoveryWorldSettings(),
     brickBlitzSettings: createDefaultBrickBlitzSettings(),
     iceBonkSettings: createDefaultIceBonkSettings(),
+    cosmoGulpSettings: createDefaultCosmoGulpSettings(),
     profiles: {
       dino: createDefaultProfileData('dino'),
       bunny: createDefaultProfileData('bunny'),
@@ -1912,6 +2014,175 @@ function sanitizeIceBonkProgress(raw: unknown): IceBonkProgress {
   };
 }
 
+function sanitizeCosmoGulpSettings(raw: unknown): CosmoGulpSettings {
+  const def = createDefaultCosmoGulpSettings();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<CosmoGulpSettings>;
+  return {
+    kidsAssist: typeof obj.kidsAssist === 'boolean' ? obj.kidsAssist : def.kidsAssist,
+    bgmEnabled: typeof obj.bgmEnabled === 'boolean' ? obj.bgmEnabled : def.bgmEnabled,
+  };
+}
+
+function computeCosmoGulpRelicMasterChapters(
+  relicsByLevel: Record<number, number>,
+  existing: readonly string[]
+): string[] {
+  const set = new Set<string>(existing.filter((id) => COSMO_GULP_CHAPTER_IDS.includes(id)));
+  COSMO_GULP_CHAPTER_IDS.forEach((chapterId, idx) => {
+    const startLvl = idx * 4 + 1;
+    let total = 0;
+    for (let lvl = startLvl; lvl < startLvl + 4; lvl++) {
+      total += Math.min(3, Math.max(0, relicsByLevel[lvl] ?? 0));
+    }
+    if (total >= 9) {
+      set.add(chapterId);
+    }
+  });
+  return COSMO_GULP_CHAPTER_IDS.filter((id) => set.has(id));
+}
+
+function sanitizeCosmoGulpProgress(raw: unknown): CosmoGulpProgress {
+  const def = createDefaultCosmoGulpProgress();
+  if (!raw || typeof raw !== 'object') return def;
+  const obj = raw as Partial<CosmoGulpProgress>;
+
+  const cleanNonNeg = (val: unknown): number => {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  };
+
+  const starsByLevel = sanitizeNumberMap(obj.starsByLevel, (lvl, v) =>
+    Number.isInteger(lvl) && lvl >= 1 && lvl <= TOTAL_COSMO_GULP_LEVELS && Number.isFinite(v)
+      ? Math.max(1, Math.min(3, Math.floor(v)))
+      : null
+  );
+  const highScoresByLevel = sanitizeNumberMap(obj.highScoresByLevel, (lvl, v) =>
+    Number.isInteger(lvl) && lvl >= 1 && lvl <= TOTAL_COSMO_GULP_LEVELS && Number.isFinite(v) && v >= 0
+      ? Math.floor(v)
+      : null
+  );
+  const relicsByLevel = sanitizeNumberMap(obj.relicsByLevel, (lvl, v) =>
+    Number.isInteger(lvl) && lvl >= 1 && lvl <= TOTAL_COSMO_GULP_LEVELS && Number.isFinite(v) && v >= 0
+      ? Math.min(3, Math.floor(v))
+      : null
+  );
+
+  const highestFromStars = Object.keys(starsByLevel).reduce((max, key) => {
+    const lvl = Number(key);
+    return Math.max(max, Math.min(TOTAL_COSMO_GULP_LEVELS, lvl + 1));
+  }, 1);
+  const rawHighest = Number(obj.highestUnlockedLevel);
+  const highestUnlockedLevel = Math.max(
+    highestFromStars,
+    Number.isFinite(rawHighest)
+      ? Math.max(1, Math.min(TOTAL_COSMO_GULP_LEVELS, Math.floor(rawHighest)))
+      : 1
+  );
+
+  const wonRivalChapters = Array.isArray(obj.wonRivalChapters)
+    ? COSMO_GULP_CHAPTER_IDS.filter((id) => obj.wonRivalChapters!.includes(id))
+    : [];
+  const rawRelicMasters = Array.isArray(obj.relicMasterChapters)
+    ? obj.relicMasterChapters.filter((id): id is string => typeof id === 'string')
+    : [];
+  const relicMasterChapters = computeCosmoGulpRelicMasterChapters(relicsByLevel, rawRelicMasters);
+
+  const sanitizeCosmeticList = (
+    rawList: unknown,
+    valid: readonly string[],
+    defaults: readonly string[]
+  ): string[] => {
+    const set = new Set<string>(defaults);
+    if (Array.isArray(rawList)) {
+      for (const item of rawList) {
+        if (typeof item === 'string' && valid.includes(item)) set.add(item);
+      }
+    }
+    return valid.filter((id) => set.has(id));
+  };
+
+  const unlockedPilotIds = sanitizeCosmeticList(
+    obj.unlockedPilotIds,
+    COSMO_GULP_PILOT_IDS,
+    DEFAULT_COSMO_GULP_PILOTS
+  );
+  const unlockedRingIds = sanitizeCosmeticList(
+    obj.unlockedRingIds,
+    COSMO_GULP_RING_IDS,
+    DEFAULT_COSMO_GULP_RINGS
+  );
+  const unlockedTrailIds = sanitizeCosmeticList(
+    obj.unlockedTrailIds,
+    COSMO_GULP_TRAIL_IDS,
+    DEFAULT_COSMO_GULP_TRAILS
+  );
+  const unlockedVortexIds = sanitizeCosmeticList(
+    obj.unlockedVortexIds,
+    COSMO_GULP_VORTEX_IDS,
+    DEFAULT_COSMO_GULP_VORTICES
+  );
+  const unlockedBurstIds = sanitizeCosmeticList(
+    obj.unlockedBurstIds,
+    COSMO_GULP_BURST_IDS,
+    DEFAULT_COSMO_GULP_BURSTS
+  );
+
+  const selectedPilotId =
+    typeof obj.selectedPilotId === 'string' && unlockedPilotIds.includes(obj.selectedPilotId)
+      ? obj.selectedPilotId
+      : def.selectedPilotId;
+  const selectedRingId =
+    typeof obj.selectedRingId === 'string' && unlockedRingIds.includes(obj.selectedRingId)
+      ? obj.selectedRingId
+      : def.selectedRingId;
+  const selectedTrailId =
+    typeof obj.selectedTrailId === 'string' && unlockedTrailIds.includes(obj.selectedTrailId)
+      ? obj.selectedTrailId
+      : def.selectedTrailId;
+  const selectedVortexId =
+    typeof obj.selectedVortexId === 'string' && unlockedVortexIds.includes(obj.selectedVortexId)
+      ? obj.selectedVortexId
+      : def.selectedVortexId;
+  const selectedBurstId =
+    typeof obj.selectedBurstId === 'string' && unlockedBurstIds.includes(obj.selectedBurstId)
+      ? obj.selectedBurstId
+      : def.selectedBurstId;
+  const selectedDifficulty: CosmoGulpDifficulty =
+    typeof obj.selectedDifficulty === 'string' &&
+    (VALID_COSMO_GULP_DIFFS as readonly string[]).includes(obj.selectedDifficulty)
+      ? (obj.selectedDifficulty as CosmoGulpDifficulty)
+      : def.selectedDifficulty;
+
+  const coinBank = cleanNonNeg(obj.coinBank);
+  const totalCoinsEarned = Math.max(coinBank, cleanNonNeg(obj.totalCoinsEarned));
+
+  return {
+    tutorialSeen: Boolean(obj.tutorialSeen ?? false),
+    highestUnlockedLevel,
+    starsByLevel,
+    highScoresByLevel,
+    relicsByLevel,
+    wonRivalChapters,
+    relicMasterChapters,
+    coinBank,
+    totalCoinsEarned,
+    unlockedPilotIds,
+    unlockedRingIds,
+    unlockedTrailIds,
+    unlockedVortexIds,
+    unlockedBurstIds,
+    selectedPilotId,
+    selectedRingId,
+    selectedTrailId,
+    selectedVortexId,
+    selectedBurstId,
+    selectedDifficulty,
+    totalSwallowed: cleanNonNeg(obj.totalSwallowed),
+    bestCombo: Math.max(1, cleanNonNeg(obj.bestCombo)),
+  };
+}
+
 function sanitizeState(raw: unknown): AppStorageState {
   const def = createDefaultState();
   if (!raw || typeof raw !== 'object') return def;
@@ -1946,6 +2217,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.dino?.discoveryWorld),
       brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.dino?.brickBlitz),
       iceBonk: sanitizeIceBonkProgress(obj.profiles?.dino?.iceBonk),
+      cosmoGulp: sanitizeCosmoGulpProgress(obj.profiles?.dino?.cosmoGulp),
     },
     bunny: {
       id: 'bunny',
@@ -1966,6 +2238,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.bunny?.discoveryWorld),
       brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.bunny?.brickBlitz),
       iceBonk: sanitizeIceBonkProgress(obj.profiles?.bunny?.iceBonk),
+      cosmoGulp: sanitizeCosmoGulpProgress(obj.profiles?.bunny?.cosmoGulp),
     },
     fox: {
       id: 'fox',
@@ -1986,6 +2259,7 @@ function sanitizeState(raw: unknown): AppStorageState {
       discoveryWorld: sanitizeDiscoveryWorldProgress(obj.profiles?.fox?.discoveryWorld),
       brickBlitz: sanitizeBrickBlitzProgress(obj.profiles?.fox?.brickBlitz),
       iceBonk: sanitizeIceBonkProgress(obj.profiles?.fox?.iceBonk),
+      cosmoGulp: sanitizeCosmoGulpProgress(obj.profiles?.fox?.cosmoGulp),
     },
   };
 
@@ -2024,6 +2298,7 @@ function sanitizeState(raw: unknown): AppStorageState {
     discoveryWorldSettings: sanitizeDiscoveryWorldSettings(obj.discoveryWorldSettings),
     brickBlitzSettings: sanitizeBrickBlitzSettings(obj.brickBlitzSettings),
     iceBonkSettings: sanitizeIceBonkSettings(obj.iceBonkSettings),
+    cosmoGulpSettings: sanitizeCosmoGulpSettings(obj.cosmoGulpSettings),
     profiles,
   };
 }
@@ -2195,6 +2470,17 @@ function computeProfileProgressScore(profile: ProfileData, includeMedia: boolean
   score += Math.max(0, profile.iceBonk.unlockedSkaterIds.length - DEFAULT_ICE_BONK_UNLOCKED_SKATERS.length) * 20;
   score += Math.max(0, profile.iceBonk.unlockedGoalieIds.length - DEFAULT_ICE_BONK_UNLOCKED_GOALIES.length) * 20;
   score += profile.iceBonk.totalGoals * 2 + profile.iceBonk.totalBonks + profile.iceBonk.totalWins * 10;
+
+  // Cosmo Gulp
+  score += Math.max(0, profile.cosmoGulp.highestUnlockedLevel - 1) * 100;
+  score += getCosmoGulpTotalStars(profile.cosmoGulp) * 50;
+  score += Math.max(0, profile.cosmoGulp.unlockedPilotIds.length - DEFAULT_COSMO_GULP_PILOTS.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedRingIds.length - DEFAULT_COSMO_GULP_RINGS.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedTrailIds.length - DEFAULT_COSMO_GULP_TRAILS.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedVortexIds.length - DEFAULT_COSMO_GULP_VORTICES.length) * 20;
+  score += Math.max(0, profile.cosmoGulp.unlockedBurstIds.length - DEFAULT_COSMO_GULP_BURSTS.length) * 20;
+  score += profile.cosmoGulp.totalCoinsEarned + Math.floor(profile.cosmoGulp.totalSwallowed / 10);
+  score += profile.cosmoGulp.tutorialSeen ? 5 : 0;
 
   return score;
 }
@@ -4819,6 +5105,278 @@ export class AppStore {
       highestCupRound: TOTAL_ICE_BONK_CUP_ROUNDS,
       unlockedSkaterIds: [...ICE_BONK_SKATER_IDS],
       unlockedGoalieIds: [...ICE_BONK_GOALIE_IDS],
+    });
+  }
+
+  // ---- Cosmo Gulp ----
+
+  setCosmoGulpSettings(patch: Partial<CosmoGulpSettings>): void {
+    this.state = {
+      ...this.state,
+      cosmoGulpSettings: sanitizeCosmoGulpSettings({
+        ...this.state.cosmoGulpSettings,
+        ...patch,
+      }),
+    };
+    this.persist();
+  }
+
+  private updateCosmoGulp(profileId: ProfileId, next: CosmoGulpProgress): void {
+    this.state = {
+      ...this.state,
+      profiles: {
+        ...this.state.profiles,
+        [profileId]: {
+          ...this.state.profiles[profileId],
+          cosmoGulp: next,
+        },
+      },
+    };
+    this.persist();
+  }
+
+  markCosmoGulpTutorialSeen(profileId: ProfileId, bonusCoins = 0): void {
+    const prev = this.state.profiles[profileId].cosmoGulp;
+    const reward = !prev.tutorialSeen && bonusCoins > 0 ? Math.floor(bonusCoins) : 0;
+    if (prev.tutorialSeen && reward === 0) return;
+    this.updateCosmoGulp(profileId, {
+      ...prev,
+      tutorialSeen: true,
+      coinBank: prev.coinBank + reward,
+      totalCoinsEarned: prev.totalCoinsEarned + reward,
+    });
+  }
+
+  setCosmoGulpDifficulty(profileId: ProfileId, difficulty: CosmoGulpDifficulty): void {
+    const prev = this.state.profiles[profileId].cosmoGulp;
+    if (prev.selectedDifficulty === difficulty) return;
+    if (!(VALID_COSMO_GULP_DIFFS as readonly string[]).includes(difficulty)) return;
+    this.updateCosmoGulp(profileId, {
+      ...prev,
+      selectedDifficulty: difficulty,
+    });
+  }
+
+  setCosmoGulpCosmetics(
+    profileId: ProfileId,
+    patch: { pilotId?: string; ringId?: string; trailId?: string; vortexId?: string; burstId?: string }
+  ): void {
+    const prev = this.state.profiles[profileId].cosmoGulp;
+    const selectedPilotId =
+      patch.pilotId && prev.unlockedPilotIds.includes(patch.pilotId)
+        ? patch.pilotId
+        : prev.selectedPilotId;
+    const selectedRingId =
+      patch.ringId && prev.unlockedRingIds.includes(patch.ringId)
+        ? patch.ringId
+        : prev.selectedRingId;
+    const selectedTrailId =
+      patch.trailId && prev.unlockedTrailIds.includes(patch.trailId)
+        ? patch.trailId
+        : prev.selectedTrailId;
+    const selectedVortexId =
+      patch.vortexId && prev.unlockedVortexIds.includes(patch.vortexId)
+        ? patch.vortexId
+        : prev.selectedVortexId;
+    const selectedBurstId =
+      patch.burstId && prev.unlockedBurstIds.includes(patch.burstId)
+        ? patch.burstId
+        : prev.selectedBurstId;
+    if (
+      selectedPilotId === prev.selectedPilotId &&
+      selectedRingId === prev.selectedRingId &&
+      selectedTrailId === prev.selectedTrailId &&
+      selectedVortexId === prev.selectedVortexId &&
+      selectedBurstId === prev.selectedBurstId
+    ) {
+      return;
+    }
+    this.updateCosmoGulp(profileId, {
+      ...prev,
+      selectedPilotId,
+      selectedRingId,
+      selectedTrailId,
+      selectedVortexId,
+      selectedBurstId,
+    });
+  }
+
+  unlockCosmoGulpCosmetic(
+    profileId: ProfileId,
+    slot: 'pilot' | 'ring' | 'trail' | 'vortex' | 'burst',
+    id: string,
+    cost: number
+  ): boolean {
+    const prev = this.state.profiles[profileId].cosmoGulp;
+    const valid =
+      slot === 'pilot'
+        ? COSMO_GULP_PILOT_IDS
+        : slot === 'ring'
+          ? COSMO_GULP_RING_IDS
+          : slot === 'trail'
+            ? COSMO_GULP_TRAIL_IDS
+            : slot === 'vortex'
+              ? COSMO_GULP_VORTEX_IDS
+              : COSMO_GULP_BURST_IDS;
+    if (!valid.includes(id)) return false;
+
+    const currentList =
+      slot === 'pilot'
+        ? prev.unlockedPilotIds
+        : slot === 'ring'
+          ? prev.unlockedRingIds
+          : slot === 'trail'
+            ? prev.unlockedTrailIds
+            : slot === 'vortex'
+              ? prev.unlockedVortexIds
+              : prev.unlockedBurstIds;
+
+    if (currentList.includes(id)) {
+      this.setCosmoGulpCosmetics(profileId, {
+        pilotId: slot === 'pilot' ? id : undefined,
+        ringId: slot === 'ring' ? id : undefined,
+        trailId: slot === 'trail' ? id : undefined,
+        vortexId: slot === 'vortex' ? id : undefined,
+        burstId: slot === 'burst' ? id : undefined,
+      });
+      return true;
+    }
+
+    const cleanCost = Math.max(0, Math.floor(cost));
+    if (prev.coinBank < cleanCost) return false;
+
+    const nextList = valid.filter((item) => currentList.includes(item) || item === id);
+    this.updateCosmoGulp(profileId, {
+      ...prev,
+      coinBank: prev.coinBank - cleanCost,
+      unlockedPilotIds: slot === 'pilot' ? nextList : prev.unlockedPilotIds,
+      unlockedRingIds: slot === 'ring' ? nextList : prev.unlockedRingIds,
+      unlockedTrailIds: slot === 'trail' ? nextList : prev.unlockedTrailIds,
+      unlockedVortexIds: slot === 'vortex' ? nextList : prev.unlockedVortexIds,
+      unlockedBurstIds: slot === 'burst' ? nextList : prev.unlockedBurstIds,
+      selectedPilotId: slot === 'pilot' ? id : prev.selectedPilotId,
+      selectedRingId: slot === 'ring' ? id : prev.selectedRingId,
+      selectedTrailId: slot === 'trail' ? id : prev.selectedTrailId,
+      selectedVortexId: slot === 'vortex' ? id : prev.selectedVortexId,
+      selectedBurstId: slot === 'burst' ? id : prev.selectedBurstId,
+    });
+    return true;
+  }
+
+  recordCosmoGulpRun(
+    profileId: ProfileId,
+    opts: {
+      mode: 'tutorial' | 'campaign' | 'free-sweep' | 'rival-scramble';
+      chapterId: string;
+      levelId?: number;
+      stars: number;
+      score: number;
+      coinsEarned: number;
+      relicsFound: number;
+      swallowedCount: number;
+      bestCombo: number;
+      won: boolean;
+    }
+  ): {
+    isNewHighScore: boolean;
+    unlockedNextLevel: boolean;
+    unlockedNewPilot: string | null;
+  } {
+    const prev = this.state.profiles[profileId].cosmoGulp;
+    const cleanScore = Math.max(0, Math.floor(opts.score));
+    const cleanCoins = Math.max(0, Math.floor(opts.coinsEarned));
+    const cleanRelics = Math.max(0, Math.min(3, Math.floor(opts.relicsFound)));
+    const cleanSwallowed = Math.max(0, Math.floor(opts.swallowedCount));
+    const cleanCombo = Math.max(1, Math.floor(opts.bestCombo));
+
+    const starsByLevel = { ...prev.starsByLevel };
+    const highScoresByLevel = { ...prev.highScoresByLevel };
+    const relicsByLevel = { ...prev.relicsByLevel };
+    let highestUnlockedLevel = prev.highestUnlockedLevel;
+    let isNewHighScore = false;
+    let unlockedPilotIds = [...prev.unlockedPilotIds];
+    let unlockedNewPilot: string | null = null;
+
+    if (
+      opts.mode === 'campaign' &&
+      typeof opts.levelId === 'number' &&
+      opts.levelId >= 1 &&
+      opts.levelId <= TOTAL_COSMO_GULP_LEVELS
+    ) {
+      const lvl = Math.floor(opts.levelId);
+      const prevBest = highScoresByLevel[lvl] ?? 0;
+      if (cleanScore > prevBest) {
+        highScoresByLevel[lvl] = cleanScore;
+        isNewHighScore = true;
+      }
+      if (cleanRelics > (relicsByLevel[lvl] ?? 0)) {
+        relicsByLevel[lvl] = cleanRelics;
+      }
+      const cleanStars = opts.won ? Math.max(1, Math.min(3, Math.floor(opts.stars))) : 0;
+      if (cleanStars > (starsByLevel[lvl] ?? 0)) {
+        starsByLevel[lvl] = cleanStars;
+      }
+      if (cleanStars >= 1 && lvl < TOTAL_COSMO_GULP_LEVELS) {
+        highestUnlockedLevel = Math.max(highestUnlockedLevel, lvl + 1);
+      }
+      // Clearing Chapter 5 Finale (level 20) gifts Nova pilot for free!
+      if (cleanStars >= 1 && lvl === TOTAL_COSMO_GULP_LEVELS && !unlockedPilotIds.includes('nova')) {
+        unlockedPilotIds = COSMO_GULP_PILOT_IDS.filter(
+          (id) => unlockedPilotIds.includes(id) || id === 'nova'
+        );
+        unlockedNewPilot = 'nova';
+      }
+    }
+
+    const wonRivalSet = new Set<string>(prev.wonRivalChapters);
+    if (
+      opts.mode === 'rival-scramble' &&
+      opts.won &&
+      COSMO_GULP_CHAPTER_IDS.includes(opts.chapterId)
+    ) {
+      wonRivalSet.add(opts.chapterId);
+    }
+    const wonRivalChapters = COSMO_GULP_CHAPTER_IDS.filter((id) => wonRivalSet.has(id));
+    const relicMasterChapters = computeCosmoGulpRelicMasterChapters(
+      relicsByLevel,
+      prev.relicMasterChapters
+    );
+
+    const tutorialSeen = prev.tutorialSeen || opts.mode === 'tutorial';
+
+    this.updateCosmoGulp(profileId, {
+      ...prev,
+      tutorialSeen,
+      highestUnlockedLevel,
+      starsByLevel,
+      highScoresByLevel,
+      relicsByLevel,
+      wonRivalChapters,
+      relicMasterChapters,
+      coinBank: prev.coinBank + cleanCoins,
+      totalCoinsEarned: prev.totalCoinsEarned + cleanCoins,
+      unlockedPilotIds,
+      totalSwallowed: prev.totalSwallowed + cleanSwallowed,
+      bestCombo: Math.max(prev.bestCombo, cleanCombo),
+    });
+
+    return {
+      isNewHighScore,
+      unlockedNextLevel: highestUnlockedLevel > prev.highestUnlockedLevel,
+      unlockedNewPilot,
+    };
+  }
+
+  unlockAllCosmoGulp(profileId: ProfileId): void {
+    const prev = this.state.profiles[profileId].cosmoGulp;
+    this.updateCosmoGulp(profileId, {
+      ...prev,
+      highestUnlockedLevel: TOTAL_COSMO_GULP_LEVELS,
+      unlockedPilotIds: [...COSMO_GULP_PILOT_IDS],
+      unlockedRingIds: [...COSMO_GULP_RING_IDS],
+      unlockedTrailIds: [...COSMO_GULP_TRAIL_IDS],
+      unlockedVortexIds: [...COSMO_GULP_VORTEX_IDS],
+      unlockedBurstIds: [...COSMO_GULP_BURST_IDS],
     });
   }
 

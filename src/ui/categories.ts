@@ -21,6 +21,7 @@ export const SHELVES: readonly ShelfDef[] = [
       'tank-royale',
       'brick-blitz',
       'ice-bonk',
+      'cosmo-gulp',
     ],
   },
   {

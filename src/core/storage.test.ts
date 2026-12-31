@@ -21,6 +21,7 @@ import {
   DEFAULT_DISCOVERY_COSMETICS,
   DEFAULT_MATH_STARTER_STICKERS,
   DISCOVERY_STAR_MILESTONE_COSMETICS,
+  getCosmoGulpTotalStars,
   getIceBonkTotalStars,
   ROLL_CAPSULE_COST,
   type StorageBackupAdapter,
@@ -881,7 +882,7 @@ describe('AppStore', () => {
     const mem = createMemoryStorage();
     const store = new AppStore(mem);
 
-    // Fresh / migrated profiles automatically detect post-baseline games (including ice-bonk)
+    // Fresh / migrated profiles automatically detect post-baseline games (including cosmo-gulp)
     const dinoUnseen = getUnseenNewGames(MINI_GAMES, store.getProfile('dino'));
     expect(dinoUnseen.map((g) => g.id)).toEqual([
       'logic-land',
@@ -890,12 +891,17 @@ describe('AppStore', () => {
       'discovery-world',
       'brick-blitz',
       'ice-bonk',
+      'cosmo-gulp',
     ]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
-      'ice-bonk'
+      'cosmo-gulp'
     );
 
     // Dismissing latest banners hides them while keeping NEW badge on cards until opened
+    store.dismissGameAnnouncement('dino', 'cosmo-gulp');
+    expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
+      'ice-bonk'
+    );
     store.dismissGameAnnouncement('dino', 'ice-bonk');
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))?.id).toBe(
       'brick-blitz'
@@ -919,20 +925,22 @@ describe('AppStore', () => {
       'discovery-world',
       'brick-blitz',
       'ice-bonk',
+      'cosmo-gulp',
     ]);
 
     // Sibling profile (bunny) still sees the latest banner independently
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('bunny'))?.id).toBe(
-      'ice-bonk'
+      'cosmo-gulp'
     );
 
-    // Opening all six post-baseline games marks them seen permanently for dino (clears badge & dismissed state)
+    // Opening all seven post-baseline games marks them seen permanently for dino (clears badge & dismissed state)
     store.markGameSeen('dino', 'logic-land');
     store.markGameSeen('dino', 'pet-pals');
     store.markGameSeen('dino', 'tank-royale');
     store.markGameSeen('dino', 'discovery-world');
     store.markGameSeen('dino', 'brick-blitz');
     store.markGameSeen('dino', 'ice-bonk');
+    store.markGameSeen('dino', 'cosmo-gulp');
     expect(getUnseenNewGames(MINI_GAMES, store.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, store.getProfile('dino'))).toBeNull();
     expect(store.getProfile('dino').dismissedAnnouncementIds).toEqual([]);
@@ -941,7 +949,7 @@ describe('AppStore', () => {
     const reloaded = new AppStore(mem);
     expect(getUnseenNewGames(MINI_GAMES, reloaded.getProfile('dino'))).toEqual([]);
     expect(getActiveHubBannerGame(MINI_GAMES, reloaded.getProfile('bunny'))?.id).toBe(
-      'ice-bonk'
+      'cosmo-gulp'
     );
 
     // Future Game #15 appended to MINI_GAMES is automatically announced without any migration
@@ -1497,6 +1505,114 @@ describe('AppStore', () => {
     expect(reloaded.getProfile('dino').iceBonk.selectedSkaterId).toBe('pogo');
     expect(reloaded.getProfile('bunny').iceBonk.unlockedSkaterIds).toHaveLength(10);
   });
+
+  it('persists Cosmo Gulp progress, relics, Hangar purchases, tutorial reward, and parent settings', () => {
+    const mem = createMemoryStorage();
+    const store = new AppStore(mem);
+
+    expect(store.getState().version).toBeGreaterThanOrEqual(18);
+    expect(store.getState().cosmoGulpSettings).toEqual({
+      kidsAssist: true,
+      bgmEnabled: true,
+    });
+
+    const initial = store.getProfile('dino').cosmoGulp;
+    expect(initial.tutorialSeen).toBe(false);
+    expect(initial.highestUnlockedLevel).toBe(1);
+    expect(initial.unlockedPilotIds).toEqual(['zib', 'luma']);
+    expect(getCosmoGulpTotalStars(initial)).toBe(0);
+
+    // Tutorial grants 100 bonus coins once
+    store.markCosmoGulpTutorialSeen('dino', 100);
+    store.markCosmoGulpTutorialSeen('dino', 100);
+    expect(store.getProfile('dino').cosmoGulp.tutorialSeen).toBe(true);
+    expect(store.getProfile('dino').cosmoGulp.coinBank).toBe(100);
+
+    // Record campaign part 1 clear with 2 stars & 3 relics
+    const r1 = store.recordCosmoGulpRun('dino', {
+      mode: 'campaign',
+      chapterId: 'sunny-toytown',
+      levelId: 1,
+      stars: 2,
+      score: 1200,
+      coinsEarned: 45,
+      relicsFound: 3,
+      swallowedCount: 85,
+      bestCombo: 4,
+      won: true,
+    });
+    expect(r1.isNewHighScore).toBe(true);
+    expect(r1.unlockedNextLevel).toBe(true);
+    expect(store.getProfile('dino').cosmoGulp.highestUnlockedLevel).toBe(2);
+    expect(store.getProfile('dino').cosmoGulp.coinBank).toBe(145);
+
+    // Purchase pilot Bloop (80 coins), reject unaffordable Nova (320 coins)
+    expect(store.unlockCosmoGulpCosmetic('dino', 'pilot', 'bloop', 80)).toBe(true);
+    expect(store.getProfile('dino').cosmoGulp.selectedPilotId).toBe('bloop');
+    expect(store.getProfile('dino').cosmoGulp.coinBank).toBe(65);
+    expect(store.unlockCosmoGulpCosmetic('dino', 'pilot', 'nova', 320)).toBe(false);
+
+    // Rival Scramble win adds 1 bonus star
+    store.recordCosmoGulpRun('dino', {
+      mode: 'rival-scramble',
+      chapterId: 'sunny-toytown',
+      stars: 1,
+      score: 2400,
+      coinsEarned: 60,
+      relicsFound: 0,
+      swallowedCount: 120,
+      bestCombo: 5,
+      won: true,
+    });
+    expect(getCosmoGulpTotalStars(store.getProfile('dino').cosmoGulp)).toBe(3);
+
+    // Relic Master star when >= 9 relics collected across Chapter 1 (parts 1..4)
+    for (const lvl of [2, 3, 4]) {
+      store.recordCosmoGulpRun('dino', {
+        mode: 'campaign',
+        chapterId: 'sunny-toytown',
+        levelId: lvl,
+        stars: 3,
+        score: 2800,
+        coinsEarned: 50,
+        relicsFound: 2,
+        swallowedCount: 90,
+        bestCombo: 5,
+        won: true,
+      });
+    }
+    expect(store.getProfile('dino').cosmoGulp.relicMasterChapters).toContain('sunny-toytown');
+    // 2 + 3 + 3 + 3 campaign + 1 rival + 1 relic master = 13 stars
+    expect(getCosmoGulpTotalStars(store.getProfile('dino').cosmoGulp)).toBe(13);
+
+    // Parent Gate settings & unlock-all on sibling profile
+    store.setCosmoGulpSettings({ kidsAssist: false, bgmEnabled: false });
+    store.unlockAllCosmoGulp('fox');
+    expect(store.getProfile('fox').cosmoGulp.highestUnlockedLevel).toBe(20);
+    expect(store.getProfile('fox').cosmoGulp.unlockedPilotIds).toHaveLength(6);
+    expect(store.getProfile('fox').cosmoGulp.unlockedRingIds).toHaveLength(6);
+    expect(store.getProfile('fox').cosmoGulp.unlockedTrailIds).toHaveLength(6);
+    expect(store.getProfile('fox').cosmoGulp.unlockedVortexIds).toHaveLength(6);
+    expect(store.getProfile('fox').cosmoGulp.unlockedBurstIds).toHaveLength(6);
+
+    // Unlock and equip Vortex & Burst cosmetics
+    expect(store.getProfile('dino').cosmoGulp.selectedVortexId).toBe('cosmic-nebula');
+    expect(store.getProfile('dino').cosmoGulp.selectedBurstId).toBe('classic-star');
+    expect(store.unlockCosmoGulpCosmetic('dino', 'vortex', 'molten-lava', 120)).toBe(true);
+    expect(store.getProfile('dino').cosmoGulp.selectedVortexId).toBe('molten-lava');
+    expect(store.unlockCosmoGulpCosmetic('dino', 'burst', 'pixel-cubes', 110)).toBe(true);
+    expect(store.getProfile('dino').cosmoGulp.selectedBurstId).toBe('pixel-cubes');
+
+    const reloaded = new AppStore(mem);
+    expect(reloaded.getState().cosmoGulpSettings).toEqual({
+      kidsAssist: false,
+      bgmEnabled: false,
+    });
+    expect(reloaded.getProfile('dino').cosmoGulp.selectedPilotId).toBe('bloop');
+    expect(reloaded.getProfile('dino').cosmoGulp.selectedVortexId).toBe('molten-lava');
+    expect(reloaded.getProfile('dino').cosmoGulp.selectedBurstId).toBe('pixel-cubes');
+    expect(reloaded.getProfile('fox').cosmoGulp.highestUnlockedLevel).toBe(20);
+  });
 });
 
 interface MockBackupControl {
@@ -1710,6 +1826,22 @@ function buildMaxedOutState() {
         p1Bonks: 4,
       });
     }
+    store.unlockAllCosmoGulp(pid);
+    store.markCosmoGulpTutorialSeen(pid, 100);
+    for (let lvl = 1; lvl <= 20; lvl++) {
+      store.recordCosmoGulpRun(pid, {
+        mode: 'campaign',
+        chapterId: 'sunny-toytown',
+        levelId: lvl,
+        stars: 3,
+        score: 95000,
+        coinsEarned: 70,
+        relicsFound: 3,
+        swallowedCount: 180,
+        bestCombo: 5,
+        won: true,
+      });
+    }
   }
   store.setActiveProfile('fox');
   return store.getState();
@@ -1916,6 +2048,8 @@ describe('AppStore backup resilience', () => {
       expect(restored.getProfile(pid).roll.highestUnlockedLevel).toBe(24);
       expect(restored.getProfile(pid).brickBlitz.highestUnlockedSegment).toBe(8);
       expect(restored.getProfile(pid).iceBonk.highestCupRound).toBe(5);
+      expect(restored.getProfile(pid).cosmoGulp.highestUnlockedLevel).toBe(20);
+      expect(restored.getProfile(pid).cosmoGulp.starsByLevel[20]).toBe(3);
       expect(restored.getProfile(pid).tankRoyale.highestUnlockedStage).toBe(20);
       expect(restored.getProfile(pid).pixelPals.highestUnlockedLevel).toBe(36);
       expect(restored.getProfile(pid).mathPlay.unlockedStageByWorld[6]).toBe(5);

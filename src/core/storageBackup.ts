@@ -1,6 +1,8 @@
 import type {
   AppStorageState,
   BrickBlitzProgress,
+  CosmoGulpDifficulty,
+  CosmoGulpProgress,
   DiscoveryAvatarGender,
   DiscoveryWorldProgress,
   IceBonkProgress,
@@ -989,6 +991,91 @@ function decodeIceBonk(raw: unknown): Partial<IceBonkProgress> | undefined {
   };
 }
 
+function encodeCosmoGulp(p: CosmoGulpProgress, tier: number): unknown {
+  const hasAny =
+    p.tutorialSeen ||
+    p.highestUnlockedLevel > 1 ||
+    isNonEmptyObj(p.starsByLevel) ||
+    p.wonRivalChapters.length > 0 ||
+    p.relicMasterChapters.length > 0 ||
+    p.coinBank > 0 ||
+    p.totalCoinsEarned > 0 ||
+    p.totalSwallowed > 0;
+  if (!hasAny) return 0;
+  const base: unknown[] = [
+    p.highestUnlockedLevel,
+    packTwoBitMap(p.starsByLevel, 20),
+    p.coinBank,
+    p.totalCoinsEarned,
+    p.tutorialSeen ? 1 : 0,
+  ];
+  if (tier <= 3) {
+    base.push(packTwoBitMap(p.relicsByLevel, 20));
+  }
+  if (tier <= 4) {
+    base.push(
+      p.selectedPilotId,
+      p.selectedRingId,
+      p.selectedTrailId,
+      p.selectedVortexId,
+      p.selectedBurstId,
+      p.selectedDifficulty,
+      tier <= 2 ? p.wonRivalChapters : [],
+      tier <= 2 ? p.relicMasterChapters : [],
+      pickUnlockedList(p.unlockedPilotIds, p.selectedPilotId, tier),
+      pickUnlockedList(p.unlockedRingIds, p.selectedRingId, tier),
+      pickUnlockedList(p.unlockedTrailIds, p.selectedTrailId, tier),
+      pickUnlockedList(p.unlockedVortexIds, p.selectedVortexId, tier),
+      pickUnlockedList(p.unlockedBurstIds, p.selectedBurstId, tier)
+    );
+  }
+  return base;
+}
+
+function decodeCosmoGulp(raw: unknown): Partial<CosmoGulpProgress> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const hasRelics = typeof raw[5] === 'string' && raw.length >= 19;
+  const off = hasRelics ? 6 : 5;
+  return {
+    highestUnlockedLevel: typeof raw[0] === 'number' ? raw[0] : 1,
+    starsByLevel: unpackTwoBitMap(raw[1]),
+    coinBank: typeof raw[2] === 'number' ? raw[2] : 0,
+    totalCoinsEarned: typeof raw[3] === 'number' ? raw[3] : 0,
+    tutorialSeen: raw[4] === 1,
+    relicsByLevel: hasRelics ? unpackTwoBitMap(raw[5]) : undefined,
+    selectedPilotId: typeof raw[off] === 'string' ? raw[off] : undefined,
+    selectedRingId: typeof raw[off + 1] === 'string' ? raw[off + 1] : undefined,
+    selectedTrailId: typeof raw[off + 2] === 'string' ? raw[off + 2] : undefined,
+    selectedVortexId: typeof raw[off + 3] === 'string' ? raw[off + 3] : undefined,
+    selectedBurstId: typeof raw[off + 4] === 'string' ? raw[off + 4] : undefined,
+    selectedDifficulty:
+      raw[off + 5] === 'cozy' || raw[off + 5] === 'arcade' || raw[off + 5] === 'turbo'
+        ? (raw[off + 5] as CosmoGulpDifficulty)
+        : undefined,
+    wonRivalChapters: Array.isArray(raw[off + 6])
+      ? raw[off + 6].filter((v: unknown): v is string => typeof v === 'string')
+      : undefined,
+    relicMasterChapters: Array.isArray(raw[off + 7])
+      ? raw[off + 7].filter((v: unknown): v is string => typeof v === 'string')
+      : undefined,
+    unlockedPilotIds: Array.isArray(raw[off + 8])
+      ? raw[off + 8].filter((v: unknown): v is string => typeof v === 'string')
+      : undefined,
+    unlockedRingIds: Array.isArray(raw[off + 9])
+      ? raw[off + 9].filter((v: unknown): v is string => typeof v === 'string')
+      : undefined,
+    unlockedTrailIds: Array.isArray(raw[off + 10])
+      ? raw[off + 10].filter((v: unknown): v is string => typeof v === 'string')
+      : undefined,
+    unlockedVortexIds: Array.isArray(raw[off + 11])
+      ? raw[off + 11].filter((v: unknown): v is string => typeof v === 'string')
+      : undefined,
+    unlockedBurstIds: Array.isArray(raw[off + 12])
+      ? raw[off + 12].filter((v: unknown): v is string => typeof v === 'string')
+      : undefined,
+  };
+}
+
 function encodeProfileTuple(p: ProfileData, tier: number): unknown[] {
   return [
     encodeSnake(p.snake, tier),
@@ -1006,6 +1093,7 @@ function encodeProfileTuple(p: ProfileData, tier: number): unknown[] {
     encodeDiscoveryWorld(p.discoveryWorld, tier),
     encodeBrickBlitz(p.brickBlitz, tier),
     encodeIceBonk(p.iceBonk, tier),
+    encodeCosmoGulp(p.cosmoGulp, tier),
   ];
 }
 
@@ -1028,6 +1116,7 @@ function decodeProfileTuple(id: ProfileId, raw: unknown): Partial<ProfileData> {
     discoveryWorld: decodeDiscoveryWorld(raw[12]) as DiscoveryWorldProgress | undefined,
     brickBlitz: decodeBrickBlitz(raw[13]) as BrickBlitzProgress | undefined,
     iceBonk: decodeIceBonk(raw[14]) as IceBonkProgress | undefined,
+    cosmoGulp: decodeCosmoGulp(raw[15]) as CosmoGulpProgress | undefined,
   };
 }
 
@@ -1076,6 +1165,7 @@ export function encodeCoreCookie(state: AppStorageState): string {
         0,
         [pr.brickBlitz.highestUnlockedSegment, '', pr.brickBlitz.bestCampaignScore],
         [pr.iceBonk.highestCupRound, ''],
+        [pr.cosmoGulp.highestUnlockedLevel, '', pr.cosmoGulp.coinBank, pr.cosmoGulp.totalCoinsEarned],
       ];
     }),
   };

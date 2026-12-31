@@ -69,6 +69,9 @@ function inferUnlockType(propName: string): string {
   if (lower.includes('goalie')) return 'goalie';
   if (lower.includes('pilot')) return 'pilot';
   if (lower.includes('ring')) return 'ring';
+  if (lower.includes('vortex')) return 'vortex';
+  if (lower.includes('burst')) return 'burst';
+  if (lower.includes('chapter')) return 'chapter';
   if (lower.includes('milestone')) return 'milestone';
   if (lower.includes('arena')) return 'arena';
   return 'reward';
@@ -364,7 +367,9 @@ function diffProfileChanges(
       const isUnlockArray =
         (fieldKey.startsWith('unlocked') && fieldKey.endsWith('Ids')) ||
         fieldKey === 'wonArenaIds' ||
-        fieldKey === 'milestoneIds';
+        fieldKey === 'milestoneIds' ||
+        fieldKey === 'wonRivalChapters' ||
+        fieldKey === 'relicMasterChapters';
       if (!isUnlockArray || !Array.isArray(fieldVal)) continue;
 
       const added = diffArrayGrowth(
