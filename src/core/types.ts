@@ -446,9 +446,13 @@ export interface CosmoGulpProgress {
   unlockedPilotIds: string[];
   unlockedRingIds: string[];
   unlockedTrailIds: string[];
+  unlockedVortexIds: string[];
+  unlockedBurstIds: string[];
   selectedPilotId: string;
   selectedRingId: string;
   selectedTrailId: string;
+  selectedVortexId: string;
+  selectedBurstId: string;
   selectedDifficulty: CosmoGulpDifficulty;
   totalSwallowed: number;
   bestCombo: number;

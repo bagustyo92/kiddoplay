@@ -7,10 +7,12 @@ import {
 } from '../../core/storage';
 import type { CosmoGulpDifficulty, ProfileId } from '../../core/types';
 import {
+  COSMO_GULP_BURSTS,
   COSMO_GULP_CHAPTERS,
   COSMO_GULP_PILOTS,
   COSMO_GULP_RINGS,
   COSMO_GULP_TRAILS,
+  COSMO_GULP_VORTICES,
   getPartsForChapter,
 } from './catalog';
 import { openHangarModal } from './HangarModal';
@@ -21,11 +23,15 @@ import {
 } from './icons';
 import {
   MAX_COSMO_GULP_STARS,
+  type CosmoGulpBurstId,
   type CosmoGulpChapterId,
   type CosmoGulpMatchConfig,
   type CosmoGulpPilotId,
   type CosmoGulpRingId,
   type CosmoGulpTrailId,
+  type CosmoGulpVortexId,
+  type PropArchetypeId,
+  type StageGoal,
 } from './types';
 
 export interface CosmoGulpMenuOptions {
@@ -62,8 +68,42 @@ function hasAffordableHangarItem(profileId: ProfileId): boolean {
   return (
     COSMO_GULP_PILOTS.some((item) => !prog.unlockedPilotIds.includes(item.id) && coins >= item.cost) ||
     COSMO_GULP_RINGS.some((item) => !prog.unlockedRingIds.includes(item.id) && coins >= item.cost) ||
-    COSMO_GULP_TRAILS.some((item) => !prog.unlockedTrailIds.includes(item.id) && coins >= item.cost)
+    COSMO_GULP_TRAILS.some((item) => !prog.unlockedTrailIds.includes(item.id) && coins >= item.cost) ||
+    COSMO_GULP_VORTICES.some((item) => !prog.unlockedVortexIds.includes(item.id) && coins >= item.cost) ||
+    COSMO_GULP_BURSTS.some((item) => !prog.unlockedBurstIds.includes(item.id) && coins >= item.cost)
   );
+}
+
+function formatCompactScore(score: number): string {
+  if (score >= 100000) return `${Math.round(score / 1000)}k`;
+  if (score >= 1000) return `${(score / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(score);
+}
+
+const TOY_ICONS: Partial<Record<PropArchetypeId, string>> = {
+  'toy-block': CG_ICONS.toyBlock,
+  'toy-ball': CG_ICONS.toyBall,
+  duck: CG_ICONS.duck,
+  cupcake: CG_ICONS.cupcake,
+  'gift-box': CG_ICONS.giftBox,
+};
+
+/** Picture of a part's goal, the short value under it, and the sentence a screen reader hears. */
+function describeGoal(goal: StageGoal, chapterIndex: number): { icon: string; value: string; spoken: string } {
+  switch (goal.kind) {
+    case 'level':
+      return { icon: CG_ICONS.goalLevel, value: `LV${goal.target}`, spoken: `reach level ${goal.target}` };
+    case 'collect':
+      return {
+        icon: TOY_ICONS[goal.archetype] ?? CG_ICONS.giftBox,
+        value: `x${goal.target}`,
+        spoken: `collect ${goal.target} toys`,
+      };
+    case 'lead':
+      return { icon: CG_ICONS.crown, value: '#1', spoken: 'be number 1' };
+    case 'landmark':
+      return { icon: getChapterEmblemSvg(chapterIndex), value: '', spoken: 'eat the landmark' };
+  }
 }
 
 function renderStarPips(earned: number): string {
@@ -182,6 +222,8 @@ export function mountCosmoGulpMenuView(opts: CosmoGulpMenuOptions): CosmoGulpMen
       pilotId: progress.selectedPilotId as CosmoGulpPilotId,
       ringId: progress.selectedRingId as CosmoGulpRingId,
       trailId: progress.selectedTrailId as CosmoGulpTrailId,
+      vortexId: progress.selectedVortexId as CosmoGulpVortexId,
+      burstId: progress.selectedBurstId as CosmoGulpBurstId,
       kidsAssist: settings.kidsAssist,
     };
   };
@@ -265,18 +307,14 @@ export function mountCosmoGulpMenuView(opts: CosmoGulpMenuOptions): CosmoGulpMen
             ${parts
               .map((part) => {
                 const earned = progress.starsByLevel[part.levelId] ?? 0;
+                const bestScore = progress.highScoresByLevel[part.levelId] ?? 0;
                 const relics = progress.relicsByLevel[part.levelId] ?? 0;
                 const unlocked = part.levelId <= progress.highestUnlockedLevel;
                 const isNext = unlocked && earned === 0 && part.levelId === progress.highestUnlockedLevel;
-                const badgeIcon =
-                  part.partIndex === 4
-                    ? `<span class="cg-part-kind" aria-hidden="true">${CG_ICONS.landmark}</span>`
-                    : part.partIndex === 3
-                      ? `<span class="cg-part-kind" aria-hidden="true">${CG_ICONS.rivalScramble}</span>`
-                      : '';
+                const goal = describeGoal(part.goal, chapter.index);
                 const label = unlocked
-                  ? `${chapter.name} Part ${part.partIndex}, ${earned} of 3 stars${relics > 0 ? `, ${relics} relics` : ''}`
-                  : `${chapter.name} Part ${part.partIndex}, locked`;
+                  ? `${chapter.name} Part ${part.partIndex}, ${goal.spoken}, ${part.rivalCount} rivals, ${earned} of 3 stars${bestScore > 0 ? `, best score ${bestScore.toLocaleString()}` : ''}${relics > 0 ? `, ${relics} relics` : ''}`
+                  : `${chapter.name} Part ${part.partIndex}, locked, ${goal.spoken}, ${part.rivalCount} rivals`;
 
                 return `
                   <button
@@ -289,9 +327,23 @@ export function mountCosmoGulpMenuView(opts: CosmoGulpMenuOptions): CosmoGulpMen
                     aria-label="${label}"
                     ${unlocked ? '' : 'disabled'}
                   >
-                    ${badgeIcon}
-                    <span class="cg-part-num">${unlocked ? part.partIndex : `<span class="cg-ico-sm">${CG_ICONS.lock}</span>`}</span>
+                    <span class="cg-part-num">${unlocked ? part.partIndex : `<span class="cg-ico-xs">${CG_ICONS.lock}</span>`}</span>
+                    <span class="cg-part-goal" aria-hidden="true">
+                      <span class="cg-part-goal-icon">${goal.icon}</span>
+                      ${goal.value ? `<span>${goal.value}</span>` : ''}
+                    </span>
+                    <span class="cg-part-rivals" aria-hidden="true">
+                      <span class="cg-ico-xs">${CG_ICONS.alien}</span>${part.rivalCount}
+                    </span>
                     <span class="cg-part-stars" aria-hidden="true">${renderStarPips(earned)}</span>
+                    ${
+                      bestScore > 0
+                        ? `<span class="cg-part-best" aria-hidden="true">
+                            <span class="cg-ico-2xs">${CG_ICONS.trophy}</span>
+                            <span>${formatCompactScore(bestScore)}</span>
+                          </span>`
+                        : ''
+                    }
                   </button>
                 `;
               })
@@ -321,7 +373,7 @@ export function mountCosmoGulpMenuView(opts: CosmoGulpMenuOptions): CosmoGulpMen
                     data-seed="${part4.seed + 907}"
                     aria-label="Rival Scramble in ${chapter.name}${rivalWon ? ', won' : ''}"
                   >
-                    <span class="cg-ico-sm">${rivalWon ? CG_ICONS.crown : CG_ICONS.rivalScramble}</span>
+                    <span class="cg-ico-sm">${rivalWon ? CG_ICONS.crown : CG_ICONS.lastStanding}</span>
                     <span>Rival Scramble</span>
                   </button>
                 </div>

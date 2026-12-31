@@ -2,7 +2,7 @@
 
 Classification: INTERNAL
 
-Status: **draft, waiting for sign-off. No v2 code has been written.**
+Status: **signed off 2026-12-31. Phase 1 (one finished stage) in progress.** Phase 2 waits for the user's review of that stage.
 Replaces the matching parts of [cosmo-gulp-plan.md](./cosmo-gulp-plan.md) (v1). Anything not mentioned here stays as v1: title, shelf, chrome palette, Hangar, tap-and-drag, audio engine, Parent Gate.
 Research: [hole-io-research.md](./hole-io-research.md). Style contract: [DESIGN.md](../DESIGN.md).
 
@@ -95,11 +95,13 @@ Two more causes of uneven motion, found by reading the code: the simulation uses
 | Downtown | apartments, offices, landmark | LV 7-10 |
 
 - The player always starts in a park with at least 25 edible things in view.
-- **The ground is geometry, not one big picture:** roads, kerbs, lane marks, crossings, lawns and ponds are flat coloured shapes merged into one mesh. Edges stay sharp at every zoom. One small repeating texture adds grain.
+- **The ground is geometry, not one big picture:** roads, kerbs, lane marks, crossings, lawns and ponds are flat coloured shapes merged into one mesh. Edges stay sharp at every zoom. It has no texture: a fine grain was tried and removed, because it more than doubled the frame cost and could barely be seen.
 
 ### Assets
-- About 44 shared shapes, up from 28, with 20 to 26 used per chapter. Each has at least 3 material colours.
-- **Colour fix:** each vertex is marked "paintable" or "fixed". Random colour only touches body, wall or awning. Tyres, glass, lamps and trunks keep their own.
+- 47 kinds of object, up from 28, most with 2 to 4 different shapes. Each has at least 3 material colours.
+- Organised by family, one file each under `art/`: street, nature, toys, figures, vehicles, buildings, landmarks, pickups. All are built with one shared kit (`art/toyKit.ts`), so they look like one set.
+- All props share one material and are drawn in one or two calls (`BatchedMesh`), so more variety costs no extra draw calls.
+- **Colour fix:** each vertex is marked "main colour", "second colour" or "fixed". Random colours only touch body, wall, roof or awning. Tyres, glass, lamps and trunks keep their own.
 - Buildings combine a base, a middle and a roof, so a few parts make many buildings.
 - Built once per session and reused, as you asked in v1.
 
@@ -124,39 +126,51 @@ Two more causes of uneven motion, found by reading the code: the simulation uses
 ### Pixels
 - Pixel ratio comes from a budget: at most 3.2 MP on touch devices and 5.2 MP on desktop, capped at 2.5. iPad at 1024x768 gets its full 2.0, and a 390x844 phone gets 2.5 (v1: 1.75).
 - The guard steps down under load, **never below 1.5** on high-density screens, and steps back up after 10 stable seconds. Traffic and decoration are trimmed before sharpness.
-- Antialiasing on everywhere. Textures load fully before the stage starts, with no resizing placeholder.
+- Antialiasing on everywhere. Textures are painted with canvas once per session instead of downloaded, so they cannot fail to load. The v1 PNG files and their bake script go away.
 
 ### Budgets
 
-| Item | v1 measured | v2 limit |
-|---|---|---|
-| Triangles per frame | 43,102 | 16,000 |
-| Draw calls | 40 | 45 |
-| Buffer uploads per frame, nothing happening | 29 | 6 |
-| Upload size per frame | 82 KB | 12 KB |
-| Full-screen see-through layers | not measured | 0 |
-| Shadow maps | 0 | 0 |
-| Texture files | 299.8 KB | 700 KB |
-| Weak-GPU frame, phone, at v1's pixel count | 35.9 ms | 22 ms |
+| Item | v1 measured | v2 limit | v2 measured, Part 1 |
+|---|---|---|---|
+| Triangles per frame, LV 1 to 4 | 43,102 | 20,000 | 14,100 to 18,200 portrait, up to 25,000 landscape |
+| Triangles per frame, LV 6 (end of Part 1) | 43,102 | 35,000 | 26,900 portrait, 36,100 landscape |
+| Triangles per frame, LV 10 | 43,102 | 35,000 | **over the limit:** 51,000 portrait, 60,500 landscape, before anything is eaten |
+| Draw calls | 40 | 45 | 12 to 15 |
+| Buffer uploads per frame | 29 | 6 | 4 (median, in play) |
+| Upload size per frame | 82 KB | 12 KB | 4.7 KB (median), 8.4 KB (highest) |
+| Full-screen see-through layers | not measured | 0 | 0 |
+| Shadow maps | 0 | 0 | 0 |
+| Texture files | 299.8 KB | 0 | 0 |
+| Weak-GPU frame, phone, LV 1, at v1's pixel count, antialiasing off as in v1 | 35.9 ms | 22 ms | 18.3 ms |
+| Same, antialiasing on (what v2 ships) | not measured | none set | 33.6 ms |
+| Same as the row above, LV 10 | not measured | none set | 54.8 ms |
+
+The triangle limit was raised from 16,000: with one or two draw calls for all props, triangles are a smaller cost than filling pixels. The wider view after your first try pushes LV 10 over the limit. On the weak GPU that costs about 6 ms more. Part 1 ends at LV 6, so this is a Phase 2 item: a simpler far model for whole blocks.
+
+Antialiasing costs about 15 ms on the simulated weak GPU. It stays on because blur was a main complaint. ASSUMPTION: real phone GPUs do it far more cheaply than this software renderer. The device review in section 9 decides.
 
 ### How
 - Ground drawn after props and sky drawn last, so hidden pixels are skipped. Baked shading on the ground.
 - Still props and moving props use separate pools. Eating one thing updates one slot.
 - Off-screen blocks are skipped. Tiny props disappear once the camera is high enough that they are only specks.
 - Simulation at a fixed 60 steps per second, with positions blended between steps. No slow motion.
-- Faster steering: smaller dead zone, quicker turn-in. The camera follows the blended position.
+- **Steering (changed after your first try):** while the finger or mouse is held, the hole heads for it, measured from the hole itself. It rests when the pointer is on the hole and reaches full speed just past the rim. The camera follows the blended position.
+- **Zoom (changed after your first try):** each level widens the view by 12 to 17%.
+- **City edge:** the camera stays back near the edge, so streets fill the screen and the hole moves off centre instead.
+- **Too big to eat:** pushing against such a thing makes it wobble and shows the level it needs, for example `LV6`.
+- **Orientation:** the view adapts live to portrait and landscape. A phone on its side gets a one-row HUD.
 - The HUD only touches the page when a value changes.
 
 ---
 
 ## 6. Rivals and levels
 
-### Levels (starting values, tuned by the pacing test in section 9)
+### Levels (tuned by the pacing test in section 9)
 
 | LV | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Radius | 1.25 | 1.6 | 2.0 | 2.5 | 3.1 | 3.8 | 4.65 | 5.6 | 6.8 | 8.2 |
-| XP | 0 | 12 | 28 | 62 | 115 | 200 | 320 | 480 | 700 | 1000 |
+| XP | 0 | 18 | 58 | 150 | 360 | 750 | 1010 | 1280 | 1590 | 2100 |
 
 ### Eat or be eaten
 - At least 1 level higher and covering the other hole's centre: it gets eaten. Same level: both bounce.
@@ -190,7 +204,7 @@ Two more causes of uneven motion, found by reading the code: the simulation uses
 | 3 | Be `#1` | 6 | rival rush |
 | 4 | Eat the landmark | 7 | full downtown, then Mega Sweep |
 
-- Target length 2.5 to 4 minutes, as in v1. Star rules, 70-star total, 3 relics per part, combo and Magnet Surge stay.
+- Target length 2.5 to 4 minutes, as in v1. The 70-star total, 3 relics per part, combo and Magnet Surge stay. Star scores (2 stars / 3 stars): parts 1 and 2 35,000 / 55,000, part 3 50,000 / 85,000, part 4 85,000 / 135,000.
 - **Free Sweep** stays rival-free and calm.
 - **Rival Scramble** changes, because every stage now has rivals: eaten rivals stay out, and the last hole standing or the leader at 3:00 wins.
 - **Tutorial** stays zero-text and gains a fourth step: eat a smaller rival.
@@ -203,11 +217,12 @@ Each agent edits only its own files. Every visual or UI agent loads `antislop`, 
 
 | # | Role | Model | Files | Why this model |
 |---|---|---|---|---|
-| 0 | Coordinator | main session (Opus) | `types.ts`, `catalog.ts`, `index.ts`, `src/core/*`, `src/ui/parent/games.ts`, `DESIGN.md` | contracts, integration, review |
-| 1 | City and asset artist | Opus | `assetPool.ts`, new `cityProps.ts`, new `cityGround.ts`, `assets.ts`, `scripts/bake-cosmo-gulp-assets.mjs`, `public/assets/cosmo-gulp/` | the look was the largest complaint |
+| 0 | Coordinator | main session (Opus) | `types.ts`, `catalog.ts`, `art/toyKit.ts`, `art/atlas.ts`, `art/propMaterial.ts`, `art/index.ts`, `src/core/*`, `src/ui/parent/games.ts`, `DESIGN.md` | contracts, integration, review |
+| 1a | Building and ground artist | Opus | `art/buildings.ts`, `art/landmarks.ts`, `art/ground.ts`, `art/tiles/buildings.ts` | the look was the largest complaint, so it gets two artists |
+| 1b | Vehicle, street and toy artist | Opus | `art/street.ts`, `art/nature.ts`, `art/toys.ts`, `art/figures.ts`, `art/vehicles.ts`, `art/pickups.ts`, `art/tiles/small.ts` | these are the largest things on screen at LV 1 |
 | 2 | Engine and rival AI | Opus | `engine.ts`, new `rivals.ts`, new `traffic.ts`, new `cityLayout.ts`, `levels.ts`, `spatialHash.ts`, tests | rules, balance, determinism |
-| 3 | Renderer and performance | Opus | `renderer.ts`, `models.ts`, `ambiences.ts`, new `popups.ts` | hole draw order and frame budget |
-| 4 | HUD, controls, tutorial | Sonnet | `CosmoGulpPlayView.ts`, `CosmoGulpMenuView.ts`, `HangarModal.ts`, `controls.ts`, `icons.ts`, `styles.css` | clear patterns already exist |
+| 3 | Renderer and performance | Opus | `renderer.ts`, `models.ts`, `ambiences.ts`, `assets.ts`, new `propBatches.ts`, new `popups.ts` | hole draw order and frame budget |
+| 4 | HUD, controls, tutorial | Sonnet | `CosmoGulpPlayView.ts`, `CosmoGulpMenuView.ts`, `HangarModal.ts`, `controls.ts`, `icons.ts`, `styles.css`, `index.ts` | clear patterns already exist |
 | 5 | Sound | Sonnet | `audio.ts`, `music.ts` | small: new events on a working engine |
 | 6 | QA | Sonnet | no source files, reports only | fresh eyes, scripted checks |
 
@@ -219,10 +234,10 @@ v1 built all 20 levels before you saw one. v2 stops for your review after one st
 
 **Phase 0, foundation (0).** Fix the texture upload and the flag that never resets. Lock the types.
 
-**Phase 1, one finished stage (1 to 5 in parallel, then 6).** Only Chapter 1 Part 1, but complete: city, hole, rivals, levels, traffic, popups, sound.
+**Phase 1, one finished stage (1a to 5 in parallel, then 6).** Only Chapter 1 Part 1, but complete: city, hole, rivals, levels, traffic, popups, sound.
 **Gate: you play it on your own device. Phase 2 starts only after your OK.**
 
-**Phase 2, the rest (1, 2, 3, 5).** Chapters 2 to 5, all 20 parts, both extra modes, tutorial step 4.
+**Phase 2, the rest (1a, 1b, 2, 3, 5).** Chapters 2 to 5, all 20 parts, both extra modes, tutorial step 4.
 
 **Phase 3, QA (6, then 0).**
 
@@ -252,10 +267,10 @@ v1 built all 20 levels before you saw one. v2 stops for your review after one st
 
 ## 11. Sign-off
 
-- [ ] Hole: section 3, including the two-tone rim
-- [ ] City and assets: section 4
-- [ ] Rivals and levels: section 6
-- [ ] Rival Scramble becomes last hole standing: section 7
-- [ ] Review stop after one finished stage: section 9
-- [ ] Team and models: section 8
-- [ ] Branch and v1 checkpoint commit: section 10
+- [x] Hole: section 3, including the two-tone rim
+- [x] City and assets: section 4
+- [x] Rivals and levels: section 6
+- [x] Rival Scramble becomes last hole standing: section 7
+- [x] Review stop after one finished stage: section 9
+- [x] Team and models: section 8
+- [x] Branch and v1 checkpoint commit: section 10

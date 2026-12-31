@@ -1,1559 +1,906 @@
 import * as THREE from 'three';
+import { RENDER_ORDER } from './art/propMaterial';
+import { PAINT, assemble, cutout, post, puff, toyBox, turned, type ToyPart } from './art/toyKit';
 import {
-  COSMO_GULP_PILOTS,
-  COSMO_GULP_RINGS,
-  COSMO_GULP_TRAILS,
-  getCosmeticById,
-} from './catalog';
-import { getVortexTileTexture, VORTEX_TILE, type CosmoGulpTextures, type DisposalRegistry } from './assets';
-import type {
-  AlienRingEntity,
-  CosmoGulpChapterId,
-  CosmoGulpPilotId,
-  CosmoGulpRingId,
-  GateBarrier,
-  PropInstance,
-} from './types';
+  FX_CELL, PILOT_FACE_ORDER, PILOT_PLAIN_SLOT, fxCellRect, getFxSheet, getGalaxyTexture, getPilotFaces, getStarTile,
+  pilotFaceUv, srgb, type DisposalRegistry,
+} from './assets';
+import { COSMO_GULP_PILOTS, COSMO_GULP_VORTICES, getCosmeticById } from './catalog';
+import { dataTexture, touch, type BatchInternals } from './propBatches';
+import type { AlienRingEntity, CosmoGulpPilotId, CosmoGulpRingId, CosmoGulpVortexId } from './types';
 
-interface ColoredPart {
-  geo: THREE.BufferGeometry;
-  color: number;
-  matrix?: THREE.Matrix4;
-}
+export const MAX_HOLES = 16;
+/** Above the ground shadows and ripples, below the rim. Hides both inside the opening. */
+export const MASK_Y = 0.03;
+const RIM_Y = 0.045;
 
-const buildMat4 = new THREE.Matrix4();
-const buildPos = new THREE.Vector3();
-const buildEuler = new THREE.Euler();
-const buildQuat = new THREE.Quaternion();
-const buildScale = new THREE.Vector3();
-const buildNormalMat = new THREE.Matrix3();
-const buildColor = new THREE.Color();
-const buildVec = new THREE.Vector3();
-
-function makeTransform(
-  x = 0,
-  y = 0,
-  z = 0,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-  sx = 1,
-  sy = 1,
-  sz = 1
-): THREE.Matrix4 {
-  const m = new THREE.Matrix4();
-  buildPos.set(x, y, z);
-  buildEuler.set(rx, ry, rz);
-  buildQuat.setFromEuler(buildEuler);
-  buildScale.set(sx, sy, sz);
-  m.compose(buildPos, buildQuat, buildScale);
-  return m;
-}
-
-function makeLathe(pts: ReadonlyArray<readonly [number, number]>, segments = 12): THREE.BufferGeometry {
-  const vecs: THREE.Vector2[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    vecs.push(new THREE.Vector2(pts[i][0], pts[i][1]));
-  }
-  return new THREE.LatheGeometry(vecs, segments);
-}
+const VORTEX_STYLE: Record<CosmoGulpVortexId, number> = {
+  'cosmic-nebula': 0,
+  'solar-flare': 1,
+  'molten-lava': 2,
+  'candy-portal': 3,
+  'cyber-grid': 4,
+  'ocean-abyss': 5,
+};
 
 /**
- * Merges multiple colored low-poly sub-geometries into one single BufferGeometry
- * with linear vertex colors so each character/chassis renders in 1 draw call.
- * Disposes source sub-geometries immediately after copying.
+ * Every ring cosmetic keeps one light and one dark band, so the hole reads on any ground.
+ * `pattern` decorates the light band: 0 dial ticks, 1 dots, 2 planks, 3 scallops, 4 candy stripes, 5 long glints.
  */
-export function mergeColoredParts(parts: readonly ColoredPart[]): THREE.BufferGeometry {
-  const prepared: Array<{ geo: THREE.BufferGeometry; color: number; matrix?: THREE.Matrix4 }> = [];
-  let totalVerts = 0;
+export const RIM_STYLE: Record<CosmoGulpRingId, { light: string; dark: string; accent: string; pattern: number }> = {
+  'brass-obs': { light: '#FFF3D1', dark: '#0A2E36', accent: '#D9A441', pattern: 0 },
+  'mint-saucer': { light: '#E8F7F1', dark: '#0B3B30', accent: '#49B994', pattern: 1 },
+  'farm-hoop': { light: '#FFEFC4', dark: '#4C1A0E', accent: '#D9863F', pattern: 2 },
+  'coral-reef': { light: '#FFF0E4', dark: '#0A3A45', accent: '#FF8A70', pattern: 3 },
+  'candy-swirl': { light: '#FFF3E8', dark: '#4F1230', accent: '#E8628F', pattern: 4 },
+  'aurora-halo': { light: '#DDFFF5', dark: '#0C2742', accent: '#5CD9C0', pattern: 5 },
+};
 
-  for (let i = 0; i < parts.length; i++) {
-    const src = parts[i];
-    const nonIdx = src.geo.index ? src.geo.toNonIndexed() : src.geo;
-    if (!nonIdx.getAttribute('normal')) {
-      nonIdx.computeVertexNormals();
-    }
-    const pos = nonIdx.getAttribute('position');
-    totalVerts += pos.count;
-    prepared.push({ geo: nonIdx, color: src.color, matrix: src.matrix });
-    if (nonIdx !== src.geo) {
-      src.geo.dispose();
-    }
-  }
+/** What a hole means to the player. */
+export const HOLE_SIGN = { PLAYER: 0, EVEN: 1, EDIBLE: 2, DANGER: 3, BUBBLE: 4 } as const;
 
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  const colors = new Float32Array(totalVerts * 3);
+const wrapAngle = (a: number): number => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 
-  let offset = 0;
-  for (let i = 0; i < prepared.length; i++) {
-    const item = prepared[i];
-    const pos = item.geo.getAttribute('position');
-    const norm = item.geo.getAttribute('normal');
-    buildColor.setHex(item.color);
-    const cr = buildColor.r;
-    const cg = buildColor.g;
-    const cb = buildColor.b;
+/* ---- Pilots ---- */
 
-    if (item.matrix) {
-      buildNormalMat.getNormalMatrix(item.matrix);
-    }
-
-    for (let v = 0; v < pos.count; v++) {
-      buildVec.set(pos.getX(v), pos.getY(v), pos.getZ(v));
-      if (item.matrix) {
-        buildVec.applyMatrix4(item.matrix);
-      }
-      positions[offset] = buildVec.x;
-      positions[offset + 1] = buildVec.y;
-      positions[offset + 2] = buildVec.z;
-
-      buildVec.set(norm.getX(v), norm.getY(v), norm.getZ(v));
-      if (item.matrix) {
-        buildVec.applyMatrix3(buildNormalMat).normalize();
-      }
-      normals[offset] = buildVec.x;
-      normals[offset + 1] = buildVec.y;
-      normals[offset + 2] = buildVec.z;
-
-      colors[offset] = cr;
-      colors[offset + 1] = cg;
-      colors[offset + 2] = cb;
-      offset += 3;
-    }
-
-    item.geo.dispose();
-  }
-
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  merged.computeBoundingSphere();
-  return merged;
-}
-
-function hexToNumber(hex: string): number {
-  return Number.parseInt(hex.replace('#', ''), 16);
-}
-
-function makeStarMeshGeo(outerR: number, innerR: number, depth: number, points: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < points * 2; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
-    const px = Math.cos(a) * r;
-    const py = Math.sin(a) * r;
-    if (i === 0) shape.moveTo(px, py);
-    else shape.lineTo(px, py);
-  }
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelSize: outerR * 0.06,
-    bevelThickness: depth * 0.35,
-    bevelSegments: 1,
-    curveSegments: 2,
+function starPoints(outer: number, inner: number, n = 5): Array<[number, number]> {
+  return Array.from({ length: n * 2 }, (_, i) => {
+    const a = (i / (n * 2)) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? inner : outer;
+    return [Math.cos(a) * r, Math.sin(a) * r];
   });
-  geo.center();
-  return geo;
 }
 
-function makeChassisGeometry(
-  ringId: CosmoGulpRingId,
-  primary: number,
-  secondary: number,
-  accent: number
+/** Tilts faces up towards the high camera. */
+const FACE_TILT = -0.42;
+
+/** Joins an assembled body with a head whose front carries the painted face. */
+function withHead(
+  body: THREE.BufferGeometry,
+  head: THREE.BufferGeometry,
+  slot: number,
+  mood: number,
+  at: readonly [number, number, number],
 ): THREE.BufferGeometry {
-  const parts: ColoredPart[] = [];
-
-  // Shared low beveled inner lip sitting almost flat (zero occlusion even at Tier 5!).
-  const baseLip = new THREE.TorusGeometry(1.01, 0.085, 7, 28);
-  baseLip.rotateX(Math.PI / 2);
-  parts.push({ geo: baseLip, color: primary, matrix: makeTransform(0, 0.075, 0, 0, 0, 0, 1, 0.62, 1) });
-
-  // Outer stepped trim flange.
-  const outerFlange = new THREE.TorusGeometry(1.09, 0.042, 6, 28);
-  outerFlange.rotateX(Math.PI / 2);
-  parts.push({ geo: outerFlange, color: secondary, matrix: makeTransform(0, 0.042, 0, 0, 0, 0, 1, 0.72, 1) });
-
-  // Crisp forward chevron nose on local +Z so travel direction reads at a glance.
-  parts.push({
-    geo: new THREE.ConeGeometry(0.11, 0.2, 4),
-    color: accent,
-    matrix: makeTransform(0, 0.095, 1.15, Math.PI / 2, Math.PI / 4, 0, 1.15, 1, 0.45),
-  });
-
-  switch (ringId) {
-    case 'brass-obs': {
-      // 8 brass observatory porthole rivets + compass ticks.
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const rx = Math.sin(a) * 1.03;
-        const rz = Math.cos(a) * 1.03;
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.055, 0.068, 0.055, 6),
-          color: i % 2 === 0 ? secondary : accent,
-          matrix: makeTransform(rx, 0.118, rz, 0, -a, 0),
-        });
-      }
-      // Side sighting tabs.
-      parts.push({
-        geo: new THREE.BoxGeometry(0.18, 0.05, 0.08),
-        color: secondary,
-        matrix: makeTransform(1.1, 0.08, 0, 0, 0, 0),
-      });
-      parts.push({
-        geo: new THREE.BoxGeometry(0.18, 0.05, 0.08),
-        color: secondary,
-        matrix: makeTransform(-1.1, 0.08, 0, 0, 0, 0),
-      });
-      break;
+  const plain = pilotFaceUv(PILOT_PLAIN_SLOT, 0, 0);
+  const uv = body.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, plain[0], plain[1]);
+  const h = head.index ? head.toNonIndexed() : head;
+  h.computeBoundingBox();
+  const size = h.boundingBox!.max, P = h.getAttribute('position');
+  const hUv: number[] = [];
+  for (let i = 0; i < P.count; i++) {
+    let x = P.getX(i) / size.x, y = P.getY(i) / size.y;
+    if (P.getZ(i) < 0) {
+      const l = Math.max(0.001, Math.hypot(x, y));
+      x /= l; y /= l;
     }
-    case 'mint-saucer': {
-      // Wide scalloped cream dome studs around sleek saucer lip.
-      const rim = new THREE.TorusGeometry(0.955, 0.032, 5, 24);
-      rim.rotateX(Math.PI / 2);
-      parts.push({ geo: rim, color: secondary, matrix: makeTransform(0, 0.105, 0, 0, 0, 0, 1, 0.6, 1) });
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2 + 0.15;
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.045, 0.055, 0.042, 6),
-          color: accent,
-          matrix: makeTransform(Math.sin(a) * 1.02, 0.12, Math.cos(a) * 1.02),
-        });
-      }
-      break;
-    }
-    case 'farm-hoop': {
-      // Barrel hoop iron brackets + warm honey-oak wood inner collar.
-      const innerWood = new THREE.TorusGeometry(0.945, 0.036, 5, 24);
-      innerWood.rotateX(Math.PI / 2);
-      parts.push({ geo: innerWood, color: secondary, matrix: makeTransform(0, 0.095, 0, 0, 0, 0, 1, 0.8, 1) });
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        parts.push({
-          geo: new THREE.BoxGeometry(0.13, 0.075, 0.19),
-          color: accent,
-          matrix: makeTransform(Math.sin(a) * 1.03, 0.088, Math.cos(a) * 1.03, 0, a, 0),
-        });
-      }
-      break;
-    }
-    case 'coral-reef': {
-      // Undulating reef scallop petals & golden shell studs.
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        const isBig = i % 2 === 0;
-        parts.push({
-          geo: new THREE.CylinderGeometry(isBig ? 0.085 : 0.06, 0.095, 0.05, 6),
-          color: isBig ? secondary : accent,
-          matrix: makeTransform(Math.sin(a) * 1.07, 0.078, Math.cos(a) * 1.07, 0, a, 0),
-        });
-      }
-      break;
-    }
-    case 'candy-swirl': {
-      // Alternating candy-cane wedges + mint gumdrop dots.
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        const stripeCol = i % 2 === 0 ? secondary : primary;
-        parts.push({
-          geo: new THREE.BoxGeometry(0.24, 0.085, 0.12),
-          color: stripeCol,
-          matrix: makeTransform(Math.sin(a) * 1.015, 0.105, Math.cos(a) * 1.015, 0, a, 0.15),
-        });
-        if (i % 4 === 2) {
-          parts.push({
-            geo: new THREE.IcosahedronGeometry(0.068, 0),
-            color: accent,
-            matrix: makeTransform(Math.sin(a) * 1.04, 0.135, Math.cos(a) * 1.04, 0, a, 0, 1, 0.72, 1),
-          });
-        }
-      }
-      break;
-    }
-    case 'aurora-halo': {
-      // Faceted crystalline starlight fins with warm amber tips.
-      const glow = new THREE.TorusGeometry(0.955, 0.036, 5, 24);
-      glow.rotateX(Math.PI / 2);
-      parts.push({ geo: glow, color: secondary, matrix: makeTransform(0, 0.108, 0, 0, 0, 0, 1, 0.65, 1) });
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-        parts.push({
-          geo: new THREE.ConeGeometry(0.075, 0.24, 4),
-          color: accent,
-          matrix: makeTransform(Math.sin(a) * 1.15, 0.082, Math.cos(a) * 1.15, Math.PI / 2, a, 0, 1, 1, 0.45),
-        });
-      }
-      break;
-    }
+    hUv.push(...pilotFaceUv(slot, x * 0.96, y * 0.96, mood));
   }
-
-  return mergeColoredParts(parts);
+  h.rotateX(FACE_TILT).translate(...at);
+  const out = new THREE.BufferGeometry();
+  const join = (name: string, data: ArrayLike<number>, itemSize: number): void => {
+    out.setAttribute(name, new THREE.Float32BufferAttribute([...Array.from(body.getAttribute(name).array), ...Array.from(data)], itemSize));
+  };
+  join('position', P.array, 3);
+  join('normal', h.getAttribute('normal').array, 3);
+  join('uv', hUv, 2);
+  join('color', new Float32Array(P.count * 3).fill(1), 3);
+  body.dispose();
+  h.dispose();
+  head.dispose();
+  return out;
 }
 
-function makeScooterParts(primary: number, secondary: number, accent: number): ColoredPart[] {
-  const parts: ColoredPart[] = [];
-  const darkMetal = 0x263842;
+const hex = (s: string): number => parseInt(s.slice(1), 16);
 
-  // Hover-scooter rounded cruiser deck.
-  const deck = makeLathe(
-    [
-      [0.01, -0.06],
-      [0.32, -0.05],
-      [0.42, 0.0],
-      [0.44, 0.08],
-      [0.38, 0.14],
-      [0.01, 0.15],
-    ],
-    10
-  );
-  parts.push({ geo: deck, color: secondary, matrix: makeTransform(0, 0.24, 0, 0, 0, 0, 0.88, 0.85, 1.35) });
-
-  // Bumper trim stripe.
-  const bumper = new THREE.TorusGeometry(0.41, 0.045, 5, 12);
-  bumper.rotateX(Math.PI / 2);
-  parts.push({ geo: bumper, color: accent, matrix: makeTransform(0, 0.29, 0, 0, 0, 0, 0.88, 0.72, 1.32) });
-
-  // Front angled fairing cowling (+Z).
-  const cowl = new THREE.CylinderGeometry(0.14, 0.24, 0.34, 8);
-  parts.push({ geo: cowl, color: primary, matrix: makeTransform(0, 0.46, 0.34, -0.28, 0, 0, 1.05, 1, 0.65) });
-
-  // Handlebar crossbar + grips.
-  const bar = new THREE.CylinderGeometry(0.032, 0.032, 0.56, 6);
-  bar.rotateZ(Math.PI / 2);
-  parts.push({ geo: bar, color: darkMetal, matrix: makeTransform(0, 0.62, 0.28) });
-  parts.push({
-    geo: new THREE.CylinderGeometry(0.044, 0.044, 0.1, 6),
-    color: accent,
-    matrix: makeTransform(-0.27, 0.62, 0.28, 0, 0, Math.PI / 2),
-  });
-  parts.push({
-    geo: new THREE.CylinderGeometry(0.044, 0.044, 0.1, 6),
-    color: accent,
-    matrix: makeTransform(0.27, 0.62, 0.28, 0, 0, Math.PI / 2),
-  });
-
-  // Twin side thruster nacelles (-Z).
-  for (const side of [-1, 1]) {
-    const pod = new THREE.CylinderGeometry(0.085, 0.115, 0.36, 7);
-    pod.rotateX(Math.PI / 2);
-    parts.push({ geo: pod, color: darkMetal, matrix: makeTransform(side * 0.28, 0.25, -0.34) });
-    const nozzle = new THREE.TorusGeometry(0.095, 0.022, 5, 8);
-    parts.push({ geo: nozzle, color: accent, matrix: makeTransform(side * 0.28, 0.25, -0.52) });
-  }
-
-  return parts;
-}
-
-function addCuteEyesAndSmile(
-  parts: ColoredPart[],
-  eyeY: number,
-  eyeZ: number,
-  eyeSpread: number,
-  eyeScale: number,
-  smileColor: number
-): void {
-  const darkEye = 0x16242b;
-  const white = 0xffffff;
-  for (const side of [-1, 1]) {
-    parts.push({
-      geo: new THREE.IcosahedronGeometry(0.082 * eyeScale, 1),
-      color: darkEye,
-      matrix: makeTransform(side * eyeSpread, eyeY, eyeZ, 0, 0, 0, 0.92, 1.08, 0.55),
-    });
-    // Crisp specular eye sparkle dot.
-    parts.push({
-      geo: new THREE.IcosahedronGeometry(0.03 * eyeScale, 0),
-      color: white,
-      matrix: makeTransform(side * eyeSpread - side * 0.018 * eyeScale, eyeY + 0.028 * eyeScale, eyeZ + 0.038 * eyeScale),
-    });
-  }
-  // Happy curved smile pill.
-  const smile = new THREE.TorusGeometry(0.08 * eyeScale, 0.02 * eyeScale, 5, 8, Math.PI);
-  parts.push({
-    geo: smile,
-    color: smileColor,
-    matrix: makeTransform(0, eyeY - 0.11 * eyeScale, eyeZ + 0.015, 0, 0, Math.PI, 1.05, 0.72, 0.6),
-  });
-}
-
-function makePilotAndScooterGeometry(
-  pilotId: CosmoGulpPilotId,
-  primary: number,
-  secondary: number,
-  accent: number
-): THREE.BufferGeometry {
-  const parts: ColoredPart[] = makeScooterParts(primary, secondary, accent);
-  const darkInk = 0x16242b;
-  const white = 0xffffff;
-
-  switch (pilotId) {
-    case 'zib': {
-      // Sculpted pear body + cream belly patch + explorer scarf + twin springy antennae.
-      const torso = makeLathe(
-        [
-          [0.01, 0.0],
-          [0.24, 0.02],
-          [0.27, 0.16],
-          [0.22, 0.34],
-          [0.14, 0.42],
-          [0.01, 0.43],
-        ],
-        10
-      );
-      parts.push({ geo: torso, color: primary, matrix: makeTransform(0, 0.33, -0.02) });
-      // Cream belly oval.
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.16, 1),
-        color: secondary,
-        matrix: makeTransform(0, 0.52, 0.13, 0, 0, 0, 0.95, 1.05, 0.5),
-      });
-      // Cozy tangerine scarf + fluttering tail.
-      const scarf = new THREE.TorusGeometry(0.18, 0.055, 6, 10);
-      scarf.rotateX(Math.PI / 2);
-      parts.push({ geo: scarf, color: accent, matrix: makeTransform(0, 0.72, -0.01) });
-      parts.push({
-        geo: new THREE.BoxGeometry(0.11, 0.06, 0.3),
-        color: accent,
-        matrix: makeTransform(0.14, 0.69, -0.22, -0.18, 0.25, 0.12),
-      });
-      // Expressive wide rounded head.
-      const head = makeLathe(
-        [
-          [0.01, -0.19],
-          [0.24, -0.15],
-          [0.32, 0.0],
-          [0.29, 0.17],
-          [0.14, 0.25],
-          [0.01, 0.27],
-        ],
-        12
-      );
-      parts.push({ geo: head, color: primary, matrix: makeTransform(0, 0.94, 0.0, 0, 0, 0, 1.12, 0.96, 0.94) });
-      // Rosy cheek blushes.
+/** About 250 triangles, 0.9 wide, sits in the saucer below. */
+function buildPilot(id: CosmoGulpPilotId, mood: number): THREE.BufferGeometry {
+  const c = getCosmeticById(COSMO_GULP_PILOTS, id);
+  const main = hex(c.primaryHex), second = hex(c.secondaryHex), accent = hex(c.accentHex);
+  const slot = PILOT_FACE_ORDER.indexOf(id);
+  const parts: ToyPart[] = [
+    { geo: turned([[0.2, 0.16], [0.25, 0.3], [0.17, 0.52]], 9), color: id === 'nova' ? second : main },
+    ...[-1, 1].map((s): ToyPart => ({ geo: puff(0.085, 1, 0), color: id === 'boto' ? accent : main, at: [s * 0.31, 0.24, 0.16] })),
+  ];
+  const add = (...p: ToyPart[]): void => { parts.push(...p); };
+  const collar = (color: number): void => add({ geo: turned([[0.2, 0], [0.26, 0.05], [0.18, 0.1]], 9), color, at: [0, 0.42, 0] });
+  let head: THREE.BufferGeometry = new THREE.SphereGeometry(0.38, 12, 8).scale(1.08, 0.92, 0.94);
+  switch (id) {
+    case 'zib':
+      collar(accent);
       for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.IcosahedronGeometry(0.052, 0),
-          color: 0xff8a7a,
-          matrix: makeTransform(s * 0.22, 0.89, 0.23, 0, 0, 0, 1.2, 0.72, 0.45),
-        });
-      }
-      addCuteEyesAndSmile(parts, 0.97, 0.26, 0.125, 1.05, darkInk);
-      // Twin springy antennae with bobbles!
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.022, 0.028, 0.26, 5),
-          color: primary,
-          matrix: makeTransform(s * 0.18, 1.26, -0.02, 0, 0, -s * 0.32),
-        });
-        parts.push({
-          geo: new THREE.IcosahedronGeometry(0.068, 1),
-          color: accent,
-          matrix: makeTransform(s * 0.24, 1.38, -0.02),
-        });
-      }
-      // Reaching arms onto handlebars.
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.055, 0.05, 0.32, 6),
-          color: primary,
-          matrix: makeTransform(s * 0.23, 0.62, 0.16, 1.25, -s * 0.22, 0),
-        });
+        add({ geo: post(0.024, 0.034, 0.26, 4, true), color: main, at: [s * 0.16, 1.02, -0.05], rot: [0, 0, -s * 0.42] });
+        add({ geo: puff(0.085, 1, 0), color: 0xf2b738, at: [s * 0.27, 1.22, -0.05] });
       }
       break;
-    }
-
-    case 'luma': {
-      // Sleek star-visor astronaut alien with glowing crest.
-      const suit = makeLathe(
-        [
-          [0.01, 0.0],
-          [0.24, 0.02],
-          [0.26, 0.2],
-          [0.2, 0.38],
-          [0.01, 0.42],
-        ],
-        10
-      );
-      parts.push({ geo: suit, color: secondary, matrix: makeTransform(0, 0.33, -0.02) });
-      // Teal shoulder yoke & gold star chest badge.
-      const yoke = new THREE.TorusGeometry(0.2, 0.06, 6, 10);
-      yoke.rotateX(Math.PI / 2);
-      parts.push({ geo: yoke, color: primary, matrix: makeTransform(0, 0.69, -0.02) });
-      parts.push({
-        geo: makeStarMeshGeo(0.09, 0.042, 0.04, 5),
-        color: accent,
-        matrix: makeTransform(0, 0.56, 0.23),
-      });
-      // Sleek round helmet.
-      const helmet = makeLathe(
-        [
-          [0.01, -0.22],
-          [0.26, -0.17],
-          [0.33, 0.02],
-          [0.28, 0.22],
-          [0.01, 0.3],
-        ],
-        12
-      );
-      parts.push({ geo: helmet, color: secondary, matrix: makeTransform(0, 0.96, 0.0, 0, 0, 0, 1.02, 0.98, 1.04) });
-      // Wraparound golden visor glass.
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.26, 1),
-        color: 0x1a3e4d,
-        matrix: makeTransform(0, 0.96, 0.14, 0, 0, 0, 1.06, 0.62, 0.72),
-      });
-      // Bright star eyes on visor.
+    case 'luma':
+      collar(main);
+      add({ geo: cutout(starPoints(0.2, 0.09), 0.09), color: accent, at: [0, 1.22, -0.03], rot: [-0.3, 0, 0] });
+      break;
+    case 'bloop':
+      head = new THREE.SphereGeometry(0.41, 12, 8).scale(1.02, 0.96, 0.96);
+      for (const s of [-1, 0, 1]) add({ geo: puff(s ? 0.07 : 0.1, 1, 0), color: s ? accent : main, at: [s * 0.19, s ? 1.03 : 1.09, -0.05] });
+      break;
+    case 'kiki':
+      collar(accent);
       for (const s of [-1, 1]) {
-        parts.push({
-          geo: makeStarMeshGeo(0.068, 0.032, 0.024, 4),
-          color: accent,
-          matrix: makeTransform(s * 0.1, 0.97, 0.33),
-        });
-      }
-      // Swept-back golden helmet crest.
-      parts.push({
-        geo: new THREE.BoxGeometry(0.07, 0.18, 0.4),
-        color: accent,
-        matrix: makeTransform(0, 1.24, -0.06, -0.35, 0, 0),
-      });
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.055, 0.05, 0.32, 6),
-          color: primary,
-          matrix: makeTransform(s * 0.24, 0.62, 0.16, 1.25, -s * 0.2, 0),
-        });
+        add({ geo: post(0, 0.14, 0.3, 4), color: main, at: [s * 0.24, 0.95, -0.05], rot: [0, 0, -s * 0.3], scale: [1, 1, 0.6] });
+        add({ geo: post(0, 0.08, 0.18, 4), color: accent, at: [s * 0.23, 0.97, 0.02], rot: [0, 0, -s * 0.3], scale: [1, 1, 0.5] });
       }
       break;
-    }
-
-    case 'bloop': {
-      // Bouncy pear-shaped jelly cyclops + cute teal side bow!
-      const jelly = makeLathe(
-        [
-          [0.01, 0.0],
-          [0.34, 0.03],
-          [0.41, 0.22],
-          [0.38, 0.46],
-          [0.29, 0.68],
-          [0.14, 0.82],
-          [0.01, 0.85],
-        ],
-        12
-      );
-      parts.push({ geo: jelly, color: primary, matrix: makeTransform(0, 0.34, -0.01, 0, 0, 0, 1.02, 1.02, 0.96) });
-      // Cream tummy highlight band.
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.22, 1),
-        color: secondary,
-        matrix: makeTransform(0, 0.54, 0.23, 0, 0, 0, 1.05, 0.85, 0.48),
-      });
-      // Giant expressive cyclops eye!
-      parts.push({
-        geo: new THREE.CylinderGeometry(0.2, 0.2, 0.09, 12),
-        color: white,
-        matrix: makeTransform(0, 0.88, 0.27, Math.PI / 2, 0, 0, 1.02, 1, 1.06),
-      });
-      parts.push({
-        geo: new THREE.CylinderGeometry(0.11, 0.11, 0.1, 10),
-        color: accent,
-        matrix: makeTransform(0, 0.88, 0.29, Math.PI / 2, 0, 0),
-      });
-      parts.push({
-        geo: new THREE.CylinderGeometry(0.06, 0.06, 0.11, 8),
-        color: darkInk,
-        matrix: makeTransform(0, 0.88, 0.3, Math.PI / 2, 0, 0),
-      });
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.04, 0),
-        color: white,
-        matrix: makeTransform(-0.045, 0.93, 0.355),
-      });
-      // Cute side-tucked teal bow ribbon on top!
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.ConeGeometry(0.1, 0.18, 4),
-          color: accent,
-          matrix: makeTransform(0.12 + s * 0.11, 1.18, 0.02, 0, 0, s * Math.PI * 0.5, 0.72, 1, 0.65),
-        });
-      }
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.055, 0),
-        color: secondary,
-        matrix: makeTransform(0.12, 1.18, 0.04),
-      });
-      // Happy flippers holding handlebars.
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.IcosahedronGeometry(0.1, 1),
-          color: primary,
-          matrix: makeTransform(s * 0.29, 0.62, 0.22, 0.2, 0, 0, 0.85, 0.65, 1.45),
-        });
-      }
+    case 'boto':
+      head = toyBox(0.74, 0.6, 0.6, 0.09).translate(0, -0.3, 0);
+      add({ geo: post(0.025, 0.035, 0.2, 5, true), color: second, at: [0, 1.04, -0.05] });
+      add({ geo: puff(0.09, 1, 0), color: accent, at: [0, 1.2, -0.05] });
+      for (const s of [-1, 1]) add({ geo: post(0.1, 0.1, 0.09, 6).rotateZ(Math.PI / 2), color: accent, at: [s * 0.4 + 0.045, 0.78, -0.02] });
       break;
-    }
-
-    case 'kiki': {
-      // Astro cat-alien with perked ears, whiskers, bubble helmet frame & curled tail!
-      const body = makeLathe(
-        [
-          [0.01, 0.0],
-          [0.24, 0.03],
-          [0.26, 0.2],
-          [0.19, 0.38],
-          [0.01, 0.41],
-        ],
-        10
-      );
-      parts.push({ geo: body, color: primary, matrix: makeTransform(0, 0.33, -0.02) });
-      // Golden collar bell.
-      const collar = new THREE.TorusGeometry(0.18, 0.04, 5, 10);
-      collar.rotateX(Math.PI / 2);
-      parts.push({ geo: collar, color: accent, matrix: makeTransform(0, 0.71, 0) });
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.058, 0),
-        color: accent,
-        matrix: makeTransform(0, 0.66, 0.19),
-      });
-      // Rounded head + cream muzzle plate.
-      const head = makeLathe(
-        [
-          [0.01, -0.2],
-          [0.26, -0.15],
-          [0.31, 0.02],
-          [0.26, 0.2],
-          [0.01, 0.26],
-        ],
-        12
-      );
-      parts.push({ geo: head, color: primary, matrix: makeTransform(0, 0.94, 0.0, 0, 0, 0, 1.1, 0.96, 0.96) });
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.15, 1),
-        color: secondary,
-        matrix: makeTransform(0, 0.87, 0.24, 0, 0, 0, 1.25, 0.72, 0.5),
-      });
-      // Tall astro cat ears with cream inner triangles!
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.ConeGeometry(0.125, 0.28, 4),
-          color: primary,
-          matrix: makeTransform(s * 0.21, 1.22, -0.02, 0, Math.PI / 4, -s * 0.28, 1.0, 1.0, 0.55),
-        });
-        parts.push({
-          geo: new THREE.ConeGeometry(0.068, 0.17, 4),
-          color: secondary,
-          matrix: makeTransform(s * 0.2, 1.2, 0.04, 0, Math.PI / 4, -s * 0.28, 0.9, 0.95, 0.45),
-        });
-        // Tiny golden whiskers.
-        for (const wy of [-0.02, 0.03]) {
-          parts.push({
-            geo: new THREE.BoxGeometry(0.14, 0.018, 0.018),
-            color: accent,
-            matrix: makeTransform(s * 0.28, 0.88 + wy, 0.22, 0, -s * 0.25, s * (wy * 4)),
-          });
-        }
-      }
-      // Cute pink nose dot + eyes.
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.038, 0),
-        color: accent,
-        matrix: makeTransform(0, 0.9, 0.31),
-      });
-      addCuteEyesAndSmile(parts, 0.98, 0.27, 0.125, 0.98, darkInk);
-      // Bubble helmet rim ring around face.
-      const rim = new THREE.TorusGeometry(0.32, 0.028, 5, 16);
-      parts.push({ geo: rim, color: secondary, matrix: makeTransform(0, 0.94, 0.14) });
-      // Curled tail behind seat.
-      parts.push({
-        geo: new THREE.TorusGeometry(0.13, 0.04, 5, 8, Math.PI * 1.4),
-        color: primary,
-        matrix: makeTransform(0, 0.58, -0.32, 0, Math.PI / 2, 0.6),
-      });
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.052, 0.048, 0.32, 6),
-          color: primary,
-          matrix: makeTransform(s * 0.23, 0.62, 0.16, 1.25, -s * 0.22, 0),
-        });
-      }
-      break;
-    }
-
-    case 'boto': {
-      // Chunky retro tin toy-bot with coiled spring antenna & painted smile plate!
-      parts.push({
-        geo: new THREE.BoxGeometry(0.46, 0.42, 0.34),
-        color: primary,
-        matrix: makeTransform(0, 0.54, -0.02),
-      });
-      // Chest instrument panel + dials.
-      parts.push({
-        geo: new THREE.BoxGeometry(0.3, 0.18, 0.06),
-        color: secondary,
-        matrix: makeTransform(0, 0.56, 0.16),
-      });
-      parts.push({
-        geo: new THREE.CylinderGeometry(0.04, 0.04, 0.04, 6),
-        color: accent,
-        matrix: makeTransform(-0.08, 0.56, 0.19, Math.PI / 2, 0, 0),
-      });
-      parts.push({
-        geo: new THREE.CylinderGeometry(0.04, 0.04, 0.04, 6),
-        color: 0x45c4b0,
-        matrix: makeTransform(0.08, 0.56, 0.19, Math.PI / 2, 0, 0),
-      });
-      // Riveted shoulder pads.
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.11, 0.12, 0.16, 7),
-          color: accent,
-          matrix: makeTransform(s * 0.28, 0.67, -0.02, 0, 0, Math.PI / 2),
-        });
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.055, 0.05, 0.32, 6),
-          color: secondary,
-          matrix: makeTransform(s * 0.26, 0.62, 0.16, 1.25, -s * 0.18, 0),
-        });
-      }
-      // Sturdy retro toy-bot head.
-      parts.push({
-        geo: new THREE.BoxGeometry(0.56, 0.44, 0.44),
-        color: primary,
-        matrix: makeTransform(0, 0.99, 0.0),
-      });
-      // Cream visor & painted smile plate.
-      parts.push({
-        geo: new THREE.BoxGeometry(0.42, 0.16, 0.06),
-        color: secondary,
-        matrix: makeTransform(0, 1.03, 0.22),
-      });
-      addCuteEyesAndSmile(parts, 1.03, 0.245, 0.115, 0.92, accent);
-      // Glowing amber ear-bolts.
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.085, 0.085, 0.08, 7),
-          color: accent,
-          matrix: makeTransform(s * 0.31, 0.99, 0, 0, 0, Math.PI / 2),
-        });
-      }
-      // Coiled spring antenna!
-      for (let i = 0; i < 3; i++) {
-        const ring = new THREE.TorusGeometry(0.055 - i * 0.008, 0.018, 4, 8);
-        ring.rotateX(Math.PI / 2);
-        parts.push({ geo: ring, color: secondary, matrix: makeTransform(0, 1.24 + i * 0.065, 0) });
-      }
-      parts.push({
-        geo: new THREE.IcosahedronGeometry(0.072, 1),
-        color: accent,
-        matrix: makeTransform(0, 1.44, 0),
-      });
-      break;
-    }
-
-    case 'nova': {
-      // Golden star-crowned cosmic alien with midnight cape & floating mini halo!
-      const cloak = makeLathe(
-        [
-          [0.01, 0.0],
-          [0.32, 0.02],
-          [0.29, 0.16],
-          [0.21, 0.38],
-          [0.01, 0.42],
-        ],
-        10
-      );
-      parts.push({ geo: cloak, color: secondary, matrix: makeTransform(0, 0.33, -0.04) });
-      // Flowing cosmic cape trim.
-      parts.push({
-        geo: new THREE.BoxGeometry(0.42, 0.32, 0.06),
-        color: secondary,
-        matrix: makeTransform(0, 0.56, -0.25, 0.36, 0, 0),
-      });
-      const collar = new THREE.TorusGeometry(0.2, 0.045, 5, 10);
-      collar.rotateX(Math.PI / 2);
-      parts.push({ geo: collar, color: accent, matrix: makeTransform(0, 0.71, -0.01) });
-      // Warm golden sculpted head.
-      const head = makeLathe(
-        [
-          [0.01, -0.21],
-          [0.25, -0.16],
-          [0.31, 0.01],
-          [0.26, 0.19],
-          [0.01, 0.25],
-        ],
-        12
-      );
-      parts.push({ geo: head, color: primary, matrix: makeTransform(0, 0.96, 0, 0, 0, 0, 1.08, 0.98, 0.96) });
-      addCuteEyesAndSmile(parts, 0.98, 0.265, 0.12, 1.0, secondary);
-      // 5-point sculpted golden star crown!
-      parts.push({
-        geo: new THREE.CylinderGeometry(0.21, 0.18, 0.11, 8),
-        color: primary,
-        matrix: makeTransform(0, 1.21, 0),
-      });
+    case 'nova':
+      collar(accent);
+      add({ geo: post(0.25, 0.21, 0.1, 6), color: accent, at: [0, 1.02, -0.06] });
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
-        parts.push({
-          geo: new THREE.ConeGeometry(0.065, 0.18, 4),
-          color: i === 0 ? accent : primary,
-          matrix: makeTransform(Math.sin(a) * 0.16, 1.33, Math.cos(a) * 0.16),
-        });
-      }
-      // Tilted floating cyan mini halo!
-      const halo = new THREE.TorusGeometry(0.32, 0.026, 5, 16);
-      halo.rotateX(Math.PI / 2);
-      parts.push({ geo: halo, color: accent, matrix: makeTransform(0, 1.48, -0.02, 0.24, 0, 0.18) });
-      for (const s of [-1, 1]) {
-        parts.push({
-          geo: new THREE.CylinderGeometry(0.052, 0.048, 0.32, 6),
-          color: secondary,
-          matrix: makeTransform(s * 0.23, 0.62, 0.16, 1.25, -s * 0.2, 0),
-        });
+        add({ geo: post(0, 0.075, 0.2, 3), color: accent, at: [Math.sin(a) * 0.18, 1.1, Math.cos(a) * 0.18 - 0.06] });
       }
       break;
-    }
   }
-
-  return mergeColoredParts(parts);
+  for (const p of parts) p.paint = PAINT.FIXED;
+  return withHead(assemble(parts, { groundShade: 0.12, smooth: true }), head, slot, mood, [0, 0.78, 0.02]);
 }
 
-function makeCrownGeometry(): THREE.BufferGeometry {
-  const parts: ColoredPart[] = [];
-  parts.push({
-    geo: new THREE.CylinderGeometry(0.28, 0.22, 0.14, 10),
-    color: 0xffc83d,
-    matrix: makeTransform(0, 0.07, 0),
-  });
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    parts.push({
-      geo: new THREE.ConeGeometry(0.08, 0.22, 4),
-      color: 0xffd85a,
-      matrix: makeTransform(Math.sin(a) * 0.21, 0.22, Math.cos(a) * 0.21),
-    });
-    parts.push({
-      geo: new THREE.IcosahedronGeometry(0.04, 0),
-      color: i % 2 === 0 ? 0xe64a3b : 0x38d9cf,
-      matrix: makeTransform(Math.sin(a) * 0.25, 0.08, Math.cos(a) * 0.25),
-    });
-  }
-  return mergeColoredParts(parts);
+function plainGeometry(parts: ToyPart[], shade = 0.2): THREE.BufferGeometry {
+  const g = assemble(parts, { groundShade: shade, shadeHeight: 0.3 });
+  const [u, v] = pilotFaceUv(PILOT_PLAIN_SLOT, 0, 0), uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v);
+  g.deleteAttribute('paint');
+  return g;
 }
 
-function makeDizzyStarsGeometry(): THREE.BufferGeometry {
-  const parts: ColoredPart[] = [];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    parts.push({
-      geo: makeStarMeshGeo(0.15, 0.065, 0.045, 4),
-      color: i === 1 ? 0xffffff : 0xffe04a,
-      matrix: makeTransform(Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5, -0.45, a, 0),
-    });
-  }
-  return mergeColoredParts(parts);
-}
+const buildSaucer = (): THREE.BufferGeometry =>
+  plainGeometry([
+    { geo: turned([[0.12, 0.02], [0.45, 0.15], [0.3, 0.25], [0.18, 0.25]], 12), color: 0xffffff },
+    { geo: turned([[0.455, 0.12], [0.475, 0.16], [0.44, 0.19]], 12), color: 0xfff3d1 },
+  ]);
 
-export interface AlienRingVisual {
-  ringId: number;
-  root: THREE.Group;
-  ringGroup: THREE.Group;
-  chassisMesh: THREE.Mesh;
-  swirlMesh: THREE.Mesh;
-  haloMesh: THREE.Mesh;
-  haloMat: THREE.MeshBasicMaterial;
-  pilotGroup: THREE.Group;
-  pilotMesh: THREE.Mesh;
-  thrusterMesh: THREE.Mesh;
-  thrusterMat: THREE.MeshBasicMaterial;
-  crownMesh: THREE.Mesh;
-  dizzyGroup: THREE.Group;
-  swirlSpin: number;
-  smoothedYaw: number;
-  bankAngle: number;
-  hopPhase: number;
-  trailPrimaryHex: number;
-  trailSecondaryHex: number;
-  trailAccentHex: number;
-  trailId: AlienRingEntity['trailId'];
-}
+const buildCrown = (): THREE.BufferGeometry =>
+  plainGeometry([
+    { geo: post(0.27, 0.22, 0.12, 8), color: 0xffc63d },
+    ...[0, 1, 2, 3, 4].map((i): ToyPart => ({
+      geo: post(0, 0.09, 0.2, 4), color: 0xffd766, at: [Math.sin(i * 1.257) * 0.2, 0.1, Math.cos(i * 1.257) * 0.2],
+    })),
+  ], 0);
 
-export function buildAlienRingVisual(
-  ring: AlienRingEntity,
-  textures: CosmoGulpTextures,
-  registry: DisposalRegistry
-): AlienRingVisual {
-  const ringDef = getCosmeticById(COSMO_GULP_RINGS, ring.ringId);
-  const pilotDef = getCosmeticById(COSMO_GULP_PILOTS, ring.pilotId);
-  const trailDef = getCosmeticById(COSMO_GULP_TRAILS, ring.trailId);
+const buildDizzy = (): THREE.BufferGeometry =>
+  plainGeometry([0, 1, 2].map((i): ToyPart => ({
+    geo: cutout(starPoints(0.13, 0.06), 0.05), color: i === 1 ? 0xffffff : 0xffd34d,
+    at: [Math.sin(i * 2.094) * 0.42, 0, Math.cos(i * 2.094) * 0.42], rot: [-0.6, 0, 0],
+  })), 0);
 
-  const primaryRing = ring.isPlayer ? hexToNumber(ringDef.primaryHex) : ring.colorHex;
-  const secondaryRing = ring.isPlayer ? hexToNumber(ringDef.secondaryHex) : ring.accentHex;
-  const accentRing = ring.isPlayer ? hexToNumber(ringDef.accentHex) : 0xfff2c2;
-
-  const pilotPrimary = ring.isPlayer ? hexToNumber(pilotDef.primaryHex) : ring.colorHex;
-  const pilotSecondary = ring.isPlayer ? hexToNumber(pilotDef.secondaryHex) : 0xfff5e0;
-  const pilotAccent = ring.isPlayer ? hexToNumber(pilotDef.accentHex) : ring.accentHex;
-
-  const root = new THREE.Group();
-  root.position.set(ring.x, 0, ring.z);
-
-  const ringGroup = new THREE.Group();
-  ringGroup.position.y = 0.03;
-  root.add(ringGroup);
-
-  // 1. Flat beveled ring chassis (1 draw call, zero occlusion).
-  const chassisGeo = registry.trackGeo(
-    makeChassisGeometry(ring.ringId, primaryRing, secondaryRing, accentRing)
-  );
-  const chassisMat = registry.trackMat(
-    new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true })
-  );
-  const chassisMesh = new THREE.Mesh(chassisGeo, chassisMat);
-  chassisMesh.renderOrder = 2;
-  ringGroup.add(chassisMesh);
-
-  // 2. Swirling inner portal disc (1 draw call).
-  const swirlTex = getVortexTileTexture(textures.vortexAtlas, VORTEX_TILE.SWIRL, registry);
-  const swirlGeo = registry.trackGeo(new THREE.CircleGeometry(0.96, 24));
-  swirlGeo.rotateX(-Math.PI / 2);
-  const swirlMat = registry.trackMat(
-    new THREE.MeshBasicMaterial({
-      map: swirlTex,
-      color: primaryRing,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    })
-  );
-  const swirlMesh = new THREE.Mesh(swirlGeo, swirlMat);
-  swirlMesh.position.y = 0.018;
-  swirlMesh.renderOrder = 1;
-  ringGroup.add(swirlMesh);
-
-  // 3. Outer warning / surge pulse halo (hidden when idle -> 0 draw calls!).
-  const haloGeo = registry.trackGeo(new THREE.RingGeometry(1.06, 1.32, 28));
-  haloGeo.rotateX(-Math.PI / 2);
-  const haloMat = registry.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xff7b29,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  const haloMesh = new THREE.Mesh(haloGeo, haloMat);
-  haloMesh.position.y = 0.032;
-  haloMesh.renderOrder = 3;
-  haloMesh.visible = false;
-  ringGroup.add(haloMesh);
-
-  // 4. Rim-rider alien buddy on compact toy hover-scooter (1 draw call!).
-  const pilotGroup = new THREE.Group();
-  root.add(pilotGroup);
-
-  const pilotGeo = registry.trackGeo(
-    makePilotAndScooterGeometry(ring.pilotId, pilotPrimary, pilotSecondary, pilotAccent)
-  );
-  const pilotMat = registry.trackMat(
-    new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true })
-  );
-  const pilotMesh = new THREE.Mesh(pilotGeo, pilotMat);
-  pilotGroup.add(pilotMesh);
-
-  // Soft thruster glow behind scooter (-Z).
-  const thrusterGeo = registry.trackGeo(new THREE.ConeGeometry(0.14, 0.42, 7));
-  thrusterGeo.rotateX(-Math.PI / 2);
-  const thrusterMat = registry.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: hexToNumber(trailDef.primaryHex),
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    })
-  );
-  const thrusterMesh = new THREE.Mesh(thrusterGeo, thrusterMat);
-  thrusterMesh.position.set(0, 0.25, -0.74);
-  pilotGroup.add(thrusterMesh);
-
-  // 5. Optional #1 Leader Crown (hidden unless leader -> 0 draw calls!).
-  const crownGeo = registry.trackGeo(makeCrownGeometry());
-  const crownMat = registry.trackMat(
-    new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true })
-  );
-  const crownMesh = new THREE.Mesh(crownGeo, crownMat);
-  crownMesh.position.set(0, 1.56, 0);
-  crownMesh.visible = false;
-  pilotGroup.add(crownMesh);
-
-  // 6. Optional dizzy stars halo (hidden unless dizzy -> 0 draw calls!).
-  const dizzyGroup = new THREE.Group();
-  dizzyGroup.position.set(0, 1.48, 0);
-  dizzyGroup.visible = false;
-  const dizzyGeo = registry.trackGeo(makeDizzyStarsGeometry());
-  const dizzyMat = registry.trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
-  dizzyGroup.add(new THREE.Mesh(dizzyGeo, dizzyMat));
-  pilotGroup.add(dizzyGroup);
-
-  const initSpeedSq = ring.vx * ring.vx + ring.vz * ring.vz;
-  const initYaw = initSpeedSq > 0.04 ? Math.atan2(ring.vx, ring.vz) : ring.facingYaw;
-
-  return {
-    ringId: ring.id,
-    root,
-    ringGroup,
-    chassisMesh,
-    swirlMesh,
-    haloMesh,
-    haloMat,
-    pilotGroup,
-    pilotMesh,
-    thrusterMesh,
-    thrusterMat,
-    crownMesh,
-    dizzyGroup,
-    swirlSpin: 0,
-    smoothedYaw: initYaw,
-    bankAngle: 0,
-    hopPhase: 0,
-    trailPrimaryHex: hexToNumber(trailDef.primaryHex),
-    trailSecondaryHex: hexToNumber(trailDef.secondaryHex),
-    trailAccentHex: hexToNumber(trailDef.accentHex),
-    trailId: ring.trailId,
+let pilotParts: { pilots: THREE.BufferGeometry[]; saucer: THREE.BufferGeometry; crown: THREE.BufferGeometry; dizzy: THREE.BufferGeometry } | null = null;
+function getPilotParts(): NonNullable<typeof pilotParts> {
+  pilotParts ??= {
+    pilots: PILOT_FACE_ORDER.flatMap((id) => [0, 1, 2].map((mood) => buildPilot(id, mood))),
+    saucer: buildSaucer(),
+    crown: buildCrown(),
+    dizzy: buildDizzy(),
   };
+  return pilotParts;
 }
 
-function normalizeAngleDelta(delta: number): number {
-  let d = delta;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
+/* ---- Hole layers ---- */
+
+const HOLE_HEAD = /* glsl */ `
+  uniform vec4 uHole[${MAX_HOLES}];
+  uniform vec4 uRim[${MAX_HOLES}];
+`;
+
+function pitGeometry(): THREE.InstancedBufferGeometry {
+  const N = 40, pos: number[] = [], polar: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2, x = Math.cos(a), z = Math.sin(a);
+    pos.push(x, 0, z, x * 0.86, 1, z * 0.86);
+    polar.push(i / N, 0, i / N, 1);
+    if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
+  }
+  const centre = pos.length / 3;
+  pos.push(0, 1, 0);
+  polar.push(0, 2);
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    pos.push(Math.cos(a) * 0.86, 1, Math.sin(a) * 0.86);
+    polar.push(0, 2);
+    if (i < N) idx.push(centre, centre + i + 2, centre + i + 1);
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('polar', new THREE.Float32BufferAttribute(polar, 2));
+  g.setIndex(idx);
+  return g;
 }
 
-export function updateAlienRingVisual(
-  visual: AlienRingVisual,
-  ring: AlienRingEntity,
-  timeSec: number,
-  dt: number,
-  isLeader: boolean,
-  reducedMotion: boolean
-): void {
-  if (ring.respawnTimer > 0) {
-    visual.root.visible = false;
-    return;
+function discGeometry(): THREE.InstancedBufferGeometry {
+  const g = new THREE.InstancedBufferGeometry(), c = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+  g.setAttribute('position', c.getAttribute('position'));
+  g.setIndex(c.index);
+  return g;
+}
+
+function bandGeometry(): THREE.InstancedBufferGeometry {
+  const N = 48, pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    pos.push(Math.cos(a), 0, Math.sin(a), Math.cos(a), 1, Math.sin(a));
+    if (i < N) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
   }
-  visual.root.visible = true;
-  visual.root.position.set(ring.x, 0, ring.z);
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
 
-  const r = Math.max(0.5, ring.radius);
-  // Keep vertical rim height gentle even at Titan/Mega scale so the interior never occludes props!
-  const rimYScale = Math.min(1.55, 0.92 + r * 0.09);
-  visual.ringGroup.scale.set(r, rimYScale, r);
+function quadGeometry(): THREE.InstancedBufferGeometry {
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  return g;
+}
 
-  // Smoothly face velocity direction (falls back cleanly to ring.facingYaw when stationary).
-  const speedSq = ring.vx * ring.vx + ring.vz * ring.vz;
-  const speed = Math.sqrt(speedSq);
-  const targetYaw = speed > 0.2 ? Math.atan2(ring.vx, ring.vz) : ring.facingYaw;
-  const yawDiff = normalizeAngleDelta(targetYaw - visual.smoothedYaw);
-  const turnLerp = Math.min(1, dt * 11);
-  visual.smoothedYaw += yawDiff * turnLerp;
+const PIT_VERT = /* glsl */ `
+  attribute vec2 polar;
+  uniform vec4 uHole[${MAX_HOLES}];
+  uniform vec4 uVortex[${MAX_HOLES}];
+  uniform vec4 uVortexA[${MAX_HOLES}];
+  uniform vec4 uVortexB[${MAX_HOLES}];
+  varying vec3 vUnit;
+  varying vec2 vPolar;
+  varying float vAway;
+  varying vec4 vVortex;
+  varying vec3 vVortexA;
+  varying vec3 vVortexB;
+  void main() {
+    int i = gl_InstanceID;
+    vec4 h = uHole[i];
+    vUnit = position;
+    vPolar = polar;
+    vAway = float(i) * 1.7;
+    vVortex = uVortex[i];
+    vVortexA = uVortexA[i].rgb;
+    vVortexB = uVortexB[i].rgb;
+    gl_Position = projectionMatrix * viewMatrix * vec4(h.x + position.x * h.z, ${MASK_Y} - position.y * h.w, h.y + position.z * h.z, 1.0);
+  }`;
 
-  visual.chassisMesh.rotation.y = visual.smoothedYaw;
-
-  // Swirl rotates faster during Magnet Surge / Boost!
-  if (!reducedMotion) {
-    const spinRate = ring.surgeTimer > 0 ? 4.6 : ring.boostTimer > 0 ? 2.8 : 1.35 + Math.min(1.1, speed * 0.08);
-    visual.swirlSpin -= dt * spinRate;
-  }
-  visual.swirlMesh.rotation.y = visual.swirlSpin;
-
-  // Outer pulse halo: tangerine boing flash OR cyan-gold surge glow.
-  if (ring.boingFlashTimer > 0) {
-    visual.haloMesh.visible = true;
-    const t = Math.min(1, ring.boingFlashTimer / 0.25);
-    visual.haloMat.color.setHex(0xff7b29);
-    visual.haloMat.opacity = 0.72 * t;
-    const pulse = 1.0 + (1 - t) * 0.14;
-    visual.haloMesh.scale.set(pulse, 1, pulse);
-  } else if (ring.surgeTimer > 0) {
-    visual.haloMesh.visible = true;
-    const wave = reducedMotion ? 0.5 : Math.sin(timeSec * 12) * 0.5 + 0.5;
-    visual.haloMat.color.setHex(wave > 0.45 ? 0x42f5e0 : 0xffe066);
-    visual.haloMat.opacity = 0.48 + wave * 0.28;
-    const pulse = 1.0 + wave * 0.1;
-    visual.haloMesh.scale.set(pulse, 1, pulse);
-  } else if (ring.boostTimer > 0) {
-    visual.haloMesh.visible = true;
-    visual.haloMat.color.setHex(0xffd254);
-    visual.haloMat.opacity = 0.35;
-    visual.haloMesh.scale.set(1.04, 1, 1.04);
-  } else {
-    visual.haloMesh.visible = false;
-  }
-
-  // Rim-Rider Alien Buddy positioned neatly on outer REAR rim (never covers the hole!).
-  const rimOffset = r + 0.55;
-  const sinY = Math.sin(visual.smoothedYaw);
-  const cosY = Math.cos(visual.smoothedYaw);
-  const buddyScale = 0.9 + r * 0.12;
-
-  let bobY = 0;
-  if (!reducedMotion) {
-    bobY = Math.sin(timeSec * 4.5 + ring.id * 1.4) * 0.08 + Math.min(0.12, speed * 0.008);
-  }
-  let hopY = 0;
-  let celebrateSpin = 0;
-  if (ring.celebrateTimer > 0) {
-    visual.hopPhase += dt * 11;
-    hopY = Math.abs(Math.sin(visual.hopPhase)) * 0.55;
-    if (!reducedMotion) {
-      celebrateSpin = Math.sin(visual.hopPhase * 0.5) * 0.35;
-    }
-  } else {
-    visual.hopPhase = 0;
-  }
-
-  visual.pilotGroup.position.set(-sinY * rimOffset, 0.04 + bobY + hopY, -cosY * rimOffset);
-  visual.pilotGroup.scale.setScalar(buddyScale);
-
-  // Bank playfully into turns; dizzy wobble & spin when bumped by bigger rival!
-  const targetBank = Math.max(-0.34, Math.min(0.34, -yawDiff * 0.9));
-  visual.bankAngle += (targetBank - visual.bankAngle) * Math.min(1, dt * 10);
-
-  if (ring.dizzyTimer > 0) {
-    const dizzySpin = reducedMotion ? 0 : timeSec * 12;
-    visual.pilotGroup.rotation.set(0.12, visual.smoothedYaw + dizzySpin, Math.sin(timeSec * 16) * 0.22);
-    visual.dizzyGroup.visible = true;
-    visual.dizzyGroup.rotation.y = reducedMotion ? 0 : timeSec * 7.5;
-  } else {
-    const forwardPitch = Math.min(0.22, speed * 0.018);
-    // Subtle joyful bounce squash when chaining combos!
-    if (ring.combo >= 3 && !reducedMotion) {
-      const bounce = Math.sin(timeSec * 14) * 0.05;
-      visual.pilotMesh.scale.set(1 - bounce * 0.5, 1 + bounce, 1 - bounce * 0.5);
+const PIT_FRAG = /* glsl */ `
+  uniform sampler2D uGalaxy;
+  uniform sampler2D uStars;
+  uniform float uTime;
+  varying vec3 vUnit;
+  varying vec2 vPolar;
+  varying float vAway;
+  varying vec4 vVortex; // style, levelTier, fever, leader
+  varying vec3 vVortexA; // secondary
+  varying vec3 vVortexB; // accent
+  const float TAU = 6.2831853;
+  void main() {
+    float style = vVortex.x;
+    float tier = vVortex.y;
+    float boost = 1.0 + tier * 0.11 + vVortex.z * 0.12;
+    vec3 col;
+    if (vPolar.y > 1.5) {
+      vec2 p = vUnit.xz / 0.86;
+      float r = length(p);
+      float ang = atan(p.y, p.x);
+      if (style < 0.5) {
+        // 0: cosmic-nebula
+        float a = -uTime * 0.22 + vAway, c = cos(a), s = sin(a);
+        vec2 rp = mat2(c, s, -s, c) * p;
+        col = texture2D(uGalaxy, rp * 0.5 + 0.5).rgb;
+        float wisp = 0.5 + 0.5 * sin(ang * 3.0 + r * 5.0 - uTime * 0.55 + vAway);
+        col += vVortexA * wisp * (1.0 - smoothstep(0.25, 0.98, r)) * 0.24 * boost;
+        col = mix(col, vec3(0.0196, 0.0314, 0.0706), smoothstep(0.55, 1.0, r));
+      } else if (style < 1.5) {
+        // 1: solar-flare
+        float rays = pow(max(0.0, 0.5 + 0.5 * sin(ang * 9.0 + r * 5.5 - uTime * 1.45 + vAway)), 2.2);
+        float flare = pow(max(0.0, 0.5 + 0.5 * cos(ang * 5.0 - r * 3.5 - uTime * 0.9)), 2.0);
+        vec3 base = vec3(0.16, 0.05, 0.02);
+        col = mix(base, vVortexA, clamp(rays * (1.0 - r * 0.55) + flare * 0.35, 0.0, 1.0));
+        col = mix(col, vVortexB, (1.0 - smoothstep(0.05, 0.62, r)) * (0.7 + 0.3 * rays) * min(1.3, boost));
+        col = mix(col, vec3(0.08, 0.02, 0.01), smoothstep(0.68, 1.0, r));
+      } else if (style < 2.5) {
+        // 2: molten-lava
+        float sw = 0.5 * sin(ang * 2.0 + r * 3.5 + uTime * 0.35 + vAway);
+        vec2 q = p * 3.6 + vec2(sw, -sw);
+        float v1 = abs(sin(q.x * 1.4 + sin(q.y * 1.7 + uTime * 0.45)));
+        float v2 = abs(sin(q.y * 1.6 - sin(q.x * 1.3 - uTime * 0.35)));
+        float crack = 1.0 - smoothstep(0.06, 0.34, min(v1, v2));
+        float pulse = 0.78 + 0.22 * sin(uTime * 2.1 + r * 4.0 + vAway);
+        col = mix(vec3(0.10, 0.025, 0.03), vVortexA * 1.15, crack * pulse * boost);
+        col = mix(col, vVortexB, pow(max(0.0, crack), 2.6) * (0.85 + 0.15 * pulse));
+        col = mix(col, vec3(0.05, 0.01, 0.015), smoothstep(0.68, 1.0, r));
+      } else if (style < 3.5) {
+        // 3: candy-portal
+        float twist = fract((ang / TAU) * 3.0 + r * 1.1 - uTime * 0.28 + vAway * 0.1);
+        float stripeA = smoothstep(0.18, 0.26, twist) * (1.0 - smoothstep(0.46, 0.54, twist));
+        float stripeB = smoothstep(0.68, 0.76, twist) * (1.0 - smoothstep(0.92, 0.99, twist));
+        col = vec3(0.20, 0.06, 0.18);
+        col = mix(col, vVortexA, stripeA);
+        col = mix(col, vVortexB, stripeB);
+        float sugar = texture2D(uStars, p * 1.15 + vec2(uTime * 0.06, -uTime * 0.04)).r;
+        col += sugar * vec3(1.0, 0.96, 0.90) * 0.9 * boost;
+        col = mix(col, vec3(0.10, 0.03, 0.10), smoothstep(0.68, 1.0, r));
+      } else if (style < 4.5) {
+        // 4: cyber-grid
+        float pr = 1.0 / max(r, 0.08);
+        float ring = fract(pr * 0.65 - uTime * 0.75);
+        float ringLine = 1.0 - smoothstep(0.05, 0.16, abs(ring - 0.5));
+        float spoke = 1.0 - smoothstep(0.03, 0.11, abs(fract((ang / TAU) * 12.0 + vAway * 0.05) - 0.5));
+        col = vec3(0.025, 0.055, 0.11);
+        col = mix(col, vVortexB * 0.85, ringLine * 0.75 * smoothstep(0.15, 0.9, r));
+        col += (vVortexA * max(ringLine, spoke * 0.82)) * (0.45 + 0.55 * (1.0 - r * 0.6)) * boost;
+        col += vVortexA * (1.0 - smoothstep(0.0, 0.24, r)) * 0.55;
+        col = mix(col, vec3(0.015, 0.03, 0.065), smoothstep(0.75, 1.0, r));
+      } else {
+        // 5: ocean-abyss
+        float c1 = sin(p.x * 7.5 + sin(p.y * 5.0 + uTime * 1.2) + uTime * 0.8);
+        float c2 = sin(p.y * 7.2 - sin(p.x * 4.8 - uTime * 1.0) - uTime * 0.6);
+        float caustic = pow(max(0.0, 0.5 + 0.5 * (c1 + c2) * 0.5), 3.0);
+        float ripple = pow(max(0.0, sin(r * 16.0 - uTime * 2.2 + vAway)), 4.0);
+        col = mix(vec3(0.02, 0.11, 0.19), vVortexA * 0.78, 0.35 + caustic * 0.65 * boost);
+        col += vVortexB * (ripple * 0.38 * (1.0 - r * 0.5) + caustic * 0.32);
+        col = mix(col, vec3(0.01, 0.05, 0.09), smoothstep(0.66, 1.0, r));
+      }
+      if (vVortex.w > 0.5) col += vec3(0.12, 0.09, 0.02) * (1.0 - smoothstep(0.2, 0.9, r));
     } else {
-      visual.pilotMesh.scale.set(1, 1, 1);
+      float d = vPolar.y;
+      float th = vPolar.x;
+      float lit = 0.78 + 0.34 * dot(normalize(vUnit.xz), normalize(vec2(0.8, -0.35)));
+      float g = fract(sqrt(d) * 6.0);
+      float groove = 1.0 - 0.3 * smoothstep(0.78, 0.86, g) * (1.0 - smoothstep(0.94, 1.0, g));
+      vec3 lipCol = vec3(0.80, 0.72, 0.55);
+      if (style < 0.5) {
+        col = mix(vec3(0.10, 0.47, 0.50), vec3(0.035, 0.17, 0.22), smoothstep(0.0, 0.3, d));
+        col = mix(col, vec3(0.0196, 0.0314, 0.0706), smoothstep(0.22, 0.85, d));
+        col *= lit * groove;
+        float star = texture2D(uStars, vec2(th * 3.0 + d * 0.35 - uTime * 0.02 + vAway, d * 0.8 - uTime * 0.012)).r;
+        col += star * smoothstep(0.3, 0.75, d) * vec3(0.62, 0.72, 0.66);
+      } else if (style < 1.5) {
+        col = mix(vVortexA * 0.72, vec3(0.18, 0.06, 0.025), smoothstep(0.0, 0.45, d));
+        col = mix(col, vVortexB * 0.55, smoothstep(0.55, 0.98, d) * (0.4 + 0.6 * pow(max(0.0, 0.5 + 0.5 * sin(th * TAU * 8.0 - uTime * 1.4)), 2.0)));
+        col *= lit * groove;
+        float ember = texture2D(uStars, vec2(th * 3.0 - uTime * 0.04 + vAway, d * 1.2 + uTime * 0.18)).r;
+        col += ember * vVortexB * smoothstep(0.15, 0.95, d) * 0.95;
+        lipCol = vec3(0.95, 0.78, 0.48);
+      } else if (style < 2.5) {
+        col = mix(vec3(0.24, 0.08, 0.07), vec3(0.07, 0.02, 0.025), smoothstep(0.0, 0.55, d));
+        float fissure = 1.0 - smoothstep(0.08, 0.28, abs(sin(th * TAU * 4.0 + d * 3.2 + sin(d * 6.0))));
+        col *= lit * groove;
+        col += mix(vVortexA, vVortexB, d) * fissure * smoothstep(0.12, 0.95, d) * (0.72 + 0.28 * sin(uTime * 2.2 + th * TAU * 2.0));
+        lipCol = vec3(0.84, 0.56, 0.42);
+      } else if (style < 3.5) {
+        float twist = fract(th * 6.0 + d * 1.2 - uTime * 0.16);
+        vec3 base = mix(vec3(0.26, 0.08, 0.22), vVortexA * 0.85, smoothstep(0.1, 0.25, twist) * (1.0 - smoothstep(0.45, 0.6, twist)));
+        base = mix(base, vVortexB * 0.82, smoothstep(0.62, 0.75, twist) * (1.0 - smoothstep(0.88, 0.98, twist)));
+        col = mix(base, vec3(0.12, 0.04, 0.12), smoothstep(0.35, 0.95, d)) * lit * groove;
+        float star = texture2D(uStars, vec2(th * 3.0 + d * 0.25, d * 0.8 - uTime * 0.05)).r;
+        col += star * smoothstep(0.25, 0.85, d) * vec3(1.0, 0.95, 0.88) * 0.6;
+        lipCol = vec3(0.98, 0.86, 0.90);
+      } else if (style < 4.5) {
+        col = mix(vec3(0.04, 0.12, 0.22), vec3(0.015, 0.04, 0.09), smoothstep(0.0, 0.85, d)) * lit;
+        float hLine = 1.0 - smoothstep(0.04, 0.14, abs(fract(d * 6.0 - uTime * 0.6) - 0.5));
+        float vLine = 1.0 - smoothstep(0.02, 0.09, abs(fract(th * 12.0) - 0.5));
+        col += vVortexA * hLine * 0.55 * boost + vVortexB * vLine * 0.4 * smoothstep(0.1, 0.9, d);
+        lipCol = mix(vec3(0.62, 0.94, 0.98), vec3(0.8, 0.85, 1.0), 0.25);
+      } else {
+        col = mix(vVortexA * 0.72, vec3(0.02, 0.12, 0.20), smoothstep(0.0, 0.45, d));
+        col = mix(col, vec3(0.01, 0.045, 0.09), smoothstep(0.4, 0.95, d)) * lit * groove;
+        float curtain = pow(max(0.0, 0.5 + 0.5 * sin(th * TAU * 7.0 + sin(d * 5.0 - uTime * 1.1))), 3.0);
+        col += vVortexB * curtain * (1.0 - d * 0.45) * 0.35 * boost;
+        float bubble = texture2D(uStars, vec2(th * 3.0 + vAway, d * 0.9 + uTime * 0.09)).r;
+        col += bubble * vVortexB * smoothstep(0.15, 0.95, d) * 0.55;
+        lipCol = vec3(0.68, 0.90, 0.92);
+      }
+      // Thickness of the lip.
+      col = mix(lipCol, col, smoothstep(0.028, 0.04, d));
     }
-    visual.pilotGroup.rotation.set(forwardPitch, visual.smoothedYaw + celebrateSpin, visual.bankAngle);
-    visual.dizzyGroup.visible = false;
-  }
+    gl_FragColor = vec4(col, 1.0);
+  }`;
 
-  // Hover-scooter thruster glow (player only when moving or surging, saving rival draw calls).
-  const showThruster = ring.isPlayer && (speed > 0.35 || ring.surgeTimer > 0 || ring.boostTimer > 0);
-  visual.thrusterMesh.visible = showThruster;
-  if (showThruster) {
-    const thrust = Math.min(1.8, 0.45 + speed * 0.08 + (ring.surgeTimer > 0 ? 0.65 : 0));
-    const flicker = reducedMotion ? 1.0 : 0.88 + Math.sin(timeSec * 28 + ring.id) * 0.14;
-    visual.thrusterMesh.scale.set(0.85, 0.85, thrust * flicker);
-    visual.thrusterMat.opacity = ring.surgeTimer > 0 ? 0.92 : 0.58;
-    visual.thrusterMat.color.setHex(ring.surgeTimer > 0 ? 0xffe066 : visual.trailPrimaryHex);
-  }
+const MASK_VERT = /* glsl */ `
+  ${HOLE_HEAD}
+  void main() {
+    vec4 h = uHole[gl_InstanceID];
+    gl_Position = projectionMatrix * viewMatrix * vec4(h.x + position.x * h.z, ${MASK_Y}, h.y + position.z * h.z, 1.0);
+  }`;
 
-  // Leader crown bob.
-  visual.crownMesh.visible = isLeader;
-  if (isLeader) {
-    visual.crownMesh.position.y = 1.56 + (reducedMotion ? 0 : Math.sin(timeSec * 3.8) * 0.06);
-    visual.crownMesh.rotation.y = reducedMotion ? 0 : timeSec * 1.4;
-  }
+const RIM_VERT = /* glsl */ `
+  ${HOLE_HEAD}
+  uniform vec4 uLight[${MAX_HOLES}];
+  uniform vec4 uDark[${MAX_HOLES}];
+  uniform vec4 uAccent[${MAX_HOLES}];
+  uniform vec4 uVortex[${MAX_HOLES}];
+  varying vec2 vP;
+  varying vec4 vR;
+  varying vec4 vL;
+  varying vec4 vD;
+  varying vec4 vA;
+  varying vec4 vV;
+  void main() {
+    int i = gl_InstanceID;
+    vec4 h = uHole[i], r = uRim[i];
+    vL = uLight[i]; vD = uDark[i]; vA = uAccent[i]; vV = uVortex[i];
+    vR = vec4(h.z, r.x, r.y, r.z);
+    float rho = mix(h.z - r.x * 0.12, h.z + r.x * 2.55, position.y) * (position.y > 0.5 ? 1.004 : 0.996);
+    vP = position.xz * rho;
+    gl_Position = projectionMatrix * viewMatrix * vec4(h.x + vP.x, ${RIM_Y}, h.y + vP.y, 1.0);
+  }`;
+
+const RIM_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec2 vP;
+  varying vec4 vR; // radius, band width, sign, flash
+  varying vec4 vL; // light rgb, pattern
+  varying vec4 vD; // dark rgb, surge 0..1
+  varying vec4 vA; // accent rgb, seed
+  varying vec4 vV; // style, levelTier, fever, leader
+  const float TAU = 6.2831853;
+  void main() {
+    float rho = length(vP), w = vR.y, e = (rho - vR.x) / w;
+    float aa = fwidth(rho) / w, th = atan(vP.y, vP.x) / TAU;
+    vec2 n = vP / rho;
+    float lit = dot(n, normalize(vec2(-0.6, -0.8)));
+
+    // Bands: light lip, then dark edge. A thin dark seam keeps the pattern crisp.
+    float inner = smoothstep(-0.06 - aa, -0.06 + aa, e);
+    float toDark = smoothstep(0.55 - aa, 0.55 + aa, e);
+    float outer = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, e);
+
+    vec3 light = vL.rgb * (0.94 + 0.06 * lit);
+    float count = floor(12.0 + vR.x * 3.0);
+    float k = fract(th * count), around = TAU * vR.x / count / w, deco = 0.0;
+    vec2 cell = vec2((k - 0.5) * around, e - 0.25);
+    if (vL.w < 0.5) deco = step(abs(cell.x), 0.055) * step(0.12, e);
+    else if (vL.w < 1.5) deco = 1.0 - smoothstep(0.13 - aa, 0.13 + aa, length(cell));
+    else if (vL.w < 2.5) deco = step(abs(cell.x), 0.05) + step(abs(e - 0.42), 0.035);
+    else if (vL.w < 3.5) deco = 1.0 - smoothstep(-aa, aa, length(vec2(cell.x, e - 0.55)) - around * 0.42);
+    else if (vL.w < 4.5) deco = step(fract(th * count - e * 0.5), 0.36);
+    else deco = step(fract(th * 6.0 + e * 0.12), 0.22) * step(abs(e - 0.26), 0.11);
+    light = mix(light, vA.rgb, clamp(deco, 0.0, 1.0));
+    // Dynamic evolution: golden sheen for #1 leader, solar wave for Combo Fever.
+    if (vV.w > 0.5) {
+      float sheen = 0.5 + 0.5 * sin(th * TAU * 2.0 - uTime * 2.2);
+      light = mix(light, vec3(1.0, 0.84, 0.30), 0.24 + 0.28 * sheen);
+    }
+    if (vV.z > 0.5) {
+      float wave = 0.5 + 0.5 * sin(th * TAU * 3.0 - uTime * 5.2);
+      light = mix(light, vec3(1.0, 0.80, 0.24), 0.28 + 0.44 * wave);
+    }
+    // Surge sends bright dashes round the lip, a flash warms it after a bump.
+    light = mix(light, vec3(0.26, 0.96, 0.88), vD.w * step(fract(th * 8.0 - uTime * 1.6), 0.5));
+    light = mix(light, vec3(1.0, 0.48, 0.18), vR.w);
+
+    vec3 dark = vD.rgb * (1.0 + 0.5 * max(0.0, lit));
+    dark += 0.1 * smoothstep(0.62, 0.68, e) * (1.0 - smoothstep(0.70, 0.76, e));
+    // Dynamic evolution LV 5-7 & LV 8-10: orbiting bright energy pips along the outer band.
+    if (vV.y > 0.5) {
+      float pips = vV.y > 1.5 ? 8.0 : 6.0;
+      float pk = fract(th * pips - uTime * (vV.y > 1.5 ? 0.32 : 0.22));
+      float pAround = TAU * (vR.x + w * 0.78) / pips / w;
+      float bead = 1.0 - smoothstep(0.11 - aa, 0.14 + aa, length(vec2((pk - 0.5) * pAround, e - 0.78)));
+      vec3 pipCol = vV.w > 0.5 || vV.z > 0.5 ? vec3(1.0, 0.86, 0.36) : mix(vA.rgb, vec3(1.0, 0.96, 0.82), 0.35);
+      dark = mix(dark, pipCol, bead * (vV.y > 1.5 ? 0.95 : 0.75));
+    }
+    vec3 col = mix(light, dark, toDark);
+    float a = inner * outer;
+
+    if (vR.z > 2.5) {
+      // Danger: a crown of spikes outside the dark edge.
+      float spikes = floor(9.0 + vR.x * 1.6);
+      float tri = abs(fract(th * spikes + uTime * 0.05) - 0.5) * 2.0;
+      float tip = 1.0 + 1.05 * tri, sa = fwidth(e) * 1.6;
+      float s = 1.0 - smoothstep(tip - sa, tip + sa, e);
+      vec3 hot = mix(vec3(0.90, 0.24, 0.18), dark, smoothstep(tip - 0.34, tip - 0.2, e) * 0.85);
+      col = mix(hot, col, outer);
+      a = max(a, s * inner);
+    } else if (vR.z > 1.5) {
+      // Edible: a round bite is missing from the rim.
+      vec2 c = vec2(0.94, -0.34) * (vR.x + w * 1.0);
+      vec2 t = vec2(0.34, 0.94);
+      float b = min(length(vP - c) - w * 1.6, min(length(vP - c - t * w * 1.9) - w * 1.15, length(vP - c + t * w * 1.9) - w * 1.15)) / w;
+      col = mix(col, vec3(0.09, 0.42, 0.24), toDark);
+      a *= smoothstep(-aa, aa, b);
+      col = mix(vec3(0.09, 0.42, 0.24), col, smoothstep(0.24 - aa, 0.24 + aa, b));
+    }
+    // Soft shade around the hole settles it into the ground.
+    float shade = (1.0 - smoothstep(0.9, 2.2, e)) * 0.26 * inner;
+    vec3 around3 = vec3(0.02, 0.1, 0.12);
+    // LV 8-10 radiant cosmic corona glow outside the rim (kept clean & high-contrast).
+    if (vV.y > 1.5 && vR.z < 2.5) {
+      float pulse = 0.65 + 0.35 * sin(uTime * 2.4 + vA.w);
+      float corona = (1.0 - smoothstep(1.0, 2.45, e)) * inner * pulse * 0.42;
+      vec3 auraCol = vV.w > 0.5 || vV.z > 0.5 ? vec3(1.0, 0.85, 0.34) : vA.rgb;
+      around3 = mix(around3, auraCol, clamp(corona * 2.1, 0.0, 1.0));
+      shade = max(shade, corona);
+    }
+    if (vV.w > 0.5 && vR.z > 0.5) {
+      // Non-player #1 leader gets a subtle golden line outside the dark edge.
+      float gline = smoothstep(1.0 - aa, 1.0 + aa, e) * (1.0 - smoothstep(1.22 - aa, 1.22 + aa, e));
+      col = mix(col, vec3(1.0, 0.82, 0.26), gline);
+      a = max(a, gline);
+    }
+    if (vR.z < 0.5) {
+      // Player hole: crisp gold line and warm glow.
+      float line = smoothstep(1.0 - aa, 1.0 + aa, e) * (1.0 - smoothstep(1.24 - aa, 1.24 + aa, e));
+      col = mix(col, vV.z > 0.5 ? vec3(1.0, 0.90, 0.42) : vec3(1.0, 0.80, 0.25), line);
+      a = max(a, line);
+      float fall = 1.0 - smoothstep(1.2, 2.45, e);
+      float glow = fall * fall * (vV.z > 0.5 ? 0.78 : 0.62) * inner;
+      shade = max(shade, glow);
+      around3 = vV.z > 0.5 ? vec3(1.0, 0.88, 0.42) : vec3(1.0, 0.93, 0.70);
+    }
+    gl_FragColor = vec4(col * a + around3 * shade * (1.0 - a), a + shade * (1.0 - a));
+  }`;
+
+const SIGN_VERT = /* glsl */ `
+  uniform vec4 uSignAt[${MAX_HOLES * 2}];
+  uniform vec4 uSignIs[${MAX_HOLES * 2}];
+  uniform vec4 uSignUv[${MAX_HOLES * 2}];
+  varying vec2 vP;
+  varying vec4 vIs;
+  varying vec4 vUv;
+  void main() {
+    vec4 at = uSignAt[gl_InstanceID];
+    vIs = uSignIs[gl_InstanceID];
+    vUv = uSignUv[gl_InstanceID];
+    vP = position.xy * 1.36;
+    vec4 mv = viewMatrix * vec4(at.xyz, 1.0);
+    mv.xy += vP * at.w;
+    gl_Position = projectionMatrix * mv;
+  }`;
+
+const SIGN_FRAG = /* glsl */ `
+  uniform sampler2D uSheet;
+  uniform float uTime;
+  varying vec2 vP;
+  varying vec4 vIs; // kind, xp progress, unused, opacity
+  varying vec4 vUv;
+  const float TAU = 6.2831853;
+  vec4 over(vec4 top, vec4 under) { return top + under * (1.0 - top.a); }
+  vec4 fill(vec3 c, float a) { return vec4(c * a, a); }
+  void main() {
+    float r = length(vP), aa = fwidth(r) * 0.9;
+    vec4 o = vec4(0.0);
+    if (vIs.x > 3.5) {
+      float shell = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+      float edge = smoothstep(0.72, 1.0, r);
+      float glint = (1.0 - smoothstep(0.05, 0.09, abs(r - 0.8))) * smoothstep(0.86, 0.95, dot(normalize(vP), normalize(vec2(-0.6, 0.8))));
+      o = fill(mix(vec3(0.55, 0.9, 0.95), vec3(1.0), glint), shell * (0.1 + 0.42 * edge * edge + 0.5 * glint));
+    } else {
+      bool player = vIs.x < 0.5, edible = vIs.x > 1.5 && vIs.x < 2.5, danger = vIs.x > 2.5;
+      vec3 plate = player ? vec3(0.05, 0.36, 0.39) : edible ? vec3(0.10, 0.42, 0.22) : danger ? vec3(0.62, 0.13, 0.10) : vec3(0.21, 0.29, 0.36);
+      vec3 ink = vec3(0.04, 0.18, 0.21);
+      float ang = atan(vP.x, vP.y) / TAU;
+      float body = r - 1.0;
+      if (danger) {
+        float tri = abs(fract(ang * 11.0) - 0.5) * 2.0;
+        body = r - (1.02 + 0.28 * tri);
+      }
+      if (edible) {
+        float bite = min(length(vP - vec2(0.92, 0.74)) - 0.5, min(length(vP - vec2(0.36, 1.1)) - 0.32, length(vP - vec2(1.16, 0.14)) - 0.3));
+        body = max(body, -bite);
+      }
+      o = fill(danger ? vec3(0.90, 0.24, 0.18) : ink, 1.0 - smoothstep(-aa, aa, body));
+      // XP ring: dim track, bright progress from the top, clockwise.
+      float ring = (1.0 - smoothstep(0.92 - aa, 0.92 + aa, r)) * o.a;
+      vec3 track = ang < 0.0 ? vec3(ang + 1.0) : vec3(ang);
+      vec3 xp = track.x < vIs.y ? (player ? vec3(1.0, 0.78, 0.24) : vec3(1.0, 0.95, 0.82)) : plate * 0.55;
+      o = over(fill(xp, ring), o);
+      float face = (1.0 - smoothstep(0.72 - aa, 0.72 + aa, r)) * o.a;
+      o = over(fill(plate * (1.0 + 0.12 * vP.y), face), o);
+      vec2 q = vP / 1.36;
+      q.x += (edible ? 0.05 : 0.0);
+      vec2 uv = vec2(q.x, -q.y) + 0.5;
+      // Sampled on both sides of the edge: a jump in uv there would pick a blurry mip and draw a hairline.
+      vec4 digit = texture2D(uSheet, vUv.xy + clamp(uv, 0.02, 0.98) * vUv.zw);
+      vec2 inside = step(vec2(0.02), uv) * step(uv, vec2(0.98));
+      o = over(digit * inside.x * inside.y, o);
+    }
+    gl_FragColor = o * vIs.w;
+  }`;
+
+interface HoleMemory {
+  yaw: number;
+  bank: number;
+  swing: number;
+  hop: number;
+  cheer: number;
+  bump: number;
+  surge: number;
+  x: number;
+  z: number;
+  radius: number;
+  /** Seconds since it was eaten, or -1 while on the street. */
+  gone: number;
+  eatenBy: number;
 }
 
-export interface GateRingVisual {
-  gateId: string;
-  group: THREE.Group;
-  bandMesh: THREE.Mesh;
-  bandMat: THREE.MeshBasicMaterial;
-  dashMesh: THREE.Mesh;
-  dashMat: THREE.MeshBasicMaterial;
-  pylonsInst: THREE.InstancedMesh;
-  pylonMat: THREE.MeshLambertMaterial;
+export interface HoleFrame {
+  camera: THREE.PerspectiveCamera;
+  alpha: number;
+  dt: number;
+  time: number;
+  /** World units covered by one CSS pixel near the player. */
+  unitsPerPx: number;
+  leaderId: number;
+  reducedMotion: boolean;
 }
 
-const PYLON_COUNT = 12;
+const vec4s = (n: number): THREE.Vector4[] => Array.from({ length: n }, () => new THREE.Vector4());
+const DIVE_SEC = 0.42;
+/** Seconds of the "swallowed" dive, exported so the renderer can time its burst. */
+export const HOLE_DIVE_SEC = DIVE_SEC;
 
-export function buildGateVisuals(
-  gates: readonly GateBarrier[],
-  scene: THREE.Scene,
-  registry: DisposalRegistry
-): GateRingVisual[] {
-  const visuals: GateRingVisual[] = [];
+const _m = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _s = new THREE.Vector3();
+const _c = new THREE.Color();
+const _sphere = new THREE.Sphere();
+const _frustum = new THREE.Frustum();
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
-  // Shared observatory pylon geometry (1 InstancedMesh per gate -> 1 draw call for all 12 pylons!).
-  const pylonGeo = registry.trackGeo(
-    mergeColoredParts([
-      {
-        geo: new THREE.CylinderGeometry(0.32, 0.46, 0.24, 6),
-        color: 0x3b4f59,
-        matrix: makeTransform(0, 0.12, 0),
-      },
-      {
-        geo: new THREE.CylinderGeometry(0.18, 0.26, 1.38, 6),
-        color: 0xd9a441,
-        matrix: makeTransform(0, 0.88, 0),
-      },
-      {
-        geo: new THREE.IcosahedronGeometry(0.24, 0),
-        color: 0x42f5e0,
-        matrix: makeTransform(0, 1.66, 0),
-      },
-    ])
-  );
+/**
+ * Every hole on the street: pit, opening mask, rim, signs and pilots. Five draw calls whatever the
+ * number of holes. Per-hole values travel as uniforms, so nothing here re-sends a buffer.
+ */
+export class HoleSet {
+  private readonly hole = vec4s(MAX_HOLES);
+  private readonly rim = vec4s(MAX_HOLES);
+  private readonly light = vec4s(MAX_HOLES);
+  private readonly dark = vec4s(MAX_HOLES);
+  private readonly accent = vec4s(MAX_HOLES);
+  private readonly vortex = vec4s(MAX_HOLES);
+  private readonly vortexA = vec4s(MAX_HOLES);
+  private readonly vortexB = vec4s(MAX_HOLES);
+  private readonly signAt = vec4s(MAX_HOLES * 2);
+  private readonly signIs = vec4s(MAX_HOLES * 2);
+  private readonly signUv = vec4s(MAX_HOLES * 2);
+  private readonly time = { value: 0 };
+  private readonly layers: Array<THREE.Mesh<THREE.InstancedBufferGeometry>> = [];
+  private readonly signs: THREE.Mesh<THREE.InstancedBufferGeometry>;
+  private readonly memory = new Map<number, HoleMemory>();
+  private readonly order: AlienRingEntity[] = [];
 
-  for (let i = 0; i < gates.length; i++) {
-    const gate = gates[i];
-    const r = gate.ringBoundaryRadius;
-    const gateColor = gate.zoneToUnlock === 2 ? 0x35e0d4 : 0xffb838;
+  private readonly crew: THREE.BatchedMesh;
+  private readonly crewMatrices: THREE.DataTexture;
+  private readonly crewGeo: { pilots: number[]; saucer: number; crown: number; dizzy: number };
+  private readonly dressed = new Map<number, string>();
 
-    const group = new THREE.Group();
-
-    // Translucent barrier band.
-    const bandGeo = registry.trackGeo(new THREE.CylinderGeometry(r, r, 0.85, 48, 1, true));
-    const bandMat = registry.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: gateColor,
-        transparent: true,
-        opacity: 0.28,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
+  constructor(scene: THREE.Scene, registry: DisposalRegistry) {
+    const uniforms = {
+      uHole: { value: this.hole }, uRim: { value: this.rim }, uLight: { value: this.light }, uDark: { value: this.dark },
+      uAccent: { value: this.accent }, uVortex: { value: this.vortex }, uVortexA: { value: this.vortexA }, uVortexB: { value: this.vortexB },
+      uTime: this.time, uGalaxy: { value: getGalaxyTexture() }, uStars: { value: getStarTile() },
+      uSheet: { value: getFxSheet() }, uSignAt: { value: this.signAt }, uSignIs: { value: this.signIs }, uSignUv: { value: this.signUv },
+    };
+    const layer = (geo: THREE.InstancedBufferGeometry, order: number, params: THREE.ShaderMaterialParameters): THREE.Mesh<THREE.InstancedBufferGeometry> => {
+      const mesh = new THREE.Mesh(registry.trackGeo(geo), registry.trackMat(new THREE.ShaderMaterial({ uniforms, ...params })));
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    };
+    const glass = { transparent: true, depthWrite: false, premultipliedAlpha: true } as const;
+    this.layers.push(
+      layer(pitGeometry(), RENDER_ORDER.PIT, { vertexShader: PIT_VERT, fragmentShader: PIT_FRAG }),
+      layer(discGeometry(), RENDER_ORDER.HOLE_MASK, { vertexShader: MASK_VERT, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', colorWrite: false }),
+      layer(bandGeometry(), RENDER_ORDER.RIM, { vertexShader: RIM_VERT, fragmentShader: RIM_FRAG, side: THREE.DoubleSide, ...glass }),
     );
-    const bandMesh = new THREE.Mesh(bandGeo, bandMat);
-    bandMesh.position.y = 0.42;
-    bandMesh.renderOrder = 2;
-    group.add(bandMesh);
+    this.signs = layer(quadGeometry(), RENDER_ORDER.POPUPS - 1, { vertexShader: SIGN_VERT, fragmentShader: SIGN_FRAG, depthTest: false, ...glass });
 
-    // Glowing dashed upper ring rail (merged into 1 draw call!).
-    const dashParts: ColoredPart[] = [];
-    const dashCount = 24;
-    const segLen = (Math.PI * 2 * r) / dashCount * 0.56;
-    for (let d = 0; d < dashCount; d++) {
-      const a = (d / dashCount) * Math.PI * 2;
-      dashParts.push({
-        geo: new THREE.BoxGeometry(segLen, 0.11, 0.12),
-        color: gateColor,
-        matrix: makeTransform(Math.sin(a) * r, 0.92, Math.cos(a) * r, 0, a, 0),
-      });
-    }
-    const dashGeo = registry.trackGeo(mergeColoredParts(dashParts));
-    const dashMat = registry.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.86,
-        depthWrite: false,
-      })
+    const parts = getPilotParts(), all = [...parts.pilots, parts.saucer, parts.crown, parts.dizzy];
+    const capacity = MAX_HOLES * 3 + 1;
+    this.crew = new THREE.BatchedMesh(
+      capacity, all.reduce((n, g) => n + g.getAttribute('position').count, 0), 0,
+      registry.trackMat(new THREE.MeshLambertMaterial({ map: getPilotFaces(), vertexColors: true })),
     );
-    const dashMesh = new THREE.Mesh(dashGeo, dashMat);
-    dashMesh.renderOrder = 3;
-    group.add(dashMesh);
-
-    // 12 low-poly observatory pylons along perimeter.
-    const pylonMat = registry.trackMat(
-      new THREE.MeshLambertMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        transparent: true,
-        opacity: 1,
-      })
-    );
-    const pylonsInst = new THREE.InstancedMesh(pylonGeo, pylonMat, PYLON_COUNT);
-    for (let p = 0; p < PYLON_COUNT; p++) {
-      const a = (p / PYLON_COUNT) * Math.PI * 2;
-      buildMat4.copy(makeTransform(Math.sin(a) * r, 0, Math.cos(a) * r, 0, a, 0));
-      pylonsInst.setMatrixAt(p, buildMat4);
+    this.crew.renderOrder = RENDER_ORDER.PROPS;
+    this.crew.perObjectFrustumCulled = false;
+    this.crew.sortObjects = false;
+    this.crew.frustumCulled = false;
+    const ids = all.map((g) => this.crew.addGeometry(g));
+    this.crewGeo = { pilots: ids.slice(0, 18), saucer: ids[18], crown: ids[19], dizzy: ids[20] };
+    const inner = this.crew as unknown as BatchInternals;
+    inner._matricesTexture.dispose();
+    this.crewMatrices = inner._matricesTexture = dataTexture(new Float32Array(capacity * 16), capacity * 4, 1);
+    for (let i = 0; i < capacity; i++) {
+      this.crew.addInstance(i < MAX_HOLES ? ids[0] : i < MAX_HOLES * 2 ? ids[18] : i < MAX_HOLES * 3 ? ids[20] : ids[19]);
+      this.crew.setMatrixAt(i, HIDDEN);
+      this.crew.setVisibleAt(i, false);
+      this.crew.setColorAt(i, _c.setHex(0xffffff));
     }
-    pylonsInst.instanceMatrix.needsUpdate = true;
-    group.add(pylonsInst);
-
-    scene.add(group);
-    visuals.push({
-      gateId: gate.id,
-      group,
-      bandMesh,
-      bandMat,
-      dashMesh,
-      dashMat,
-      pylonsInst,
-      pylonMat,
-    });
+    scene.add(this.crew);
   }
 
-  return visuals;
-}
-
-export function updateGateVisuals(
-  visuals: readonly GateRingVisual[],
-  gates: readonly GateBarrier[],
-  timeSec: number,
-  reducedMotion: boolean
-): void {
-  for (let i = 0; i < visuals.length; i++) {
-    const vis = visuals[i];
-    let gate: GateBarrier | undefined;
-    for (let g = 0; g < gates.length; g++) {
-      if (gates[g].id === vis.gateId) {
-        gate = gates[g];
-        break;
-      }
+  private remember(ring: AlienRingEntity): HoleMemory {
+    let m = this.memory.get(ring.id);
+    if (!m) {
+      m = { yaw: 0, bank: 0, swing: 0, hop: 0, cheer: 0, bump: 0, surge: 0, x: ring.x, z: ring.z, radius: ring.radius, gone: -1, eatenBy: -1 };
+      this.memory.set(ring.id, m);
     }
-    if (!gate) {
-      vis.group.visible = false;
-      continue;
-    }
-
-    const anim = Math.max(0, Math.min(1, gate.openAnim));
-    if (gate.opened && anim >= 0.99) {
-      vis.group.visible = false;
-      continue;
-    }
-
-    vis.group.visible = true;
-    const inv = 1 - anim;
-    const sinkY = -anim * 2.2;
-    vis.group.position.y = sinkY;
-
-    const pulse = reducedMotion ? 1.0 : 0.85 + Math.sin(timeSec * 3.4 + i) * 0.15;
-    vis.bandMat.opacity = 0.28 * inv * pulse;
-    vis.dashMat.opacity = 0.86 * inv;
-    vis.pylonMat.opacity = inv;
-
-    if (!reducedMotion) {
-      vis.dashMesh.rotation.y = timeSec * 0.08 * (i % 2 === 0 ? 1 : -1);
-    }
+    return m;
   }
-}
 
-export interface LandmarkAccentVisual {
-  chapterId: CosmoGulpChapterId;
-  root: THREE.Group;
-  spinGroupA: THREE.Group;
-  spinGroupB: THREE.Group | null;
-  baseOffsetY: number;
-}
+  cheer(ringId: number): void {
+    const m = this.memory.get(ringId);
+    if (m) m.cheer = 1.1;
+  }
 
-export function buildLandmarkAccent(
-  chapterId: CosmoGulpChapterId,
-  landmarkProp: PropInstance | undefined,
-  scene: THREE.Scene,
-  registry: DisposalRegistry
-): LandmarkAccentVisual | null {
-  if (!landmarkProp) return null;
+  /** The rim swells for a moment after a bite. */
+  gulp(ringId: number, strength: number): void {
+    const m = this.memory.get(ringId);
+    if (m) m.bump = Math.min(1, Math.max(m.bump, strength));
+  }
 
-  const root = new THREE.Group();
-  const spinGroupA = new THREE.Group();
-  let spinGroupB: THREE.Group | null = null;
-  const mat = registry.trackMat(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
-  const basicMat = registry.trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
+  eaten(eatenId: number, eaterId: number): void {
+    const m = this.memory.get(eatenId);
+    if (m) { m.gone = 0; m.eatenBy = eaterId; }
+  }
 
-  let baseOffsetY = 6.2;
+  invalidate(): void {
+    this.crewMatrices.userData.live = false;
+    this.crewMatrices.clearUpdateRanges();
+    this.crewMatrices.needsUpdate = true;
+  }
 
-  switch (chapterId) {
-    case 'sunny-toytown': {
-      // Grand Clocktower: rotating brass clock hands + star weathervane!
-      baseOffsetY = 5.4;
-      const clockParts: ColoredPart[] = [
-        {
-          geo: new THREE.CylinderGeometry(0.22, 0.22, 0.14, 8),
-          color: 0xd9a441,
-          matrix: makeTransform(0, 0, 0.02, Math.PI / 2, 0, 0),
-        },
-        // Minute hand.
-        {
-          geo: new THREE.BoxGeometry(0.11, 1.38, 0.08),
-          color: 0x263842,
-          matrix: makeTransform(0, 0.56, 0.07),
-        },
-        // Shorter hour hand angled for unmistakable clock face readability.
-        {
-          geo: new THREE.BoxGeometry(0.14, 0.86, 0.08),
-          color: 0x16242b,
-          matrix: makeTransform(0.26, 0.2, 0.05, 0, 0, -0.95),
-        },
-      ];
-      spinGroupA.position.set(0, 0.15, 1.78);
-      spinGroupA.add(new THREE.Mesh(registry.trackGeo(mergeColoredParts(clockParts)), mat));
-      root.add(spinGroupA);
+  update(rings: readonly AlienRingEntity[], f: HoleFrame): void {
+    this.crowned = false;
+    const { alpha, dt, camera } = f;
+    this.time.value = f.reducedMotion ? 0 : f.time % 3600;
+    const player = rings.find((r) => r.isPlayer);
+    _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 
-      spinGroupB = new THREE.Group();
-      spinGroupB.position.set(0, 3.15, 0);
-      const vaneParts: ColoredPart[] = [
-        { geo: makeStarMeshGeo(0.55, 0.24, 0.14, 5), color: 0xffd24c, matrix: makeTransform(0, 0.4, 0) },
-        { geo: new THREE.CylinderGeometry(0.08, 0.08, 0.65, 6), color: 0xd9a441, matrix: makeTransform(0, 0, 0) },
-      ];
-      spinGroupB.add(new THREE.Mesh(registry.trackGeo(mergeColoredParts(vaneParts)), mat));
-      root.add(spinGroupB);
-      break;
-    }
+    // Biggest first, so where rims cross the smaller hole and then the player stay on top.
+    this.order.length = 0;
+    for (const r of rings) if (this.order.length < MAX_HOLES) this.order.push(r);
+    this.order.sort((a, b) => Number(a.isPlayer) - Number(b.isPlayer) || b.radius - a.radius);
 
-    case 'golden-farmstead': {
-      // Giant Red Barn Windmill: 4 charming wooden & cream canvas sails!
-      baseOffsetY = 5.5;
-      const sailParts: ColoredPart[] = [
-        {
-          geo: new THREE.CylinderGeometry(0.42, 0.48, 0.45, 8),
-          color: 0x7a4a24,
-          matrix: makeTransform(0, 0, 0.1, Math.PI / 2, 0, 0),
-        },
-      ];
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2;
-        const arm = makeTransform(Math.cos(a) * 1.9, Math.sin(a) * 1.9, 0.18, 0, 0, a - Math.PI / 2);
-        sailParts.push({ geo: new THREE.BoxGeometry(0.22, 3.8, 0.14), color: 0x6e4321, matrix: arm });
-        const cloth = makeTransform(Math.cos(a) * 2.15 + Math.sin(a) * 0.48, Math.sin(a) * 2.15 - Math.cos(a) * 0.48, 0.24, 0, 0, a - Math.PI / 2);
-        sailParts.push({ geo: new THREE.BoxGeometry(0.86, 2.75, 0.08), color: 0xfff3d4, matrix: cloth });
+    let n = 0, signs = 0;
+    for (const ring of this.order) {
+      const m = this.remember(ring);
+      const away = ring.respawnTimer > 0 || ring.eliminated;
+      if (!away) {
+        m.gone = -1;
+        m.x = ring.prevX + (ring.x - ring.prevX) * alpha;
+        m.z = ring.prevZ + (ring.z - ring.prevZ) * alpha;
+        m.radius = ring.prevRadius + (ring.radius - ring.prevRadius) * alpha;
+      } else if (m.gone >= 0) {
+        m.gone += dt;
+        const eater = this.memory.get(m.eatenBy);
+        if (eater) {
+          const k = 1 - Math.exp(-dt * 11);
+          m.x += (eater.x - m.x) * k;
+          m.z += (eater.z - m.z) * k;
+        }
       }
-      spinGroupA.position.set(0, 0.4, 2.05);
-      spinGroupA.add(new THREE.Mesh(registry.trackGeo(mergeColoredParts(sailParts)), mat));
-      root.add(spinGroupA);
-      break;
-    }
-
-    case 'coral-boardwalk': {
-      // Giant Pier Ferris Wheel with colorful toy gondolas!
-      baseOffsetY = 4.6;
-      const wheelParts: ColoredPart[] = [];
-      const wheelR = 3.1;
-      const outerRim = new THREE.TorusGeometry(wheelR, 0.16, 6, 24);
-      wheelParts.push({ geo: outerRim, color: 0xfcf5e6 });
-      const innerRim = new THREE.TorusGeometry(wheelR * 0.62, 0.1, 5, 18);
-      wheelParts.push({ geo: innerRim, color: 0x27b0b8 });
-      const gondolaColors = [0xf25c54, 0xffc83d, 0x4cc27c, 0x5288e0, 0xff8a47, 0x27b0b8];
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        wheelParts.push({
-          geo: new THREE.BoxGeometry(0.1, wheelR * 2, 0.1),
-          color: 0xfcf5e6,
-          matrix: makeTransform(0, 0, 0, 0, 0, a),
-        });
-        wheelParts.push({
-          geo: new THREE.CylinderGeometry(0.45, 0.34, 0.56, 6),
-          color: gondolaColors[i],
-          matrix: makeTransform(Math.cos(a) * wheelR, Math.sin(a) * wheelR, 0, 0, 0, 0),
-        });
+      const dive = m.gone >= 0 ? Math.min(1, m.gone / DIVE_SEC) : 0;
+      m.bump = Math.max(0, m.bump - dt * 5);
+      m.cheer = Math.max(0, m.cheer - dt);
+      m.surge += (Number(ring.surgeTimer > 0) - m.surge) * Math.min(1, dt * 8);
+      const slot = ring.id % MAX_HOLES;
+      const r = m.radius * (1 - dive * dive);
+      const onScreen = _frustum.intersectsSphere(_sphere.set(_p.set(m.x, 0, m.z), r * 1.6 + 2));
+      if ((away && (m.gone < 0 || dive >= 1)) || !onScreen) {
+        this.stow(slot);
+        continue;
       }
-      spinGroupA.position.set(0, 1.4, 0);
-      spinGroupA.add(new THREE.Mesh(registry.trackGeo(mergeColoredParts(wheelParts)), mat));
-      root.add(spinGroupA);
-      break;
-    }
 
-    case 'candy-carnival': {
-      // Giant Cake Carousel: spinning scalloped canopy + 5 glowing lit candles!
-      baseOffsetY = 6.2;
-      const crownParts: ColoredPart[] = [];
-      const cone = new THREE.ConeGeometry(2.8, 1.7, 12);
-      crownParts.push({ geo: cone, color: 0xe85a80, matrix: makeTransform(0, 0.85, 0) });
-      const stripeCols = [0xfff0e6, 0xffc745, 0x48bfa9, 0xf25c84];
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        crownParts.push({
-          geo: new THREE.IcosahedronGeometry(0.28, 0),
-          color: stripeCols[i % stripeCols.length],
-          matrix: makeTransform(Math.sin(a) * 2.55, 0.05, Math.cos(a) * 2.55),
-        });
+      const sign = ring.isPlayer || !player ? HOLE_SIGN.PLAYER
+        : ring.level > player.level ? HOLE_SIGN.DANGER : ring.level < player.level ? HOLE_SIGN.EDIBLE : HOLE_SIGN.EVEN;
+      const pulse = f.reducedMotion ? 0 : m.bump * 0.3;
+      const band = Math.max(0.17 + r * 0.085, f.unitsPerPx * 6.5) * (ring.isPlayer ? 1.18 : 1) * (1 + pulse) * (1 - dive);
+      const flash = Math.min(1, ring.boingFlashTimer * 4);
+      const style = RIM_STYLE[ring.ringId] ?? RIM_STYLE['brass-obs'];
+      const vortexDef = getCosmeticById(COSMO_GULP_VORTICES, ring.vortexId ?? 'cosmic-nebula');
+      const levelTier = ring.level >= 8 ? 2 : ring.level >= 5 ? 1 : 0;
+      const feverFlag = ring.feverActive ? 1 : 0;
+      const leaderFlag = ring.id === f.leaderId ? 1 : 0;
+      this.hole[n].set(m.x, m.z, r, 0.5 + r * 1.5);
+      this.rim[n].set(band, sign, flash, 0);
+      this.paint(this.light[n], style.light, style.pattern);
+      this.paint(this.dark[n], style.dark, m.surge);
+      this.paint(this.accent[n], style.accent, ring.id);
+      this.vortex[n].set(VORTEX_STYLE[vortexDef.id] ?? 0, levelTier, feverFlag, leaderFlag);
+      this.paint(this.vortexA[n], vortexDef.secondaryHex, 0);
+      this.paint(this.vortexB[n], vortexDef.accentHex, 0);
+      n++;
+
+      if (dive === 0) {
+        const half = Math.max(f.unitsPerPx * (ring.isPlayer ? 17 : 16), r * 0.2);
+        this.signAt[signs].set(m.x, 0.1, m.z + r + band * 0.9 + half * 0.55, half);
+        this.signIs[signs].set(sign, ring.levelProgress, 0, 1);
+        const cell = fxCellRect(ring.level >= 10 ? FX_CELL.TEN : ring.level);
+        this.signUv[signs++].set(cell.u, cell.v, cell.du, cell.dv);
+        if (ring.shieldTimer > 0) {
+          const blink = ring.shieldTimer < 0.6 && !f.reducedMotion ? 0.55 + 0.45 * Math.sin(f.time * 22) : 1;
+          this.signAt[signs].set(m.x, r * 0.35, m.z, r * 1.32 + band);
+          this.signIs[signs++].set(HOLE_SIGN.BUBBLE, 0, 0, blink);
+        }
       }
-      for (let c = 0; c < 5; c++) {
-        const a = (c / 5) * Math.PI * 2;
-        const cx = Math.sin(a) * 1.45;
-        const cz = Math.cos(a) * 1.45;
-        crownParts.push({
-          geo: new THREE.CylinderGeometry(0.14, 0.14, 0.85, 6),
-          color: c % 2 === 0 ? 0xfff5e8 : 0x48bfa9,
-          matrix: makeTransform(cx, 1.35, cz),
-        });
-        crownParts.push({
-          geo: new THREE.ConeGeometry(0.16, 0.36, 6),
-          color: 0xffd24c,
-          matrix: makeTransform(cx, 1.92, cz),
-        });
-      }
-      spinGroupA.add(new THREE.Mesh(registry.trackGeo(mergeColoredParts(crownParts)), basicMat));
-      root.add(spinGroupA);
-      break;
+      this.poseCrew(ring, m, slot, r, band, dive, f);
     }
+    this.crew.setVisibleAt(MAX_HOLES * 3, this.crowned);
+    for (const l of this.layers) { l.geometry.instanceCount = n; l.visible = n > 0; }
+    this.signs.geometry.instanceCount = signs;
+    this.signs.visible = signs > 0;
+    touch(this.crewMatrices, 0, (MAX_HOLES * 3 + 1) * 16);
+  }
 
-    case 'starlight-metro': {
-      // Orbital Spaceport: twin counter-rotating glowing satellite rings + spire beacon!
-      baseOffsetY = 6.2;
-      const ringAParts: ColoredPart[] = [
-        { geo: new THREE.TorusGeometry(2.7, 0.12, 6, 24), color: 0x38d9cf, matrix: makeTransform(0, 0, 0, Math.PI * 0.42, 0.25, 0) },
-        { geo: new THREE.IcosahedronGeometry(0.32, 0), color: 0xffd659, matrix: makeTransform(2.65, 0.3, 0) },
-      ];
-      spinGroupA.add(new THREE.Mesh(registry.trackGeo(mergeColoredParts(ringAParts)), basicMat));
-      root.add(spinGroupA);
+  private readonly tones = new Map<string, THREE.Vector3>();
+  private paint(out: THREE.Vector4, color: string, w: number): void {
+    let v = this.tones.get(color);
+    if (!v) this.tones.set(color, (v = srgb(color)));
+    out.set(v.x, v.y, v.z, w);
+  }
 
-      spinGroupB = new THREE.Group();
-      const ringBParts: ColoredPart[] = [
-        { geo: new THREE.TorusGeometry(2.15, 0.1, 6, 20), color: 0xff9f38, matrix: makeTransform(0, 0, 0, Math.PI * 0.56, -0.35, 0) },
-        { geo: new THREE.IcosahedronGeometry(0.26, 0), color: 0x5eb8ff, matrix: makeTransform(-2.1, -0.2, 0) },
-      ];
-      spinGroupB.add(new THREE.Mesh(registry.trackGeo(mergeColoredParts(ringBParts)), basicMat));
-      root.add(spinGroupB);
-      break;
+  private stow(slot: number): void {
+    for (const i of [slot, slot + MAX_HOLES, slot + MAX_HOLES * 2]) this.crew.setVisibleAt(i, false);
+  }
+
+  private crowned = false;
+
+  /** Rides outside the far rim, so it can never cover the opening. */
+  private poseCrew(ring: AlienRingEntity, m: HoleMemory, slot: number, r: number, band: number, dive: number, f: HoleFrame): void {
+    const { dt, time, reducedMotion: calm } = f;
+    const cheering = m.cheer > 0 || ring.celebrateTimer > 0;
+    const mood = cheering || ring.feverActive ? 1 : ring.dangerTimer > 0 ? 2 : 0;
+    const look = `${ring.pilotId}/${mood}/${ring.colorHex}`;
+    if (this.dressed.get(slot) !== look) {
+      this.dressed.set(slot, look);
+      const pilotIdx = Math.max(0, PILOT_FACE_ORDER.indexOf(ring.pilotId));
+      this.crew.setGeometryIdAt(slot, this.crewGeo.pilots[pilotIdx * 3 + mood]);
+      this.crew.setColorAt(slot + MAX_HOLES, _c.setHex(ring.colorHex));
+    }
+    const speed = Math.hypot(ring.vx, ring.vz);
+    // Turns towards the way it drives, but never so far that the face is lost.
+    const aim = speed > 0.3 ? THREE.MathUtils.clamp(Math.atan2(ring.vx, Math.max(ring.vz, speed * 0.4)), -1.1, 1.1) : 0;
+    const turn = wrapAngle(aim - m.yaw);
+    m.yaw += turn * (1 - Math.exp(-dt * 9));
+    m.bank += (THREE.MathUtils.clamp(-turn * 0.7 - ring.vx * 0.022, -0.45, 0.45) - m.bank) * (1 - Math.exp(-dt * 8));
+    m.swing += (THREE.MathUtils.clamp(ring.vx * 0.05, -0.42, 0.42) - m.swing) * (1 - Math.exp(-dt * 5));
+
+    m.hop = cheering ? m.hop + dt : 0;
+    // Clamp against m.radius first so live radii satisfy min 0.72..r*0.58 and dive shrinks smoothly to 0.
+    const size = THREE.MathUtils.clamp(0.55 + m.radius * 0.40, 0.72, m.radius * 0.58) * (1 - dive);
+    const leap = cheering ? Math.abs(Math.sin(m.hop * 8.5)) : 0;
+    const squash = cheering && !calm ? 1 + (leap - 0.45) * 0.24 : 1;
+    const bob = calm ? 0 : Math.sin(time * 3.6 + ring.id * 1.9) * 0.045;
+    const spin = cheering && !calm ? Math.min(1, m.hop / 0.6) * Math.PI * 2 : 0;
+    const dizzy = ring.dizzyTimer > 0;
+    const reach = r + band * 1.15 + size * 0.52;
+    const x = m.x + Math.sin(m.swing) * reach, z = m.z - Math.cos(m.swing) * reach;
+    const y = (0.1 + bob + leap * (calm ? 0.25 : 0.75)) * size + 0.05 - dive * r;
+    const wobble = dizzy && !calm ? Math.sin(time * 15) * 0.2 : 0;
+
+    _q.setFromEuler(_e.set(-0.08, m.yaw + spin, m.bank + wobble, 'YXZ'));
+    this.crew.setMatrixAt(slot, _m.compose(_p.set(x, y, z), _q, _s.set(size / squash, size * squash, size / squash)));
+    this.crew.setMatrixAt(slot + MAX_HOLES, _m.compose(_p, _q.setFromEuler(_e.set(0, time * (calm ? 0 : 1.5), m.bank * 1.3 + wobble, 'ZXY')), _s.setScalar(size)));
+    this.crew.setVisibleAt(slot, true);
+    this.crew.setVisibleAt(slot + MAX_HOLES, true);
+    this.crew.setVisibleAt(slot + MAX_HOLES * 2, dizzy);
+    if (dizzy) this.crew.setMatrixAt(slot + MAX_HOLES * 2, _m.compose(_p.setY(y + size * 1.35), _q.setFromEuler(_e.set(0, calm ? 0 : time * 6, 0)), _s.setScalar(size)));
+    if (ring.id === f.leaderId) {
+      this.crowned = true;
+      const crownBob = calm ? 0 : Math.sin(time * 4.2) * size * 0.07;
+      const crownY = y + size * (dizzy ? 1.52 : 1.40) + crownBob;
+      this.crew.setMatrixAt(MAX_HOLES * 3, _m.compose(_p.set(x, crownY, z - size * 0.04), _q.setFromEuler(_e.set(0, m.yaw + spin, m.bank)), _s.setScalar(size * 1.18)));
     }
   }
 
-  root.position.set(landmarkProp.x, landmarkProp.y + baseOffsetY, landmarkProp.z);
-  scene.add(root);
-
-  return {
-    chapterId,
-    root,
-    spinGroupA,
-    spinGroupB,
-    baseOffsetY,
-  };
-}
-
-export function updateLandmarkAccent(
-  accent: LandmarkAccentVisual | null,
-  landmarkProp: PropInstance | undefined,
-  timeSec: number,
-  reducedMotion: boolean
-): void {
-  if (!accent) return;
-  if (!landmarkProp || landmarkProp.state === 'swallowed') {
-    accent.root.visible = false;
-    return;
+  /** Smoothed centre of the player's hole, for effects that should follow it. */
+  positionOf(ringId: number): { x: number; z: number; radius: number } | null {
+    return this.memory.get(ringId) ?? null;
   }
 
-  accent.root.visible = true;
-  const shrink = Math.max(0.05, 1 - landmarkProp.swallowProgress * 0.72);
-  const offsetY = accent.baseOffsetY * landmarkProp.scaleY * shrink;
-  accent.root.position.set(
-    landmarkProp.x,
-    landmarkProp.y + offsetY,
-    landmarkProp.z
-  );
-  accent.root.rotation.set(landmarkProp.tiltX, landmarkProp.yaw, landmarkProp.tiltZ);
-  accent.root.scale.set(
-    landmarkProp.scale * shrink,
-    landmarkProp.scaleY * shrink,
-    landmarkProp.scale * shrink
-  );
-
-  if (reducedMotion) return;
-
-  switch (accent.chapterId) {
-    case 'sunny-toytown':
-      accent.spinGroupA.rotation.z = -timeSec * 0.7;
-      if (accent.spinGroupB) accent.spinGroupB.rotation.y = timeSec * 1.1;
-      break;
-    case 'golden-farmstead':
-      accent.spinGroupA.rotation.z = -timeSec * 0.85;
-      break;
-    case 'coral-boardwalk':
-      accent.spinGroupA.rotation.z = timeSec * 0.45;
-      break;
-    case 'candy-carnival':
-      accent.spinGroupA.rotation.y = timeSec * 0.65;
-      break;
-    case 'starlight-metro':
-      accent.spinGroupA.rotation.y = timeSec * 0.9;
-      if (accent.spinGroupB) accent.spinGroupB.rotation.y = -timeSec * 1.25;
-      break;
+  dispose(): void {
+    this.crew.dispose();
   }
 }

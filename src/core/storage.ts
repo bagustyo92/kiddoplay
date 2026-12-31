@@ -281,9 +281,27 @@ export const COSMO_GULP_TRAIL_IDS: readonly string[] = [
   'confetti-twist',
   'starlight-comet',
 ];
+export const COSMO_GULP_VORTEX_IDS: readonly string[] = [
+  'cosmic-nebula',
+  'solar-flare',
+  'molten-lava',
+  'candy-portal',
+  'cyber-grid',
+  'ocean-abyss',
+];
+export const COSMO_GULP_BURST_IDS: readonly string[] = [
+  'classic-star',
+  'confetti-pop',
+  'pixel-cubes',
+  'bubble-pop',
+  'lightning-zap',
+  'rainbow-nova',
+];
 export const DEFAULT_COSMO_GULP_PILOTS: readonly string[] = ['zib', 'luma'];
 export const DEFAULT_COSMO_GULP_RINGS: readonly string[] = ['brass-obs', 'mint-saucer'];
 export const DEFAULT_COSMO_GULP_TRAILS: readonly string[] = ['teal-ripple', 'solar-spark'];
+export const DEFAULT_COSMO_GULP_VORTICES: readonly string[] = ['cosmic-nebula', 'solar-flare'];
+export const DEFAULT_COSMO_GULP_BURSTS: readonly string[] = ['classic-star', 'confetti-pop'];
 const VALID_COSMO_GULP_DIFFS: readonly CosmoGulpDifficulty[] = ['cozy', 'arcade', 'turbo'];
 
 export const DEFAULT_PIXEL_EFFECT_ID = 'classic';
@@ -652,9 +670,13 @@ export function createDefaultCosmoGulpProgress(): CosmoGulpProgress {
     unlockedPilotIds: [...DEFAULT_COSMO_GULP_PILOTS],
     unlockedRingIds: [...DEFAULT_COSMO_GULP_RINGS],
     unlockedTrailIds: [...DEFAULT_COSMO_GULP_TRAILS],
+    unlockedVortexIds: [...DEFAULT_COSMO_GULP_VORTICES],
+    unlockedBurstIds: [...DEFAULT_COSMO_GULP_BURSTS],
     selectedPilotId: 'zib',
     selectedRingId: 'brass-obs',
     selectedTrailId: 'teal-ripple',
+    selectedVortexId: 'cosmic-nebula',
+    selectedBurstId: 'classic-star',
     selectedDifficulty: 'cozy',
     totalSwallowed: 0,
     bestCombo: 1,
@@ -2087,6 +2109,16 @@ function sanitizeCosmoGulpProgress(raw: unknown): CosmoGulpProgress {
     COSMO_GULP_TRAIL_IDS,
     DEFAULT_COSMO_GULP_TRAILS
   );
+  const unlockedVortexIds = sanitizeCosmeticList(
+    obj.unlockedVortexIds,
+    COSMO_GULP_VORTEX_IDS,
+    DEFAULT_COSMO_GULP_VORTICES
+  );
+  const unlockedBurstIds = sanitizeCosmeticList(
+    obj.unlockedBurstIds,
+    COSMO_GULP_BURST_IDS,
+    DEFAULT_COSMO_GULP_BURSTS
+  );
 
   const selectedPilotId =
     typeof obj.selectedPilotId === 'string' && unlockedPilotIds.includes(obj.selectedPilotId)
@@ -2100,6 +2132,14 @@ function sanitizeCosmoGulpProgress(raw: unknown): CosmoGulpProgress {
     typeof obj.selectedTrailId === 'string' && unlockedTrailIds.includes(obj.selectedTrailId)
       ? obj.selectedTrailId
       : def.selectedTrailId;
+  const selectedVortexId =
+    typeof obj.selectedVortexId === 'string' && unlockedVortexIds.includes(obj.selectedVortexId)
+      ? obj.selectedVortexId
+      : def.selectedVortexId;
+  const selectedBurstId =
+    typeof obj.selectedBurstId === 'string' && unlockedBurstIds.includes(obj.selectedBurstId)
+      ? obj.selectedBurstId
+      : def.selectedBurstId;
   const selectedDifficulty: CosmoGulpDifficulty =
     typeof obj.selectedDifficulty === 'string' &&
     (VALID_COSMO_GULP_DIFFS as readonly string[]).includes(obj.selectedDifficulty)
@@ -2122,9 +2162,13 @@ function sanitizeCosmoGulpProgress(raw: unknown): CosmoGulpProgress {
     unlockedPilotIds,
     unlockedRingIds,
     unlockedTrailIds,
+    unlockedVortexIds,
+    unlockedBurstIds,
     selectedPilotId,
     selectedRingId,
     selectedTrailId,
+    selectedVortexId,
+    selectedBurstId,
     selectedDifficulty,
     totalSwallowed: cleanNonNeg(obj.totalSwallowed),
     bestCombo: Math.max(1, cleanNonNeg(obj.bestCombo)),
@@ -4666,7 +4710,7 @@ export class AppStore {
 
   setCosmoGulpCosmetics(
     profileId: ProfileId,
-    patch: { pilotId?: string; ringId?: string; trailId?: string }
+    patch: { pilotId?: string; ringId?: string; trailId?: string; vortexId?: string; burstId?: string }
   ): void {
     const prev = this.state.profiles[profileId].cosmoGulp;
     const selectedPilotId =
@@ -4681,10 +4725,20 @@ export class AppStore {
       patch.trailId && prev.unlockedTrailIds.includes(patch.trailId)
         ? patch.trailId
         : prev.selectedTrailId;
+    const selectedVortexId =
+      patch.vortexId && prev.unlockedVortexIds.includes(patch.vortexId)
+        ? patch.vortexId
+        : prev.selectedVortexId;
+    const selectedBurstId =
+      patch.burstId && prev.unlockedBurstIds.includes(patch.burstId)
+        ? patch.burstId
+        : prev.selectedBurstId;
     if (
       selectedPilotId === prev.selectedPilotId &&
       selectedRingId === prev.selectedRingId &&
-      selectedTrailId === prev.selectedTrailId
+      selectedTrailId === prev.selectedTrailId &&
+      selectedVortexId === prev.selectedVortexId &&
+      selectedBurstId === prev.selectedBurstId
     ) {
       return;
     }
@@ -4693,12 +4747,14 @@ export class AppStore {
       selectedPilotId,
       selectedRingId,
       selectedTrailId,
+      selectedVortexId,
+      selectedBurstId,
     });
   }
 
   unlockCosmoGulpCosmetic(
     profileId: ProfileId,
-    slot: 'pilot' | 'ring' | 'trail',
+    slot: 'pilot' | 'ring' | 'trail' | 'vortex' | 'burst',
     id: string,
     cost: number
   ): boolean {
@@ -4708,7 +4764,11 @@ export class AppStore {
         ? COSMO_GULP_PILOT_IDS
         : slot === 'ring'
           ? COSMO_GULP_RING_IDS
-          : COSMO_GULP_TRAIL_IDS;
+          : slot === 'trail'
+            ? COSMO_GULP_TRAIL_IDS
+            : slot === 'vortex'
+              ? COSMO_GULP_VORTEX_IDS
+              : COSMO_GULP_BURST_IDS;
     if (!valid.includes(id)) return false;
 
     const currentList =
@@ -4716,13 +4776,19 @@ export class AppStore {
         ? prev.unlockedPilotIds
         : slot === 'ring'
           ? prev.unlockedRingIds
-          : prev.unlockedTrailIds;
+          : slot === 'trail'
+            ? prev.unlockedTrailIds
+            : slot === 'vortex'
+              ? prev.unlockedVortexIds
+              : prev.unlockedBurstIds;
 
     if (currentList.includes(id)) {
       this.setCosmoGulpCosmetics(profileId, {
         pilotId: slot === 'pilot' ? id : undefined,
         ringId: slot === 'ring' ? id : undefined,
         trailId: slot === 'trail' ? id : undefined,
+        vortexId: slot === 'vortex' ? id : undefined,
+        burstId: slot === 'burst' ? id : undefined,
       });
       return true;
     }
@@ -4737,9 +4803,13 @@ export class AppStore {
       unlockedPilotIds: slot === 'pilot' ? nextList : prev.unlockedPilotIds,
       unlockedRingIds: slot === 'ring' ? nextList : prev.unlockedRingIds,
       unlockedTrailIds: slot === 'trail' ? nextList : prev.unlockedTrailIds,
+      unlockedVortexIds: slot === 'vortex' ? nextList : prev.unlockedVortexIds,
+      unlockedBurstIds: slot === 'burst' ? nextList : prev.unlockedBurstIds,
       selectedPilotId: slot === 'pilot' ? id : prev.selectedPilotId,
       selectedRingId: slot === 'ring' ? id : prev.selectedRingId,
       selectedTrailId: slot === 'trail' ? id : prev.selectedTrailId,
+      selectedVortexId: slot === 'vortex' ? id : prev.selectedVortexId,
+      selectedBurstId: slot === 'burst' ? id : prev.selectedBurstId,
     });
     return true;
   }
@@ -4856,6 +4926,8 @@ export class AppStore {
       unlockedPilotIds: [...COSMO_GULP_PILOT_IDS],
       unlockedRingIds: [...COSMO_GULP_RING_IDS],
       unlockedTrailIds: [...COSMO_GULP_TRAIL_IDS],
+      unlockedVortexIds: [...COSMO_GULP_VORTEX_IDS],
+      unlockedBurstIds: [...COSMO_GULP_BURST_IDS],
     });
   }
 

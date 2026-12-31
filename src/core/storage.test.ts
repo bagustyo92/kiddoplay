@@ -1577,6 +1577,16 @@ describe('AppStore', () => {
     expect(store.getProfile('fox').cosmoGulp.unlockedPilotIds).toHaveLength(6);
     expect(store.getProfile('fox').cosmoGulp.unlockedRingIds).toHaveLength(6);
     expect(store.getProfile('fox').cosmoGulp.unlockedTrailIds).toHaveLength(6);
+    expect(store.getProfile('fox').cosmoGulp.unlockedVortexIds).toHaveLength(6);
+    expect(store.getProfile('fox').cosmoGulp.unlockedBurstIds).toHaveLength(6);
+
+    // Unlock and equip Vortex & Burst cosmetics
+    expect(store.getProfile('dino').cosmoGulp.selectedVortexId).toBe('cosmic-nebula');
+    expect(store.getProfile('dino').cosmoGulp.selectedBurstId).toBe('classic-star');
+    expect(store.unlockCosmoGulpCosmetic('dino', 'vortex', 'molten-lava', 120)).toBe(true);
+    expect(store.getProfile('dino').cosmoGulp.selectedVortexId).toBe('molten-lava');
+    expect(store.unlockCosmoGulpCosmetic('dino', 'burst', 'pixel-cubes', 110)).toBe(true);
+    expect(store.getProfile('dino').cosmoGulp.selectedBurstId).toBe('pixel-cubes');
 
     const reloaded = new AppStore(mem);
     expect(reloaded.getState().cosmoGulpSettings).toEqual({
@@ -1584,6 +1594,8 @@ describe('AppStore', () => {
       bgmEnabled: false,
     });
     expect(reloaded.getProfile('dino').cosmoGulp.selectedPilotId).toBe('bloop');
+    expect(reloaded.getProfile('dino').cosmoGulp.selectedVortexId).toBe('molten-lava');
+    expect(reloaded.getProfile('dino').cosmoGulp.selectedBurstId).toBe('pixel-cubes');
     expect(reloaded.getProfile('fox').cosmoGulp.highestUnlockedLevel).toBe(20);
   });
 });

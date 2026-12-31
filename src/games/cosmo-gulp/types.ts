@@ -26,53 +26,168 @@ export type CosmoGulpTrailId =
   | 'ocean-bubbles'
   | 'confetti-twist'
   | 'starlight-comet';
+export type CosmoGulpVortexId =
+  | 'cosmic-nebula'
+  | 'solar-flare'
+  | 'molten-lava'
+  | 'candy-portal'
+  | 'cyber-grid'
+  | 'ocean-abyss';
+export type CosmoGulpBurstId =
+  | 'classic-star'
+  | 'confetti-pop'
+  | 'pixel-cubes'
+  | 'bubble-pop'
+  | 'lightning-zap'
+  | 'rainbow-nova';
 
-/** 28 modular reusable low-poly archetypes pooled once at boot. */
+/** Families keep the asset library organised: one art module per family under `art/`. */
+export type PropFamily =
+  | 'street'
+  | 'nature'
+  | 'toy'
+  | 'figure'
+  | 'vehicle'
+  | 'building'
+  | 'landmark'
+  | 'pickup';
+
+/**
+ * Every object in the city. Each id has one or more geometry variants, so a street of townhouses
+ * is not a row of clones. Specs live in `catalog.ts`, meshes in `art/<family>.ts`.
+ */
 export type PropArchetypeId =
-  // Tier 1 (Micro)
+  // street
   | 'cone'
-  | 'flower'
-  | 'gift-box'
+  | 'hydrant'
   | 'bollard'
-  | 'snack'
-  | 'crystal'
-  | 'toy-ball'
-  // Tier 2 (Small-Mid)
-  | 'fence'
+  | 'mailbox'
+  | 'trash-bin'
+  | 'sign-post'
   | 'bench'
-  | 'lamp'
-  | 'hay-bale'
-  | 'umbrella'
-  | 'gumball'
-  | 'barrel'
-  // Tier 3 (Large)
-  | 'car'
-  | 'tractor'
-  | 'tree'
-  | 'stall'
-  | 'cottage'
-  | 'speed-pad'
+  | 'fence'
+  | 'street-lamp'
+  | 'traffic-light'
+  | 'bus-stop'
+  // nature
+  | 'flower-patch'
+  | 'bush'
+  | 'hedge'
+  | 'tree-round'
+  | 'tree-tall'
+  | 'fountain'
+  // toy
+  | 'toy-ball'
+  | 'gift-box'
+  | 'toy-block'
+  | 'cupcake'
+  | 'picnic-table'
+  | 'balloon-cart'
+  | 'slide'
   | 'pinata'
-  // Tier 4 (Titan)
+  // figure
+  | 'peg-figure'
+  | 'duck'
+  // vehicle
+  | 'scooter'
+  | 'car'
+  | 'taxi'
+  | 'van'
+  | 'ice-cream-van'
+  | 'truck'
+  | 'bus'
+  | 'golden-truck'
+  | 'golden-ufo'
+  // building
+  | 'kiosk'
+  | 'cottage'
+  | 'townhouse'
+  | 'shop'
+  | 'cafe'
   | 'apartment'
-  | 'barn-wing'
-  | 'pier-arcade'
-  | 'monorail'
+  | 'office'
   | 'tower'
-  // Tier 5 (Landmark & Relic)
-  | 'landmark-core'
-  | 'golden-relic';
+  // landmark
+  | 'landmark'
+  // pickup
+  | 'golden-relic'
+  | 'power-magnet'
+  | 'power-turbo'
+  | 'star-crate';
 
 export type PropBehavior =
   | 'static'
   | 'rolling'
   | 'domino'
   | 'pinata'
-  | 'speed-pad'
+  | 'vehicle'
+  | 'loot-convoy'
+  | 'walker'
+  | 'powerup'
   | 'relic'
   | 'landmark';
 
 export type PropPhaseState = 'sleeping' | 'wobbling' | 'swallowing' | 'swallowed';
+
+/** Hole level, shown on every player: 1..10. */
+export type HoleLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+
+export type RivalPersona = 'grazer' | 'racer' | 'hunter' | 'sneak';
+
+/* ---- City plan: produced by `cityLayout.ts`, drawn by `art/ground.ts` ---- */
+
+export type DistrictKind = 'park' | 'plaza' | 'homes' | 'shops' | 'parking' | 'downtown';
+
+/** Axis-aligned rectangle on the ground, centre plus half sizes. */
+export interface GroundRect {
+  x: number;
+  z: number;
+  halfX: number;
+  halfZ: number;
+}
+
+export interface CityBlock extends GroundRect {
+  col: number;
+  row: number;
+  district: DistrictKind;
+}
+
+export type GroundFeatureKind =
+  | 'pond'
+  | 'path'
+  | 'flowerbed'
+  | 'sandpit'
+  | 'plaza-tiles'
+  | 'parking-bay'
+  | 'driveway'
+  | 'playground-mat';
+
+export interface GroundFeature extends GroundRect {
+  kind: GroundFeatureKind;
+  yaw: number;
+}
+
+export interface CityRoad extends GroundRect {
+  /** Direction the lanes run along. */
+  axis: 'x' | 'z';
+}
+
+/** Closed driving loop on the right-hand lane. Points are corners, driven in order. */
+export interface LaneLoop {
+  points: ReadonlyArray<{ x: number; z: number }>;
+}
+
+export interface CityPlan {
+  /** Playable half size: the city spans -half..half on both axes. */
+  half: number;
+  blocks: CityBlock[];
+  roads: CityRoad[];
+  /** Road crossings, for zebra stripes and corner kerbs. */
+  junctions: GroundRect[];
+  features: GroundFeature[];
+  lanes: LaneLoop[];
+  spawn: { x: number; z: number };
+}
 
 export type MidStageEventKind =
   | 'pinata-rain'
@@ -80,11 +195,35 @@ export type MidStageEventKind =
   | 'star-shower'
   | 'crystal-surge';
 
+/** 1 = playing, 2 = city event has fired, 3 = landmark in reach, 4 = Mega Sweep. */
 export type StagePhase = 1 | 2 | 3 | 4;
 
-export type TutorialStepId = 0 | 1 | 2;
+/** 0 drag, 1 eat a car, 2 surge, 3 eat a smaller rival. */
+export type TutorialStepId = 0 | 1 | 2 | 3;
 
-export type CosmeticSlot = 'pilot' | 'ring' | 'trail';
+export type StageGoal =
+  | { kind: 'level'; target: HoleLevel }
+  | { kind: 'collect'; archetype: PropArchetypeId; target: number }
+  | { kind: 'lead'; target: HoleLevel }
+  | { kind: 'landmark' };
+
+export type CosmeticSlot = 'pilot' | 'ring' | 'trail' | 'vortex' | 'burst';
+
+export type RadarTargetKind = 'edible' | 'crown' | 'danger' | 'special';
+
+export interface RadarTarget {
+  kind: RadarTargetKind;
+  x: number;
+  z: number;
+  label?: string;
+}
+
+export interface WorldViewBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
 
 export interface ChapterDef {
   id: CosmoGulpChapterId;
@@ -115,6 +254,7 @@ export interface PartDef {
   star3Score: number;
   rivalCount: number;
   hasLandmark: boolean;
+  goal: StageGoal;
   seed: number;
 }
 
@@ -138,6 +278,8 @@ export interface CosmoGulpMatchConfig {
   pilotId: CosmoGulpPilotId;
   ringId: CosmoGulpRingId;
   trailId: CosmoGulpTrailId;
+  vortexId?: CosmoGulpVortexId;
+  burstId?: CosmoGulpBurstId;
   kidsAssist: boolean;
 }
 
@@ -148,21 +290,27 @@ export interface CosmoGulpInput {
   moveZ: number;
   /** Edge or held trigger for Magnet Surge (manual in Arcade/Turbo) */
   triggerSurge: boolean;
+  /** Optional world-space visible camera bounds for off-camera respawn gating. */
+  viewBounds?: WorldViewBounds;
 }
 
 export interface PropInstance {
   id: number;
   archetype: PropArchetypeId;
   behavior: PropBehavior;
-  zone: 1 | 2 | 3;
-  tier: 1 | 2 | 3 | 4 | 5;
-  /** Minimum ring radius required to swallow */
-  footprint: number;
-  massValue: number;
+  /** Hole level needed to swallow it (copied from the spec, may be lowered by a layout). */
+  level: HoleLevel;
+  /** Radius used for contact, spacing and nudging. */
+  radius: number;
+  xpValue: number;
   scoreValue: number;
   x: number;
   y: number;
   z: number;
+  /** Pose at the previous fixed step. The renderer blends prev -> current. */
+  prevX: number;
+  prevZ: number;
+  prevYaw: number;
   vx: number;
   vz: number;
   yaw: number;
@@ -172,45 +320,46 @@ export interface PropInstance {
   tiltVz: number;
   scale: number;
   scaleY: number;
+  /** Paints vertices marked PAINT.PRIMARY. */
   colorHex: number;
-  accentHex: number;
-  styleVariant: number;
+  /** Paints vertices marked PAINT.ACCENT. Index into ACCENT_PALETTE. */
+  accentIndex: number;
+  /** Any integer >= 0. The renderer uses it modulo the number of geometry variants. */
+  variant: number;
   state: PropPhaseState;
   swallowProgress: number; // 0..1
   swallowedBy: number; // -1 none, 0 player, 1+ rival
   wiggleHint: number; // 0..1
   boingTimer: number;
-  activeSlot: number; // -1 sleeping in static InstancedMesh, 0..31 active lite-physics
-}
-
-export interface GateBarrier {
-  id: string;
-  zoneToUnlock: 2 | 3;
-  requiredTier: number;
-  /** Inner radius boundary that expands outward once opened */
-  ringBoundaryRadius: number;
-  opened: boolean;
-  openAnim: number; // 0 closed -> 1 fully lowered
+  activeSlot: number; // -1 resting, 0.. moving
 }
 
 export interface AlienRingEntity {
-  id: number; // 0 = player, 1..5 = rivals
+  id: number; // 0 = player, 1.. = rivals
   isPlayer: boolean;
   name: string;
+  persona: RivalPersona | null; // null for the player
   pilotId: CosmoGulpPilotId;
   ringId: CosmoGulpRingId;
   trailId: CosmoGulpTrailId;
+  vortexId: CosmoGulpVortexId;
+  burstId: CosmoGulpBurstId;
   colorHex: number;
   accentHex: number;
   x: number;
   z: number;
+  prevX: number;
+  prevZ: number;
   vx: number;
   vz: number;
   facingYaw: number;
   radius: number;
+  prevRadius: number;
   targetRadius: number;
-  mass: number;
-  tier: 1 | 2 | 3 | 4 | 5;
+  level: HoleLevel;
+  xp: number;
+  /** 0..1 towards the next level, 1 at LV 10. */
+  levelProgress: number;
   score: number;
   combo: number; // 1..5 multiplier
   comboCount: number;
@@ -218,12 +367,23 @@ export interface AlienRingEntity {
   bestCombo: number;
   surgeCharge: number; // 0..100
   surgeTimer: number;
-  boostTimer: number;
+  magnetTimer: number;
+  turboTimer: number;
   boingFlashTimer: number;
   dizzyTimer: number;
   celebrateTimer: number;
+  /** > 0 while a bigger rival is dangerously close (drives reactive pilot face). */
+  dangerTimer: number;
+  /** True when combo === 5 and active (Golden Frenzy mode). */
+  feverActive: boolean;
   swallowedCount: number;
-  respawnTimer: number; // >0 only for AI rivals briefly respawning in Rival Scramble
+  rivalsEaten: number;
+  /** > 0 while waiting to come back after being eaten. */
+  respawnTimer: number;
+  /** > 0 while protected after coming back. */
+  shieldTimer: number;
+  /** Rival Scramble only: out for the rest of the match. */
+  eliminated: boolean;
 }
 
 export type CosmoGulpEvent =
@@ -231,23 +391,32 @@ export type CosmoGulpEvent =
       type: 'prop-gulp';
       x: number;
       z: number;
-      tier: number;
+      level: HoleLevel;
       archetype: PropArchetypeId;
       combo: number;
       score: number;
       byPlayer: boolean;
+      ringId: number;
     }
-  | { type: 'prop-boing'; x: number; z: number; byPlayer: boolean }
+  | { type: 'prop-boing'; x: number; z: number; level: number; byPlayer: boolean }
   | { type: 'domino-hit'; x: number; z: number }
   | { type: 'pinata-burst'; x: number; z: number }
   | { type: 'relic-found'; x: number; z: number; count: number }
-  | { type: 'size-up'; tier: number; byPlayer: boolean; x: number; z: number }
-  | { type: 'gate-open'; zone: 2 | 3; radius: number }
+  | { type: 'level-up'; level: HoleLevel; byPlayer: boolean; ringId: number; x: number; z: number }
+  | { type: 'powerup'; kind: 'magnet' | 'turbo' | 'star-crate'; byPlayer: boolean; ringId: number; x: number; z: number }
   | { type: 'mid-event'; kind: MidStageEventKind; x: number; z: number }
   | { type: 'surge-start'; byPlayer: boolean; x: number; z: number }
-  | { type: 'speed-pad'; x: number; z: number; byPlayer: boolean }
   | { type: 'rival-bump'; x: number; z: number; playerWasSmaller: boolean }
-  | { type: 'rival-gulp'; x: number; z: number; byPlayer: boolean }
+  /** One hole ate another. `eaterId` / `eatenId` are ring ids; 0 is the player. */
+  | { type: 'hole-eaten'; eaterId: number; eatenId: number; score: number; x: number; z: number }
+  | { type: 'crown-bounty'; eaterId: number; eatenId: number; bonusCoins: number; score: number; x: number; z: number }
+  | { type: 'fever-change'; active: boolean }
+  | { type: 'convoy-spawn'; kind: 'golden-truck' | 'golden-ufo'; x: number; z: number }
+  | { type: 'convoy-gulp'; kind: 'golden-truck' | 'golden-ufo'; byPlayer: boolean; bonusCoins: number; score: number; x: number; z: number }
+  | { type: 'hole-return'; ringId: number; x: number; z: number }
+  /** A hole that can eat the player came close. Rate limited by the engine. */
+  | { type: 'danger-near'; ringId: number; x: number; z: number }
+  | { type: 'lead-change'; ringId: number }
   | { type: 'landmark-gulp'; x: number; z: number }
   | { type: 'mega-sweep-start' }
   | { type: 'tutorial-step'; step: TutorialStepId }
@@ -262,9 +431,9 @@ export type CosmoGulpEvent =
 
 export interface CosmoGulpState {
   config: CosmoGulpMatchConfig;
-  worldRadius: number;
+  plan: CityPlan;
   elapsed: number;
-  /** Remaining timer seconds (>0 in timed Arcade/Turbo or Rival Scramble; -1 when untimed) */
+  /** Remaining timer seconds; -1 when untimed */
   timeRemaining: number;
   phase: StagePhase;
   megaSweepTimer: number;
@@ -277,26 +446,37 @@ export interface CosmoGulpState {
   won: boolean;
   earnedStars: number;
   coinsEarned: number;
+  /** Mid-match bonus coins from Crown Bounties, Golden Convoys, and Fever bites. */
+  bonusCoins: number;
   relicsFound: number;
   relicsTotal: number;
-  totalSwallowableProps: number;
   swallowedProps: number;
   landmarkSwallowed: boolean;
-  /** Target swallowed count for parts without a landmark */
-  goalPropCount: number;
+  goal: StageGoal;
+  /** 0..1 */
+  goalProgress: number;
   star2Score: number;
   star3Score: number;
   rings: AlienRingEntity[];
-  gates: GateBarrier[];
+  /** Ring ids sorted best first, updated by the engine a few times per second. */
+  ranking: number[];
+  /** Off-screen radar points of interest (edible cluster, #1 crown, nearby danger, UFO/landmark). */
+  radarTargets: RadarTarget[];
   props: PropInstance[];
+  /** Props moving this step: vehicles, walkers, wobbling and falling things. */
   activePropIds: number[];
-  /** Monotonic version incremented whenever static props change visibility/transforms */
-  staticPropsDirty: boolean;
-  events: CosmoGulpEvent[];
+  /**
+   * Resting props whose pose or visibility changed since the renderer last read this list.
+   * The engine appends, the renderer applies them, then the view calls `engine.clearDirtyProps()`.
+   */
+  dirtyPropIds: number[];
 }
 
 export const MAX_COSMO_GULP_STARS = 70;
 export const TOTAL_COSMO_GULP_LEVELS = 20;
 export const TOTAL_COSMO_GULP_CHAPTERS = 5;
 export const MAX_ACTIVE_PHYSICS_PROPS = 32;
+export const MAX_MOVING_PROPS = 88;
+export const FIXED_STEP_SEC = 1 / 60;
+export const MAX_HOLE_LEVEL = 10;
 export const TUTORIAL_REWARD_COINS = 100;

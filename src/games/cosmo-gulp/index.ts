@@ -5,10 +5,12 @@ import { mountCosmoGulpPlayView, type CosmoGulpPlayHandle } from './CosmoGulpPla
 import { renderCosmoGulpCardArtSvg } from './icons';
 import {
   MAX_COSMO_GULP_STARS,
+  type CosmoGulpBurstId,
   type CosmoGulpMatchConfig,
   type CosmoGulpPilotId,
   type CosmoGulpRingId,
   type CosmoGulpTrailId,
+  type CosmoGulpVortexId,
 } from './types';
 
 function makeTutorialConfig(profileId: MiniGameContext['profileId']): CosmoGulpMatchConfig {
@@ -23,6 +25,8 @@ function makeTutorialConfig(profileId: MiniGameContext['profileId']): CosmoGulpM
     pilotId: progress.selectedPilotId as CosmoGulpPilotId,
     ringId: progress.selectedRingId as CosmoGulpRingId,
     trailId: progress.selectedTrailId as CosmoGulpTrailId,
+    vortexId: progress.selectedVortexId as CosmoGulpVortexId,
+    burstId: progress.selectedBurstId as CosmoGulpBurstId,
     kidsAssist: true,
   };
 }

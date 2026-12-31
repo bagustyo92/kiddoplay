@@ -1,23 +1,29 @@
 import { appStore } from '../../core/storage';
 import type { ProfileId } from '../../core/types';
 import {
+  COSMO_GULP_BURSTS,
   COSMO_GULP_PILOTS,
   COSMO_GULP_RINGS,
   COSMO_GULP_TRAILS,
+  COSMO_GULP_VORTICES,
   getCosmeticById,
 } from './catalog';
 import {
   CG_ICONS,
+  renderBurstPreviewSvg,
   renderPilotPortraitSvg,
   renderRingPreviewSvg,
   renderTrailPreviewSvg,
+  renderVortexPreviewSvg,
 } from './icons';
 import type {
   CosmeticItemDef,
   CosmeticSlot,
+  CosmoGulpBurstId,
   CosmoGulpPilotId,
   CosmoGulpRingId,
   CosmoGulpTrailId,
+  CosmoGulpVortexId,
 } from './types';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex="0"]';
@@ -75,6 +81,8 @@ const TABS: readonly { slot: CosmeticSlot; label: string }[] = [
   { slot: 'pilot', label: 'Pilots' },
   { slot: 'ring', label: 'Rings' },
   { slot: 'trail', label: 'Trails' },
+  { slot: 'vortex', label: 'Vortex' },
+  { slot: 'burst', label: 'Bursts' },
 ];
 
 export function openHangarModal(opts: HangarModalOptions): () => void {
@@ -113,6 +121,14 @@ export function openHangarModal(opts: HangarModalOptions): () => void {
         <div class="cg-loadout-chip">
           <span class="cg-loadout-art" data-el="eq-trail-art"></span>
           <span class="cg-loadout-name" data-el="eq-trail-name"></span>
+        </div>
+        <div class="cg-loadout-chip">
+          <span class="cg-loadout-art" data-el="eq-vortex-art"></span>
+          <span class="cg-loadout-name" data-el="eq-vortex-name"></span>
+        </div>
+        <div class="cg-loadout-chip">
+          <span class="cg-loadout-art" data-el="eq-burst-art"></span>
+          <span class="cg-loadout-name" data-el="eq-burst-name"></span>
         </div>
       </div>
 
@@ -158,18 +174,44 @@ export function openHangarModal(opts: HangarModalOptions): () => void {
   const eqRingName = backdrop.querySelector<HTMLElement>('[data-el="eq-ring-name"]')!;
   const eqTrailArt = backdrop.querySelector<HTMLElement>('[data-el="eq-trail-art"]')!;
   const eqTrailName = backdrop.querySelector<HTMLElement>('[data-el="eq-trail-name"]')!;
+  const eqVortexArt = backdrop.querySelector<HTMLElement>('[data-el="eq-vortex-art"]')!;
+  const eqVortexName = backdrop.querySelector<HTMLElement>('[data-el="eq-vortex-name"]')!;
+  const eqBurstArt = backdrop.querySelector<HTMLElement>('[data-el="eq-burst-art"]')!;
+  const eqBurstName = backdrop.querySelector<HTMLElement>('[data-el="eq-burst-name"]')!;
   const grid = backdrop.querySelector<HTMLElement>('[data-el="grid"]')!;
 
   const getItemsForSlot = (slot: CosmeticSlot): readonly CosmeticItemDef[] => {
     if (slot === 'pilot') return COSMO_GULP_PILOTS;
     if (slot === 'ring') return COSMO_GULP_RINGS;
-    return COSMO_GULP_TRAILS;
+    if (slot === 'trail') return COSMO_GULP_TRAILS;
+    if (slot === 'vortex') return COSMO_GULP_VORTICES;
+    return COSMO_GULP_BURSTS;
   };
 
   const renderItemArt = (slot: CosmeticSlot, id: string): string => {
     if (slot === 'pilot') return renderPilotPortraitSvg(id as CosmoGulpPilotId);
     if (slot === 'ring') return renderRingPreviewSvg(id as CosmoGulpRingId);
-    return renderTrailPreviewSvg(id as CosmoGulpTrailId);
+    if (slot === 'trail') return renderTrailPreviewSvg(id as CosmoGulpTrailId);
+    if (slot === 'vortex') return renderVortexPreviewSvg(id as CosmoGulpVortexId);
+    return renderBurstPreviewSvg(id as CosmoGulpBurstId);
+  };
+
+  const getOwnedIds = (slot: CosmeticSlot): readonly string[] => {
+    const progress = appStore.getProfile(profileId).cosmoGulp;
+    if (slot === 'pilot') return progress.unlockedPilotIds;
+    if (slot === 'ring') return progress.unlockedRingIds;
+    if (slot === 'trail') return progress.unlockedTrailIds;
+    if (slot === 'vortex') return progress.unlockedVortexIds;
+    return progress.unlockedBurstIds;
+  };
+
+  const getSelectedId = (slot: CosmeticSlot): string => {
+    const progress = appStore.getProfile(profileId).cosmoGulp;
+    if (slot === 'pilot') return progress.selectedPilotId;
+    if (slot === 'ring') return progress.selectedRingId;
+    if (slot === 'trail') return progress.selectedTrailId;
+    if (slot === 'vortex') return progress.selectedVortexId;
+    return progress.selectedBurstId;
   };
 
   const sync = (restoreItemId?: string) => {
@@ -180,12 +222,18 @@ export function openHangarModal(opts: HangarModalOptions): () => void {
     const eqPilot = getCosmeticById(COSMO_GULP_PILOTS, progress.selectedPilotId);
     const eqRing = getCosmeticById(COSMO_GULP_RINGS, progress.selectedRingId);
     const eqTrail = getCosmeticById(COSMO_GULP_TRAILS, progress.selectedTrailId);
+    const eqVortex = getCosmeticById(COSMO_GULP_VORTICES, progress.selectedVortexId);
+    const eqBurst = getCosmeticById(COSMO_GULP_BURSTS, progress.selectedBurstId);
     eqPilotArt.innerHTML = renderPilotPortraitSvg(eqPilot.id);
     eqPilotName.textContent = eqPilot.name;
     eqRingArt.innerHTML = renderRingPreviewSvg(eqRing.id);
     eqRingName.textContent = eqRing.name;
     eqTrailArt.innerHTML = renderTrailPreviewSvg(eqTrail.id);
     eqTrailName.textContent = eqTrail.name;
+    eqVortexArt.innerHTML = renderVortexPreviewSvg(eqVortex.id);
+    eqVortexName.textContent = eqVortex.name;
+    eqBurstArt.innerHTML = renderBurstPreviewSvg(eqBurst.id);
+    eqBurstName.textContent = eqBurst.name;
 
     backdrop.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((tabBtn) => {
       const selected = tabBtn.dataset.tab === activeTab;
@@ -196,18 +244,8 @@ export function openHangarModal(opts: HangarModalOptions): () => void {
     grid.id = `cg-panel-${activeTab}`;
     grid.setAttribute('aria-labelledby', `cg-tab-${activeTab}`);
 
-    const ownedIds =
-      activeTab === 'pilot'
-        ? progress.unlockedPilotIds
-        : activeTab === 'ring'
-          ? progress.unlockedRingIds
-          : progress.unlockedTrailIds;
-    const selectedId =
-      activeTab === 'pilot'
-        ? progress.selectedPilotId
-        : activeTab === 'ring'
-          ? progress.selectedRingId
-          : progress.selectedTrailId;
+    const ownedIds = getOwnedIds(activeTab);
+    const selectedId = getSelectedId(activeTab);
 
     const items = getItemsForSlot(activeTab);
     grid.innerHTML = items
@@ -311,19 +349,15 @@ export function openHangarModal(opts: HangarModalOptions): () => void {
     const item = getItemsForSlot(activeTab).find((entry) => entry.id === itemId);
     if (!item) return;
 
-    const progress = appStore.getProfile(profileId).cosmoGulp;
-    const ownedIds =
-      activeTab === 'pilot'
-        ? progress.unlockedPilotIds
-        : activeTab === 'ring'
-          ? progress.unlockedRingIds
-          : progress.unlockedTrailIds;
+    const ownedIds = getOwnedIds(activeTab);
 
     if (ownedIds.includes(itemId)) {
       appStore.setCosmoGulpCosmetics(profileId, {
         pilotId: activeTab === 'pilot' ? itemId : undefined,
         ringId: activeTab === 'ring' ? itemId : undefined,
         trailId: activeTab === 'trail' ? itemId : undefined,
+        vortexId: activeTab === 'vortex' ? itemId : undefined,
+        burstId: activeTab === 'burst' ? itemId : undefined,
       });
       onTap?.();
       sync(itemId);
