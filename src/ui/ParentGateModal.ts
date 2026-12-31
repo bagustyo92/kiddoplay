@@ -1,3 +1,4 @@
+import { analytics } from '../core/analytics';
 import { appStore } from '../core/storage';
 import type { ProfileId } from '../core/types';
 import { createControlCenter } from './parent/controlCenter';
@@ -69,6 +70,7 @@ export function openParentGateModal(options: ParentGateOptions): () => void {
   };
 
   const openCenter = () => {
+    analytics.trackParentGate('unlocked', options.activeGameId ?? null);
     const center = createControlCenter({
       childId: options.profileId ?? appStore.getState().activeProfileId ?? 'dino',
       gameId: options.activeGameId ?? null,
@@ -79,12 +81,17 @@ export function openParentGateModal(options: ParentGateOptions): () => void {
     show(center.node);
   };
 
+  const onFailGate = () => {
+    analytics.trackParentGate('failed', options.activeGameId ?? null);
+    close();
+  };
+
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) close();
   });
   window.addEventListener('keydown', onKeyDown, true);
   document.body.appendChild(overlay);
-  show(createGate(openCenter, close));
+  show(createGate(openCenter, close, onFailGate));
 
   return close;
 }

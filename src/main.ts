@@ -1,3 +1,5 @@
+import { analytics } from './core/analytics';
+import type { GameLaunchSource } from './core/analytics/types';
 import { audioManager } from './core/audio';
 import { pwaUpdater } from './core/pwaUpdater';
 import { MINI_GAMES } from './core/registry';
@@ -24,6 +26,11 @@ import './styles/main.css';
 import { mountHubView } from './ui/HubView';
 import { openParentGateModal } from './ui/ParentGateModal';
 import { mountProfilePicker } from './ui/ProfilePicker';
+
+// Initialize offline-first GA4 analytics (lazy-loaded only when online on allowed host).
+// Runs before the updater so an update applied by the last reload is recorded.
+analytics.init();
+analytics.observePwaUpdates(pwaUpdater);
 
 // Register offline Service Worker in prompt mode so updates never force surprise reloads
 pwaUpdater.init();
@@ -54,7 +61,10 @@ let activeGameHandle: MiniGameHandle | null = null;
 let activeGameId: string | null = null;
 let closeParentGate: (() => void) | null = null;
 
-function clearCurrentView(): void {
+function clearCurrentView(exitReason: 'hub' | 'switch' = 'hub'): void {
+  if (activeGameId) {
+    analytics.endGameSession(exitReason);
+  }
   activeGameHandle?.unmount();
   activeGameHandle = null;
   activeGameId = null;
@@ -65,6 +75,8 @@ function clearCurrentView(): void {
 
 function openParentSettings(): void {
   closeParentGate?.();
+  analytics.pauseGameSession();
+  analytics.trackParentGate('open', activeGameId);
   closeParentGate = openParentGateModal({
     profileId: appStore.getState().activeProfileId,
     activeGameId,
@@ -89,17 +101,19 @@ function openParentSettings(): void {
     allDiscoveryCosmeticIds: ALL_DISCOVERY_COSMETIC_IDS,
     onClose: () => {
       closeParentGate = null;
+      analytics.resumeGameSession();
       activeGameHandle?.refresh?.();
     },
   });
 }
 
 function showProfilePicker(): void {
-  clearCurrentView();
+  clearCurrentView('hub');
   cleanupView = mountProfilePicker({
     container: root!,
     onSelectProfile: (profileId) => {
       appStore.setActiveProfile(profileId);
+      analytics.trackProfileSelect(profileId);
       showHub(profileId);
     },
     onOpenParentGate: openParentSettings,
@@ -107,22 +121,27 @@ function showProfilePicker(): void {
 }
 
 function showHub(profileId: ProfileId): void {
-  clearCurrentView();
+  clearCurrentView('hub');
   cleanupView = mountHubView({
     container: root!,
     profileId,
     games: MINI_GAMES,
-    onLaunchGame: (game) => launchGame(profileId, game),
+    onLaunchGame: (game, fromSource) => launchGame(profileId, game, fromSource),
     onSwitchProfile: () => showProfilePicker(),
     onOpenParentGate: openParentSettings,
   });
 }
 
-function launchGame(profileId: ProfileId, game: MiniGameDefinition): void {
-  clearCurrentView();
+function launchGame(
+  profileId: ProfileId,
+  game: MiniGameDefinition,
+  fromSource: GameLaunchSource = 'hub'
+): void {
+  clearCurrentView('switch');
   activeGameId = game.id;
   root!.dataset.surface = 'game';
   appStore.markGameSeen(profileId, game.id);
+  analytics.startGameSession(game.id, profileId, fromSource);
   activeGameHandle = game.mount({
     container: root!,
     profileId,
