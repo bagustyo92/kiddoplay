@@ -232,16 +232,17 @@
   box-shadow: 0 8px 0 var(--kp-wall-shade);
 }
 
-/* Profile picker: a wall, a floor, the shelf with the three toys, and the update bar */
+/* Profile picker: a wall, a floor, and the shelf with the three toys */
 .kp-picker {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .kp-wall {
   position: relative;
   display: grid;
   min-height: 0;
-  padding: 0 calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
+  padding: 0 calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom))
+    calc(16px + var(--safe-left));
   overflow: hidden auto;
 }
 
@@ -282,16 +283,16 @@
   --over: clamp(10px, 3vw, 44px);
   --plank: 62px;
   --kp-focus: var(--kp-ink);
-  --toy: min(26vw, 100dvh - 320px, 360px);
+  --toy: min(27vw, 100dvh - 260px, 380px);
 
   position: relative;
   isolation: isolate;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  align-self: center;
+  align-self: start;
   justify-self: center;
   width: min(100% - var(--over) * 2, 1040px);
-  margin: 0;
+  margin: auto 0;
   padding: 0;
   list-style: none;
 }
@@ -372,102 +373,79 @@
   height: 60px;
 }
 
-/* Front-page PWA update bar */
-.kp-update-bar {
+/* Top-bar PWA update button & floating status pill */
+.kp-ctl-update {
   position: relative;
-  z-index: 3;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px 14px;
-  padding: 10px calc(14px + var(--safe-right)) calc(12px + var(--safe-bottom))
-    calc(14px + var(--safe-left));
-  border-top: 2px solid var(--kp-wall-shade);
-  background: var(--kp-page);
 }
 
-.kp-update-btn {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 8px 16px;
-  border: 2px solid var(--kp-line);
-  border-radius: 14px;
-  background: var(--kp-surface);
-  color: var(--kp-ink);
-  font-size: 0.95rem;
-  font-weight: 700;
-  line-height: 1.1;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: 0 3px 0 var(--kp-line);
-  transition: background-color 0.14s ease, transform 0.08s ease, box-shadow 0.08s ease;
-}
-
-.kp-update-btn:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 0 0 var(--kp-line);
-}
-
-.kp-update-btn:disabled {
+.kp-ctl-update:disabled {
   cursor: not-allowed;
   opacity: 0.78;
   transform: none;
   box-shadow: 0 2px 0 var(--kp-line);
 }
 
-.kp-update-btn:focus-visible {
-  outline: 3px solid var(--kp-focus);
-  outline-offset: 2px;
-}
-
-.kp-update-bar[data-status='available'] .kp-update-btn {
+.kp-ctl-update[data-status='available'] {
   border-color: #8a5a00;
   background: var(--kp-accent);
   color: var(--kp-on-accent);
   box-shadow: 0 3px 0 #8a5a00;
 }
 
-.kp-update-bar[data-status='available'] .kp-update-btn:active:not(:disabled) {
+.kp-ctl-update[data-status='available']:active:not(:disabled) {
   box-shadow: 0 0 0 #8a5a00;
 }
 
-:root[data-theme='dark'] .kp-update-bar[data-status='available'] .kp-update-btn {
+:root[data-theme='dark'] .kp-ctl-update[data-status='available'] {
   border-color: #b98a2c;
   box-shadow: 0 3px 0 #b98a2c;
 }
 
-:root[data-theme='dark'] .kp-update-bar[data-status='available'] .kp-update-btn:active:not(:disabled) {
+:root[data-theme='dark'] .kp-ctl-update[data-status='available']:active:not(:disabled) {
   box-shadow: 0 0 0 #b98a2c;
 }
 
-.kp-update-icon {
-  display: inline-flex;
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
-
-.kp-update-icon.is-spinning svg {
+.kp-ctl-update .kp-ctl-icon.is-spinning svg {
   animation: kpSpin 0.9s linear infinite;
 }
 
-.kp-update-meta {
+.kp-ctl-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--kp-page);
+  border-radius: 50%;
+  background: var(--kp-coral);
+}
+
+.kp-update-toast {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--kp-muted);
-  font-size: 0.92rem;
-  font-weight: 600;
-  line-height: 1.25;
+  max-width: calc(100% - 28px);
+  padding: 7px 14px;
+  transform: translateX(-50%);
+  border: 2px solid var(--kp-line);
+  border-radius: 999px;
+  background: var(--kp-surface);
+  color: var(--kp-ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.2;
   text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  animation: kpParcel 0.24s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+.kp-update-toast:active {
+  transform: translateX(-50%) translateY(2px);
 }
 
 .kp-update-status {
@@ -478,39 +456,27 @@
 .kp-update-badge-icon {
   display: inline-flex;
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
-.kp-update-meta[data-status='checking'],
-.kp-update-meta[data-status='updating'],
-.kp-update-meta[data-status='available'] {
-  color: var(--kp-ink);
+.kp-update-toast[data-status='available'] {
+  border-color: #8a5a00;
+  background: var(--kp-accent);
+  color: var(--kp-on-accent);
 }
 
-.kp-update-meta[data-status='available'],
-.kp-update-meta[data-status='updating'] {
-  font-weight: 700;
-}
-
-.kp-update-meta[data-status='updated'] {
-  padding: 6px 12px;
-  border: 2px solid var(--kp-primary);
-  border-radius: 10px;
+.kp-update-toast[data-status='updated'],
+.kp-update-toast[data-status='latest'] {
+  border-color: var(--kp-primary);
   background: var(--kp-primary);
   color: var(--kp-on-primary);
-  font-weight: 700;
 }
 
-.kp-update-meta[data-status='latest'] {
-  color: var(--kp-primary);
-  font-weight: 700;
-}
-
-.kp-update-meta[data-status='offline'],
-.kp-update-meta[data-status='error'] {
+.kp-update-toast[data-status='offline'],
+.kp-update-toast[data-status='error'] {
+  border-color: var(--kp-off);
   color: var(--kp-off);
-  font-weight: 600;
 }
 
 /* Hub frame. Portrait: the dock is the bottom plank, near the thumbs. */
@@ -1047,7 +1013,7 @@
     --cols: 1;
     --over: 0px;
     --plank: 54px;
-    --toy: min(44vw, (100dvh - 340px) / 3, 280px);
+    --toy: min(44vw, (100dvh - 300px) / 3, 280px);
 
     grid-template-columns: 1fr;
     row-gap: 14px;
@@ -1102,23 +1068,38 @@
     margin: 10px 0 6px;
     font-size: 1.05rem;
   }
+}
 
-  .kp-update-bar {
-    padding-top: 6px;
-    padding-bottom: calc(6px + var(--safe-bottom));
-    gap: 6px 12px;
+/* Narrow phones: fit the brand and all 4 picker topbar controls on one crisp row (44px min targets). */
+@media (max-width: 430px) {
+  .kp-picker .kp-ctl {
+    width: 44px;
+    height: 44px;
+  }
+
+  .kp-picker .kp-ctl-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .kp-picker .kp-controls {
+    gap: 8px;
+  }
+
+  .kp-picker .kp-brand-mark {
+    width: 36px;
   }
 }
 
-/* Smallest phones: the four top bar items only fit at the 44px minimum. */
+/* Smallest phones: keep every topbar control comfortably inside 320px-359px screens. */
 @media (max-width: 359.98px) {
   .kp-ctl {
-    width: 46px;
-    height: 46px;
+    width: 44px;
+    height: 44px;
   }
 
   .kp-controls {
-    gap: 8px;
+    gap: 6px;
   }
 
   .kp-brand {
@@ -1127,36 +1108,21 @@
   }
 
   .kp-brand-mark {
-    width: 34px;
-  }
-
-  .kp-update-bar {
-    padding-right: calc(10px + var(--safe-right));
-    padding-left: calc(10px + var(--safe-left));
-  }
-
-  .kp-update-btn {
-    padding: 8px 12px;
-    font-size: 0.9rem;
-  }
-
-  .kp-update-meta {
-    font-size: 0.86rem;
+    width: 32px;
   }
 }
 
 @media (hover: hover) {
-  .kp-ctl:hover,
-  .kp-dock-btn:not([aria-current]):hover,
-  .kp-update-btn:not(:disabled):hover {
+  .kp-ctl:hover:not(:disabled),
+  .kp-dock-btn:not([aria-current]):hover {
     background: var(--kp-hover);
   }
 
-  .kp-update-bar[data-status='available'] .kp-update-btn:not(:disabled):hover {
+  .kp-ctl-update[data-status='available']:hover:not(:disabled) {
     background: #ffc847;
   }
 
-  :root[data-theme='dark'] .kp-update-bar[data-status='available'] .kp-update-btn:not(:disabled):hover {
+  :root[data-theme='dark'] .kp-ctl-update[data-status='available']:hover:not(:disabled) {
     background: #ffd670;
   }
 
@@ -1179,7 +1145,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kp-update-icon.is-spinning svg {
+  .kp-ctl-update .kp-ctl-icon.is-spinning svg {
     animation: none;
   }
 }

@@ -87,6 +87,21 @@ body,
     BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
+/* iOS standalone PWAs can report 100dvh shorter than the full screen height.
+   Pinning #app to the viewport edges keeps every screen flush with zero bottom gap. */
+@media (display-mode: standalone) {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  #app {
+    position: fixed;
+    inset: 0;
+  }
+}
+
 button {
   font: inherit;
   border: none;

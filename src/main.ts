@@ -26,6 +26,10 @@ import './styles/main.css';
 import { mountHubView } from './ui/HubView';
 import { openParentGateModal } from './ui/ParentGateModal';
 import { mountProfilePicker } from './ui/ProfilePicker';
+import { initTheme } from './ui/theme';
+
+// Follow OS light/dark color-scheme automatically on launch and live changes.
+initTheme();
 
 // Initialize offline-first GA4 analytics (lazy-loaded only when online on allowed host).
 // Runs before the updater so an update applied by the last reload is recorded.

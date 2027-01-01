@@ -15,6 +15,9 @@ function getPackageVersion(): string {
 }
 
 function getAppVersion(): string {
+  if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME?.trim()) {
+    return process.env.GITHUB_REF_NAME.trim().replace(/^v/i, '');
+  }
   try {
     const tag = execSync('git describe --tags --abbrev=0', {
       encoding: 'utf8',

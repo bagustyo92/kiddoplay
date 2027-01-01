@@ -94,4 +94,5 @@ export interface PanelView {
   node: HTMLElement;
   heading: HTMLElement;
   sync: (ctx: PanelContext) => void;
+  destroy?: () => void;
 }
