@@ -23,10 +23,11 @@ const soundIcon = (muted: boolean) => (muted ? KIDS_ICONS.soundOff : KIDS_ICONS.
 const soundLabel = (muted: boolean) => (muted ? 'Turn sound on' : 'Turn sound off');
 
 /** Theme, sound and parent buttons, shared by the top bar of the picker and the hub. */
-export function renderShellControls(): string {
+export function renderShellControls(leadingControls = ''): string {
   const { muted } = appStore.getState().audio;
   return `
     <div class="kp-controls">
+      ${leadingControls}
       <button class="kp-ctl" type="button" data-ctl="theme" aria-label="${themeLabel()}">
         <span class="kp-ctl-icon">${themeIcon()}</span>
       </button>
@@ -115,16 +116,18 @@ const UPDATE_ALERT_ICON = `<svg viewBox="0 0 32 32" aria-hidden="true">
   <circle cx="16" cy="21.8" r="1.9" fill="currentColor"/>
 </svg>`;
 
-function getUpdateButtonText(status: PwaUpdateState['status']): string {
+const UPDATE_TOAST_AUTOHIDE_MS = 4500;
+
+function getUpdateButtonLabel(status: PwaUpdateState['status'], versionLabel: string): string {
   switch (status) {
     case 'checking':
-      return 'Checking...';
+      return 'Checking for updates';
     case 'available':
-      return 'Update available';
+      return 'Update available, tap to update';
     case 'updating':
-      return 'Updating...';
+      return 'Updating app';
     default:
-      return 'Check for update';
+      return `Check for update (${versionLabel})`;
   }
 }
 
@@ -133,6 +136,20 @@ export function mountProfilePicker({
   onSelectProfile,
   onOpenParentGate,
 }: ProfilePickerOptions): () => void {
+  const updateControlMarkup = `
+    <button
+      class="kp-ctl kp-ctl-update"
+      type="button"
+      data-act="check-update"
+      data-status="idle"
+      aria-label="Check for update"
+      title="Check for update"
+    >
+      <span class="kp-ctl-icon" data-update-icon>${UPDATE_REFRESH_ICON}</span>
+      <span class="kp-ctl-dot" data-update-dot hidden aria-hidden="true"></span>
+    </button>
+  `;
+
   container.innerHTML = `
     <div class="kp-screen kp-picker">
       <header class="kp-topbar">
@@ -140,11 +157,23 @@ export function mountProfilePicker({
           <span class="kp-brand-mark">${BRAND_MARK}</span>
           <span>KiddoPlay</span>
         </h1>
-        ${renderShellControls()}
+        ${renderShellControls(updateControlMarkup)}
       </header>
 
       <main class="kp-wall">
         <span class="kp-daylight" aria-hidden="true"></span>
+        <button
+          class="kp-update-toast"
+          type="button"
+          role="status"
+          aria-live="polite"
+          data-update-toast
+          data-status="idle"
+          hidden
+        >
+          <span class="kp-update-badge-icon" data-update-status-icon hidden></span>
+          <span class="kp-update-status" data-update-status></span>
+        </button>
         <ul class="kp-toyshelf" role="list">
           ${PROFILES.map(
             (profile) => `
@@ -162,43 +191,43 @@ export function mountProfilePicker({
           ).join('')}
         </ul>
       </main>
-
-      <footer class="kp-update-bar" data-update-bar data-status="idle">
-        <button class="kp-update-btn" type="button" data-act="check-update">
-          <span class="kp-update-icon" data-update-icon>${UPDATE_REFRESH_ICON}</span>
-          <span class="kp-update-label" data-update-label>Check for update</span>
-        </button>
-        <div class="kp-update-meta" role="status" aria-live="polite" data-update-meta data-status="idle">
-          <span class="kp-update-badge-icon" data-update-status-icon hidden></span>
-          <span class="kp-update-status" data-update-status></span>
-        </div>
-      </footer>
     </div>
   `;
 
   const toys = container.querySelectorAll<HTMLButtonElement>('.kp-toy');
-  const updateBar = container.querySelector<HTMLElement>('[data-update-bar]')!;
   const updateBtn = container.querySelector<HTMLButtonElement>('[data-act="check-update"]')!;
   const updateIconEl = container.querySelector<HTMLElement>('[data-update-icon]')!;
-  const updateLabelEl = container.querySelector<HTMLElement>('[data-update-label]')!;
-  const updateMetaEl = container.querySelector<HTMLElement>('[data-update-meta]')!;
+  const updateDotEl = container.querySelector<HTMLElement>('[data-update-dot]')!;
+  const updateToastEl = container.querySelector<HTMLButtonElement>('[data-update-toast]')!;
   const updateStatusIconEl = container.querySelector<HTMLElement>('[data-update-status-icon]')!;
   const updateStatusEl = container.querySelector<HTMLElement>('[data-update-status]')!;
 
   let currentBtnIcon: 'refresh' | 'download' = 'refresh';
   let currentStatusIcon: 'none' | 'check' | 'alert' = 'none';
+  let hideToastTimer: number | null = null;
+  let lastStatus: PwaUpdateState['status'] = 'idle';
+
+  const clearHideToastTimer = () => {
+    if (hideToastTimer !== null) {
+      window.clearTimeout(hideToastTimer);
+      hideToastTimer = null;
+    }
+  };
 
   const renderUpdateState = (state: PwaUpdateState) => {
     const busy = state.status === 'checking' || state.status === 'updating';
     const nextBtnIcon: 'refresh' | 'download' =
       state.status === 'available' ? 'download' : 'refresh';
+    const label = getUpdateButtonLabel(state.status, state.versionLabel);
 
-    updateBar.dataset.status = state.status;
-    updateMetaEl.dataset.status = state.status;
+    lastStatus = state.status;
+    updateBtn.dataset.status = state.status;
     updateBtn.disabled = busy;
     updateBtn.setAttribute('aria-busy', String(busy));
-    updateLabelEl.textContent = getUpdateButtonText(state.status);
+    updateBtn.setAttribute('aria-label', label);
+    updateBtn.title = label;
     updateIconEl.classList.toggle('is-spinning', busy);
+    updateDotEl.hidden = state.status !== 'available';
 
     if (nextBtnIcon !== currentBtnIcon) {
       currentBtnIcon = nextBtnIcon;
@@ -227,8 +256,28 @@ export function mountProfilePicker({
       }
     }
 
-    updateStatusEl.textContent =
-      state.status === 'idle' ? state.versionLabel : state.message;
+    clearHideToastTimer();
+    updateToastEl.dataset.status = state.status;
+    if (state.status === 'idle') {
+      updateToastEl.hidden = true;
+      updateStatusEl.textContent = '';
+      return;
+    }
+
+    updateStatusEl.textContent = state.message;
+    updateToastEl.hidden = false;
+
+    if (
+      state.status === 'latest' ||
+      state.status === 'updated' ||
+      state.status === 'offline' ||
+      state.status === 'error'
+    ) {
+      hideToastTimer = window.setTimeout(() => {
+        hideToastTimer = null;
+        updateToastEl.hidden = true;
+      }, UPDATE_TOAST_AUTOHIDE_MS);
+    }
   };
 
   const update = () => {
@@ -259,6 +308,17 @@ export function mountProfilePicker({
     void pwaUpdater.checkForUpdate();
   });
 
+  updateToastEl.addEventListener('click', () => {
+    audioManager.unlock();
+    audioManager.playTap();
+    if (lastStatus === 'available') {
+      void pwaUpdater.checkForUpdate();
+    } else if (lastStatus !== 'checking' && lastStatus !== 'updating') {
+      clearHideToastTimer();
+      updateToastEl.hidden = true;
+    }
+  });
+
   update();
   renderUpdateState(pwaUpdater.getState());
   const unbindControls = bindShellControls(container, onOpenParentGate);
@@ -266,6 +326,7 @@ export function mountProfilePicker({
   const unsubUpdate = pwaUpdater.subscribe(renderUpdateState);
 
   return () => {
+    clearHideToastTimer();
     unbindControls();
     unsub();
     unsubUpdate();

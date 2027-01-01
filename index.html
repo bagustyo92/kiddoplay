@@ -4,17 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="KiddoPlay" />
     <meta name="theme-color" content="#FFF4DE" />
     <title>KiddoPlay</title>
     <script>
-      // Runs before first paint so a saved dark theme never flashes light. Key and colour match src/ui/theme.ts.
+      // Runs before first paint so dark mode follows OS preference without a light flash.
+      // Colours match STATUS_BAR_COLOR in src/ui/theme.ts.
       try {
-        if (localStorage.getItem('kiddoplay_theme') === 'dark') {
-          document.documentElement.dataset.theme = 'dark';
-          document.querySelector('meta[name="theme-color"]').content = '#20263A';
-        }
+        var isDark =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').content = isDark
+          ? '#20263A'
+          : '#FFF4DE';
       } catch {}
     </script>
     <link rel="preload" href="/fonts/Fredoka-Variable.woff2" as="font" type="font/woff2" crossorigin />

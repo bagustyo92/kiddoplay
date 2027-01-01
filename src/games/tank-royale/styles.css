@@ -1182,7 +1182,6 @@
   flex-direction: column;
   width: 100%;
   height: 100%;
-  height: 100dvh;
   background: var(--tr-page);
   overflow: hidden;
 }

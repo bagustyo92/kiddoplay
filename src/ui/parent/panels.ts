@@ -1,4 +1,5 @@
 import { audioManager } from '../../core/audio';
+import { pwaUpdater, type PwaUpdateState } from '../../core/pwaUpdater';
 import { appStore } from '../../core/storage';
 import type { MiniGameDefinition, ProfileId } from '../../core/types';
 import { PARENT_ICONS } from '../icons/parent';
@@ -44,9 +45,11 @@ export function createGamePanel(game: MiniGameDefinition, def: GamePanelDef): Pa
 }
 
 export function createGeneralPanel(): PanelView {
-  return panel(
+  const appUpdate = appUpdateControl();
+  const view = panel(
     'General',
     section('Sound for every child', ...soundRows()),
+    section('App version', appUpdate.part),
     section('Install on iPad or iPhone', staticPart(installSteps())),
     section(
       'Keep your child in the app',
@@ -61,6 +64,42 @@ export function createGeneralPanel(): PanelView {
     ),
     section((child) => `Reset ${child}`, resetControl())
   );
+  return { ...view, destroy: appUpdate.destroy };
+}
+
+function appUpdateControl(): { part: Part; destroy: () => void } {
+  const status = el('p', { class: 'pc-hint', role: 'status' });
+  const btn = el('button', { type: 'button', class: 'pc-btn' });
+
+  const render = (state: PwaUpdateState) => {
+    const busy = state.status === 'checking' || state.status === 'updating';
+    btn.disabled = busy;
+    btn.setAttribute('aria-busy', String(busy));
+    setText(
+      btn,
+      state.status === 'checking'
+        ? 'Checking...'
+        : state.status === 'available'
+          ? 'Update available'
+          : state.status === 'updating'
+            ? 'Updating...'
+            : 'Check for update'
+    );
+    setText(status, state.status === 'idle' ? `Installed: ${state.versionLabel}` : state.message);
+  };
+
+  btn.addEventListener('click', () => {
+    audioManager.playTap();
+    void pwaUpdater.checkForUpdate();
+  });
+
+  render(pwaUpdater.getState());
+  const unsubscribe = pwaUpdater.subscribe(render);
+
+  return {
+    part: staticPart(el('div', {}, status, el('div', { class: 'pc-actions' }, btn))),
+    destroy: unsubscribe,
+  };
 }
 
 function soundRows(): Part[] {

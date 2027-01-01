@@ -46,6 +46,7 @@ export function createControlCenter(options: ControlCenterOptions): ControlCente
 
   /** Also used to rebuild the open panel, which drops a half-confirmed reset. */
   const mountPanel = (id: string) => {
+    panel?.destroy?.();
     const game = games.get(id);
     const def = gameDefs[id];
     panel = game && def ? createGamePanel(game, def) : createGeneralPanel();
@@ -173,7 +174,13 @@ export function createControlCenter(options: ControlCenterOptions): ControlCente
   if (currentId !== GENERAL) showPanelView();
   const unsubscribe = appStore.subscribe(sync);
 
-  return { node, destroy: unsubscribe };
+  return {
+    node,
+    destroy: () => {
+      panel?.destroy?.();
+      unsubscribe();
+    },
+  };
 }
 
 /** Shelf labels are title case because the hub reads them out as names. */
